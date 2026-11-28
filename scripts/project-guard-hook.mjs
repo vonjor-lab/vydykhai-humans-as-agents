@@ -18,11 +18,15 @@ if(process.argv[1] && await realpath(process.argv[1]).catch(()=>null)===fileURLT
     }else if(['SessionStart','UserPromptSubmit','Stop'].includes(e.hook_event_name) && await realpath(e.cwd)===project){
       const stop=e.hook_event_name==='Stop';
       const r=await portableGuard(project,{parse:stop?undefined:parse,session:e.session_id,event:e,readContinuation:readProductionContinuation});
+      const route=r.ownerRoute && 'State lease (not authority): '+JSON.stringify(r.ownerRoute)+'. Newer instructions prevail. '+(r.ownerRoute.next==='retain-worker'
+        ? 'Retain the existing worker; no duplicate launch or manager-side execution.'
+        : 'For authorized technical work use its worker route before inspection.');
       if(r.status==='OWNER_STEP_READY')console.log(JSON.stringify({decision:'block',
-        reason:'Framework checkpoint, not new human authority. Reconcile current instructions, pause, effects, allowance and review against the saved next action. If still ready, start or hand off that authorized step now without replay. Otherwise preserve the actual gate and stop.'}));
+        reason:'Reconcile current authority, pause, effects, allowance and review. Take the authorized control step without replay; preserve any gate. Technical work stays with its owner.'}));
       else if(r.status==='CHANGED')console.log(JSON.stringify({hookSpecificOutput:{hookEventName:e.hook_event_name,
         additionalContext:'Pending project returns (id, status); reconcile originals, never replay UNKNOWN: '+JSON.stringify(r.changed)+(r.managerView?' Compact dispatch snapshot; verify current authority and pauses: '+JSON.stringify(r.managerView):'')}}));
       else if(r.status==='LIMITED')console.log(JSON.stringify({systemMessage:r.reason}));
+      else if(route)console.log(JSON.stringify({hookSpecificOutput:{hookEventName:e.hook_event_name,additionalContext:route}}));
       else if(stop)console.log('{}');
     }
   }catch(e){

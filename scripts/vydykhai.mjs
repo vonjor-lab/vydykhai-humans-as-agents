@@ -1441,6 +1441,13 @@ export function readProductionContinuation(content) {
   };
   return {
     value: record,
+    // READY identifies the coordinator, not the executor. This is a view of
+    // the existing lease, never a second assignment or permission to spawn.
+    ...(!issues.length && value.work.length <= 180 && lease &&
+      ((value.state === "READY" && lease[1] === "PREPARED") || value.state === "WORKING") &&
+      concreteLine(lease[2]) && ![orchestrator, orchestrator.replace(/^codex:\/\/threads\//, "")].includes(lease[2]) &&
+      !/\s+\/\s+/.test(lease[2]) && lease[2].length <= 256 && (!application || application.owner === lease[2])
+      ? {ownerRoute:{work:value.work, worker:lease[2], next:value.state === "READY" ? "action-receipt" : "retain-worker"}} : {}),
     ...(application === undefined ? {} : { returnApplication: application }),
     ...(value.obligation === undefined ? {} : { obligation: value.obligation }),
     ...(retainedWait === undefined ? {} : { retainedWait }),

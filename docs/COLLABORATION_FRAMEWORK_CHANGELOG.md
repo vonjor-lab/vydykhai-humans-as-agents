@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.46 - 2026-11-29
+
+A ready coordinator is not the technical executor. The existing turn entry shows the prepared worker from State before inspection. The shorter orchestrator instructions keep one assignment through final independent review; no new hook, polling or permission.
+
 ## 2.1.45 - 2026-11-28
 
 The enrolled owner Guard checks follow-ups and bounded waits before they run. Final acceptance binds the independent verdict to the delivered candidate, effects and exact owner Return, not an earlier checkpoint.

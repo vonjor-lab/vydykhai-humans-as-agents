@@ -185,13 +185,15 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     }
     if(decision)state.background=decision;
     // An unbound or foreign session must not acknowledge the owner's notices.
-    let continueOwner=false;
+    let continueOwner=false,ownerRoute;
     if(owner && owner===session && event && typeof readContinuation==='function' &&
         typeof event.turn_id==='string' && /^[\w:-]{1,180}$/.test(event.turn_id)){
       const turn=event.turn_id, current=readContinuation(route);
       const valid=!state.paused && current.key && current.orchestrator==='codex://threads/'+session;
+      const noAttention=route.match(/^Human attention:.*$/gm)?.length===1 && /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route);
       const fingerprint=s=>createHash('sha256').update(s.trim().replace(/\s+/g,' ').toLowerCase()).digest('hex');
       if(event.hook_event_name==='UserPromptSubmit'){
+        if(valid && noAttention)ownerRoute=current.ownerRoute;
         // Baseline only. A fresh prompt (including a pause) cannot inherit an old continuation.
         state.ownerTurn={session,turn,source,generation:binding?.generation||null,work:valid?current.value.work:null,prior:valid?current.value.id:null,
           ...(valid?{step:fingerprint(current.value.action),basis:fingerprint(current.value.evidence)}:{})};
@@ -203,7 +205,7 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
           opened.basis!==fingerprint(current.value.evidence) &&
           opened.prior!==current.value.id && current.value.state==='READY' &&
           ['PREPARED','RETURNED','WAITING'].includes(current.binding.leaseIdentity?.state) &&
-          route.match(/^Human attention:.*$/gm)?.length===1 && /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route));
+          noAttention);
       }
       if(event.hook_event_name==='Stop' && current.key && native===session){
         state.lastOwnerStop={source,session,turn,generation:binding?.generation||null,actionId:current.value.id,state:current.value.state,
@@ -251,7 +253,8 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       if(state.cursor?.pending?.some(([id])=>id===receipt))return {status:'APPLICATION_PENDING',receipt};
       if(state.seen.some(([id])=>id===receipt))return {status:'LIMITED',reason:'observed return missing from current outbox; reconcile retained evidence'};
     }
-    return {status:state.paused?'PAUSED':continueOwner?'OWNER_STEP_READY':changed.length?'CHANGED':'QUIET',background:state.background,changed,...(managerView?{managerView}:{})};
+    return {status:state.paused?'PAUSED':continueOwner?'OWNER_STEP_READY':changed.length?'CHANGED':'QUIET',background:state.background,changed,...(managerView?{managerView}:{}),
+      ...(ownerRoute && !state.cursor?.pending?.length ? {ownerRoute} : {})};
   }finally{await rm(lock,{recursive:true});}
 }
 function hookConfigs(project){

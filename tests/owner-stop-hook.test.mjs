@@ -28,16 +28,28 @@ test('installed callback uses fresh owner progress once, without granting author
       cwd:root,session_id:session,turn_id:'turn',hook_event_name:kind,stop_hook_active:false,...overrides})});
     assert.equal(run.status,0,run.stderr);return JSON.parse(run.stdout.trim()||'{}');
   }
-  async function state(id,{status='READY',guard='ACTIVE',attention='NONE',lease='PREPARED',work='A',
+  async function state(id,{status='READY',guard='ACTIVE',attention='NONE',lease='PREPARED',work='A',worker='executor',
     action=id==='before'?'Verify saved copy':'Route next eligible group',evidence=id==='before'?'accepted task':'saved comparison'}={}){
-    const next={schemaVersion:1,id,work,action,owner,state:status,evidence,resumeWhen:'review returns'};
+    const next={schemaVersion:1,id,work,action,owner:status==='WORKING'?worker:owner,state:status,evidence,resumeWhen:'review returns'};
     await writeFile(path.join(root,'PROJECT_STATE.md'),[
       'Orchestrator health: HEALTHY | Context: '+owner+' | Profile: selected','Project Guard: '+guard,'Human attention: '+attention,
       '## Execution Leases','| Work | State | Owner / context |','| --- | --- | --- |',
-      '| '+work+' | '+lease+' | executor |','## Pending Return Inbox','## Next-Best-Action','```json',
+      '| '+work+' | '+lease+' | '+worker+' |','## Pending Return Inbox','## Next-Best-Action','```json',
       JSON.stringify(next),'```','<!-- vydykhai:project-state:end -->'].join('\n'));
   }
-  await state('before');invoke('UserPromptSubmit');await state('after');
+  for(const opts of [{attention:'PENDING'},{status:'WAITING'},{lease:'RETURNED'},
+    {worker:owner},{worker:session},{worker:'one / two'},{guard:'PAUSED'}]){
+    await state('before',opts);
+    assert.equal(invoke('UserPromptSubmit').hookSpecificOutput,undefined);
+  }
+  await state('before',{guard:'RESUME',status:'WORKING',lease:'WORKING'});
+  assert.match(invoke('UserPromptSubmit').hookSpecificOutput.additionalContext,/"next":"retain-worker"/);
+  await state('before');
+  assert.deepEqual(invoke('UserPromptSubmit',{session_id:'other'}),{});
+  const prompt=invoke('UserPromptSubmit');
+  assert.match(prompt.hookSpecificOutput.additionalContext,/"work":"A","worker":"executor","next":"action-receipt"/);
+  assert.equal(prompt.decision,undefined,'routing an existing lease is not execution authority');
+  await state('after');
   assert.deepEqual(invoke('Stop',{session_id:'foreign'}),{});
   assert.deepEqual(invoke('Stop',{turn_id:'old'}),{});
   assert.equal(invoke('Stop').decision,'block');

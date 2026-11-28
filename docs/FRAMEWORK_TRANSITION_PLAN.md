@@ -1,5 +1,7 @@
 # Framework Efficiency Transition
 
+Candidate: use the existing prepared lease at turn entry; keep final review with its independent owner. Verify the first technical command and cost through accepted DOD on an ordinary assignment. Local evidence is not live adoption.
+
 ## Dispatch through review - 2.1.43 through 2.1.45
 
 At the next safe assignment, distinguish configured from trusted native pre-call coverage; observe the actual resume/wait, application of the independent verdict on the final owner Return and complete usage through DOD (adoption separately). Isolated hook coverage is not project adoption. Do not manufacture a task or restart for measurement.
