@@ -103,9 +103,18 @@ export function evaluateWorkRouting(v, binding = {}) {
   }
   if (!binding.compileSpawn && !resume) return decision;
   const a = binding.acceptedAssignment;
-  if (!keys(a,["work","revision","actor","spawnProfile",...(resume?["previousTurnId"]:[])]) || !["work","revision","actor"].every(k => a[k] === v[k]) ||
+  const observed = object(a) && Object.hasOwn(a,"observation");
+  if (!keys(a,["work","revision","actor","spawnProfile",...(resume?["previousTurnId"]:[]),...(observed?["observation"]:[])]) || !["work","revision","actor"].every(k => a[k] === v[k]) ||
       !["source","model","effort"].every(k => a.spawnProfile?.[k] === p[k])) {
     return result("UNVERIFIED", "selected profile does not match the accepted assignment readback");
+  }
+  const o = a.observation;
+  const waitOwner = /^codex:\/\/threads\/([a-f0-9-]{36})$/i.exec(v.orchestrator)?.[1] ?? v.orchestrator;
+  const waitId = value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,180}$/.test(value);
+  if (observed && (!keys(o,["receipt","deadline","outerBudgetMs"]) || !waitId(o.receipt) ||
+      !waitId(waitOwner) || !text(o.deadline) || !Number.isFinite(Date.parse(o.deadline)) ||
+      !Number.isSafeInteger(o.outerBudgetMs) || o.outerBudgetMs <= 0)) {
+    return result("UNVERIFIED", "invalid accepted observation metadata");
   }
   if (resume) {
     // A follow-up with no selector retains the existing profile. Never send it to discover the mismatch.
@@ -121,7 +130,15 @@ export function evaluateWorkRouting(v, binding = {}) {
     }
     return {...decision, resumeArgs:{target:v.actor}};
   }
-  return {...decision, spawnArgs:{model:p.model, reasoning_effort:p.effort, fork_context:false}};
+  const spawnArgs = {model:p.model, reasoning_effort:p.effort, fork_context:false};
+  if (!observed) return {...decision, spawnArgs, afterDispatch:{status:"NO_WAIT",reason:"No accepted observation bound; no raw wait"}};
+  const dispatch = {work:a.work,revision:a.revision,actor:a.actor,owner:waitOwner,
+    spawnProfile:{...p},observation:{...o}};
+  const dispatchKey = createHash("sha256").update(JSON.stringify(dispatch)).digest("hex");
+  return {...decision,spawnArgs,afterDispatch:{status:"BIND_NATIVE_WAIT",dispatch,dispatchKey,
+    args:["context-run","--native-wait","--dispatch"],
+    bindingSource:"Host must authenticate the current accepted dispatch and bind the actual successful spawn handle",
+    onSettled:["context-run","--wait-for",o.receipt]}};
 }
 
 function evaluateEnrolledRouting(v, revision = v.revision) {
@@ -232,6 +249,11 @@ export function evaluateTaskDisposition(v) {
     return hold("review applicability missing");
   }
   if ((r.triggers.length || v.action === "handoff") && !r.required) return hold("mandatory review cannot be waived");
+  const boundReview = object(r.dispatch);
+  if (boundReview && (!keys(r.dispatch, ["receipt","actor"]) || !text(r.dispatch.receipt) ||
+      !text(r.dispatch.actor) || !r.required || r.dispatch.actor === v.owner ||
+      !Array.isArray(v.authors) || !v.authors.length || !v.authors.every(text) ||
+      v.authors.includes(r.dispatch.actor))) return hold("invalid independent review dispatch");
   if (v.action === "execute") {
     const n = v.next;
     if (!object(n) || !["hypothesis","check","reason"].every(k => text(n[k])) ||
@@ -262,7 +284,16 @@ export function evaluateTaskDisposition(v) {
   }
   if (r.required) {
     const q = r.verdict, a = r.application;
-    if (!text(r.dispatch) || !object(q) || !object(a) ||
+    if (boundReview && !q && !a) return {...hold("independent reviewer still owns the expected Return"),
+      ownerNext:"AWAIT_REVIEW_RETURN", dispatch:r.dispatch};
+    if (boundReview && (!object(q) || q.id !== r.dispatch.receipt || q.reviewer !== r.dispatch.actor ||
+        !text(q.evidence) || !["work","revision","candidate","plan","ledger"].every(k => q[k] === v[k]))) {
+      return {...hold("resolve missing or mismatched proof with its reviewer"),ownerNext:"RETURN_REVIEW_GAP",dispatch:r.dispatch};
+    }
+    if (boundReview && !a && ["ACCEPT","CORRECT","CONSULT"].includes(q.decision)) {
+      return {...hold("received review requires owner disposition, not another test"),ownerNext:"APPLY_REVIEW_RETURN",dispatch:r.dispatch};
+    }
+    if ((!boundReview && !text(r.dispatch)) || !object(q) || !object(a) ||
         !["id","reviewer","evidence"].every(k => text(q[k])) ||
         !Array.isArray(v.authors) || !v.authors.length || !v.authors.every(text) ||
         q.reviewer === v.owner || v.authors.includes(q.reviewer)) return hold("independent verdict not received");

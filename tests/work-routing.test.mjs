@@ -160,12 +160,48 @@ test("fresh launch from one accepted projection is self-describing and never pic
     await writeFile(file,JSON.stringify({...sample,spawnProfile:{...sample.spawnProfile,effort}}));
     const out=run("--receipt",file);assert.equal(out.status,0,out.stderr);
     assert.deepEqual(JSON.parse(out.stdout).spawnArgs,{model:sample.spawnProfile.model,reasoning_effort:effort,fork_context:false});
+    assert.equal(JSON.parse(out.stdout).afterDispatch.status,"NO_WAIT");
   }
   for(const changed of [{...sample,actor:sample.routing.orchestrator},{...sample,spawnProfile:null},
     {...sample,routing:{...sample.routing,actor:"second-owner"}},{...sample,previousTurnId:"unfinished"},
     {...sample,spawnProfile:{...sample.spawnProfile,effort:"low"},routing:{...sample.routing,operation:"publish-state",evidenceNeed:"ready"}}]){
     await writeFile(file,JSON.stringify(changed));const out=run("--receipt",file);
     assert.notEqual(out.status,0);assert.doesNotMatch(out.stdout,/"spawnArgs"/);
+  }
+});
+
+test("both worker spawn forms carry only accepted observation bounds into the same handoff",async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"spawn-observation-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  const input=path.join(dir,"route.json"), receipt=path.join(dir,"accepted.json");
+  const {boundary,work,revision,actor,spawnProfile,...routing}=route({actor:"worker",operation:"verify",
+    spawnProfile:{source:"accepted-matrix",model:"example-worker",effort:"low"}});
+  const observation={receipt:"return-1",deadline:new Date(Date.now()+60000).toISOString(),outerBudgetMs:60500};
+  const a={work,revision,actor,spawnProfile,observation};
+  const run=(...args)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn","--receipt",receipt,...args],
+    {encoding:"utf8",timeout:10000});
+  await writeFile(receipt,JSON.stringify({...a,routing}));
+  const compact=run();
+  assert.equal(compact.status,0,compact.stderr);
+  await writeFile(input,JSON.stringify({boundary,work,revision,actor,spawnProfile,...routing,
+    observation:{...observation,receipt:"substituted"}}));
+  await writeFile(receipt,JSON.stringify(a));
+  const legacy=run("--input",input);
+  assert.equal(legacy.status,0,legacy.stderr);
+  const handoff=JSON.parse(compact.stdout).afterDispatch;
+  assert.deepEqual(JSON.parse(legacy.stdout).afterDispatch,handoff);
+  assert.equal(handoff.status,"BIND_NATIVE_WAIT");
+  assert.deepEqual(handoff.dispatch.observation,observation);
+  assert.deepEqual(handoff.args,["context-run","--native-wait","--dispatch"]);
+  assert.deepEqual(handoff.onSettled,["context-run","--wait-for",observation.receipt]);
+  await writeFile(receipt,JSON.stringify({...a,observation:undefined}));
+  assert.equal(JSON.parse(run("--input",input).stdout).afterDispatch.status,"NO_WAIT");
+  for(const delta of [{receipt:"../foreign"},{deadline:"not-a-date"},{outerBudgetMs:0},{targets:["foreign"]}]){
+    await writeFile(receipt,JSON.stringify({...a,observation:{...observation,...delta}}));
+    const result=run("--input",input);
+    assert.equal(result.status,2,result.stderr);
+    assert.equal(JSON.parse(result.stdout).afterDispatch,undefined);
   }
 });
 

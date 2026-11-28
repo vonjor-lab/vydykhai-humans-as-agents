@@ -8,6 +8,7 @@ import test from "node:test";
 import { applyReturnApplication, readLeaseActivityScope, readProductionContinuation,
   createReturnSync, createReturnRoute, validateDurableOutbox } from "../scripts/vydykhai.mjs";
 import { assessCapabilityReadiness } from "../scripts/adoption-plan.mjs";
+import { canonicalJson } from "../scripts/memory-brief.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -864,6 +865,114 @@ function applicationFixture() {
   return {current, host, request, events, hash, deliver, wait};
 }
 
+function boundReturnReview({current, hash}, decision = "CORRECT") {
+  const task = current.taskDisposition;
+  const dispatch = {receipt:"review-return-7", actor:"/root/reviewer"};
+  const verdict = {id:dispatch.receipt, reviewer:dispatch.actor, evidence:"reviewed exact candidate",
+    decision, ...(decision === "CORRECT" ? {gap:"remaining actor verification", check:task.next.check} : {}),
+    ...Object.fromEntries(["work","revision","candidate","plan","ledger"].map(key => [key,task[key]]))};
+  task.review = {required:true, triggers:["no-progress"], basis:"accepted independent review", dispatch, verdict,
+    application:{verdict:verdict.id, owner:task.owner, evidence:"current owner applied the review"}};
+  const reviewReturn = createReturnSync({status:decision === "ACCEPT" ? "ACCEPT" : "NEEDS_FIXES", returnReceiptId:dispatch.receipt,
+    taskContextArtifact:`${task.work} / ${dispatch.actor} / ${task.candidate}`, memoryCandidates:"NO_MEMORY_DELTA",
+    artifactDisposition:"Retain the exact candidate", recommendedNextAction:"Address actor verification"});
+  current.outbox += "\n" + reviewReturn;
+  const review = {claim:{owner:"current", receipt:dispatch.receipt, targets:[dispatch.actor], reviewDispatch:{...dispatch}},
+    candidate:task.candidate,
+    sourceSha256:validateDurableOutbox(current.outbox).returns.find(row => row.id === dispatch.receipt).sha256,
+    verdictSha256:hash(canonicalJson(verdict))};
+  const authority = state => ({stateSha256:hash(state), work:task.work, owner:task.owner, revision:task.revision,
+    contextEpoch:task.assignment.contextEpoch, direction:task.assignment.directions.at(-1), evidence:"fresh source read"});
+  return {review, reviewReturn, authority};
+}
+
+test("bound review Return application requires the authenticated claim and exact original review evidence", async () => {
+  const variants = [
+    ["missing export", (c) => {delete c.currentAuthority;}],
+    ["stale authority", (c) => {c.currentAuthority.stateSha256 = "0".repeat(64);}],
+    ["missing claim", (c) => {delete c.currentAuthority.review.claim;}],
+    ["wrong claim owner", (c) => {c.currentAuthority.review.claim.owner = "foreign";}],
+    ["wrong claim target", (c) => {c.currentAuthority.review.claim.targets = ["/root/other"]; }],
+    ["legacy downgrade", (c) => {c.taskDisposition.review.dispatch = "legacy-review";}],
+    ["wrong reviewer", (c) => {c.taskDisposition.review.verdict.reviewer = "/root/other";}],
+    ["different candidate", (c) => {c.taskDisposition.review.verdict.candidate = "other-candidate";}],
+    ["altered verdict", (c) => {c.taskDisposition.review.verdict.gap = "some other gap";}],
+    ["missing review Return", (c, proof) => {c.outbox = c.outbox.replace(proof.reviewReturn, "");}],
+    ["changed Return bytes", (c) => {c.outbox = c.outbox.replace("Retain the exact candidate", "Retain that candidate");}],
+    ["wrong Return actor even with matching hash", (c, proof, f) => {
+      c.outbox = c.outbox.replace(proof.reviewReturn, proof.reviewReturn.replace("/root/reviewer", "/root/other"));
+      c.currentAuthority.review.sourceSha256 = validateDurableOutbox(c.outbox).returns
+        .find(row => row.id === f.current.taskDisposition.review.dispatch.receipt).sha256;
+    }],
+    ["parent reused as review receipt", (c, proof, f) => {
+      const {claim} = c.currentAuthority.review;
+      claim.receipt = claim.reviewDispatch.receipt = c.taskDisposition.review.dispatch.receipt = f.request.receiptId;
+    }],
+  ];
+  for (const [label, change] of variants) {
+    const f = applicationFixture(), proof = boundReturnReview(f);
+    const read = f.host.readCurrent;
+    f.host.readCurrent = async () => {
+      const c = await read();
+      c.currentAuthority = {...proof.authority(c.state), review:structuredClone(proof.review)};
+      change(c, proof, f);
+      return c;
+    };
+    const denied = await applyReturnApplication(f.request, f.host);
+    assert.equal(denied.status, "HELD", label);
+    assert.deepEqual(f.events, [], label);
+  }
+  const f = applicationFixture(), proof = boundReturnReview(f), read = f.host.readCurrent;
+  f.host.readCurrent = async () => {
+    const c = await read();
+    return {...c, currentAuthority:{...proof.authority(c.state), review:proof.review}};
+  };
+  const result = await applyReturnApplication(f.request, f.host);
+  assert.equal(result.status, "CONTINUED", JSON.stringify(result));
+  assert.deepEqual(f.events, ["state","route","operation"]);
+  assert.deepEqual(validateDurableOutbox(f.current.outbox).routedReturnIds, [f.request.receiptId]);
+});
+
+test("bound review accepts only the distinct parent Return, not the review receipt", async () => {
+  const f = applicationFixture(), {current, host, request, events} = f;
+  const task = current.taskDisposition;
+  task.action = "accept";
+  task.acceptanceEvidence = current.result.evidence;
+  task.assignment.obligations[0].state = "DONE";
+  current.next = {kind:"ACCEPT",id:"NEXT-10",owner:"current",action:"Read the next goal",
+    evidence:"project intake",resumeWhen:"New goal admitted"};
+  current.outbox = current.outbox.replace("Status: CHECKPOINT_READY","Status: ACCEPT");
+  current.result = {...current.result,scope:"PARENT_DOD",
+    sha256:validateDurableOutbox(current.outbox).returns[0].sha256};
+  const proof = boundReturnReview(f,"ACCEPT"), read = host.readCurrent;
+  host.readCurrent = async () => {
+    const c = await read();
+    return {...c,currentAuthority:{...proof.authority(c.state),review:proof.review}};
+  };
+  const wrong = await applyReturnApplication({...request,receiptId:proof.review.claim.receipt},host);
+  assert.equal(wrong.status,"HELD");
+  assert.deepEqual(events,[]);
+  const accepted = await applyReturnApplication(request,host);
+  assert.equal(accepted.status,"ACCEPTED",JSON.stringify(accepted));
+  assert.deepEqual(events,["state","route"]);
+  assert.deepEqual(validateDurableOutbox(current.outbox).routedReturnIds,[request.receiptId]);
+});
+
+test("bound review cannot be downgraded after State CAS, Return Route CAS, or first-action readback", async () => {
+  for (const phase of [1,2,3]) {
+    const f = applicationFixture(), proof = boundReturnReview(f), read = f.host.readCurrent;
+    f.host.readCurrent = async () => {
+      const c = await read();
+      if (f.events.length >= phase) c.taskDisposition.review.dispatch = "legacy-review";
+      else c.currentAuthority = {...proof.authority(c.state), review:proof.review};
+      return c;
+    };
+    const result = await applyReturnApplication(f.request, f.host);
+    assert.equal(result.status, phase === 3 ? "OUTCOME_UNKNOWN" : "HELD", JSON.stringify(result));
+    assert.deepEqual(f.events, ["state","route","operation"].slice(0,phase));
+  }
+});
+
 test("native active-work State publication keeps the wait and never dispatches", async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "active-work-"));
   t.after(() => rm(dir, {recursive:true, force:true}));
@@ -1402,6 +1511,44 @@ test("manual Return application exports compact candidate and checks exact readb
   assert.equal(observed.firstAction, "DECLARED_MATCH");
   assert.equal(observed.routeReadback, true);
   assert.equal(observed.returnRoute, undefined);
+});
+
+test("manual bound review uses separate authority and rejects downgraded or changed candidate readback", async t => {
+  const f = applicationFixture(), {current, request, hash} = f;
+  const proof = boundReturnReview(f);
+  const dir = await mkdtemp(path.join(tmpdir(), "bound-return-application-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const [state, graph, outbox, input, candidate, authority] = ["state","graph","outbox","input","candidate","authority"]
+    .map(name => path.join(dir,name));
+  const packet = {...request, result:current.result, next:current.next, taskDisposition:current.taskDisposition};
+  const base = ["action-receipt","--input",input,"--state",state,"--graph",graph,"--outbox",outbox,"--receipt",authority];
+  const invoke = (...args) => JSON.parse(runCli([...base,...args]).stdout);
+  const writeAuthority = (body, review) =>
+    writeFile(authority,JSON.stringify({...proof.authority(body), ...(review ? {review} : {})}));
+  await Promise.all([[state,current.state],[graph,current.graph],[outbox,current.outbox],
+    [input,JSON.stringify({...packet,currentAuthority:{...proof.authority(current.state),review:proof.review}})]]
+    .map(([file,data]) => writeFile(file,data)));
+  await writeAuthority(current.state);
+  assert.equal(invoke("--candidate",candidate).status,"HELD","request authority is not a trusted export");
+  await writeAuthority(current.state,proof.review);
+  const prepared = invoke("--candidate",candidate);
+  assert.equal(prepared.phase,"CANDIDATE",JSON.stringify(prepared));
+  const published = await readFile(candidate,"utf8");
+  assert.equal(hash(published),prepared.candidateSha256);
+  const verify = () => invoke("--expect-state-sha",prepared.candidateSha256);
+  await writeFile(state,published);
+  assert.equal(verify().status,"HELD","authority must match current State");
+  await writeAuthority(published,proof.review);
+  const verified = verify();
+  assert.equal(verified.phase,"STATE_READBACK",JSON.stringify(verified));
+  await writeFile(outbox,current.outbox.replace("Retain the exact candidate","Retain another candidate"));
+  assert.equal(verify().status,"HELD","review receipt bytes changed");
+  await writeFile(outbox,current.outbox);
+  await writeFile(input,JSON.stringify({...packet,taskDisposition:{...packet.taskDisposition,
+    review:{...packet.taskDisposition.review,dispatch:"legacy-review"}}}));
+  assert.equal(verify().status,"HELD","bound authority cannot use legacy dispatch");
+  await writeAuthority(published);
+  assert.equal(verify().status,"HELD","dropping both cannot match the published decision digest");
 });
 
 test("truthful health publication preserves operational gates", async t => {

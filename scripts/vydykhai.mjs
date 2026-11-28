@@ -62,8 +62,13 @@ Usage:
   node scripts/vydykhai.mjs action-receipt --worker-spawn --receipt <accepted-launch.json>   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs action-receipt --worker-resume --input <work-routing.json> --receipt <accepted-assignment.json> --activity <worker-profile.json>
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
+  node scripts/vydykhai.mjs context-run --native-wait --dispatch   (host binding JSON on stdin)
   node scripts/vydykhai.mjs action-receipt --input <return-application.json> --receipt <current-authority.json> --state <state.md> --graph <graph.md> --outbox <outbox.md> [--candidate <new-file> | --expect-state-sha <candidate-sha>]
   node scripts/vydykhai.mjs action-receipt --input <return-application.json> --host <trusted-host.mjs>
+    Bound review: --receipt (or host readCurrent().currentAuthority) adds review:
+    {claim:{owner,receipt,targets,reviewDispatch:{receipt,actor}},candidate,sourceSha256,verdictSha256}
+    The host authenticates the original native claim and reviewer verdict. Use the review Return block SHA
+    from the durable outbox parser and SHA-256 of the canonical verdict JSON. Hashes do not prove authorship.
   node scripts/vydykhai.mjs action-receipt --input <active-work.json> --state <prior.md> --graph <graph.md> --outbox <outbox.md> --receipt <native-evidence.json> --candidate <candidate.md>
   node scripts/vydykhai.mjs action-receipt --input <active-work-restore.json> --state <latest.md> --receipt <historical-accepted.md> --graph <graph.md> --outbox <outbox.md> --candidate <restored.md>
   node scripts/vydykhai.mjs action-receipt --input <observed-correction.json> --state <ready.md> --graph <graph.md> --outbox <outbox.md> --receipt <authority.json> --expect-state-sha <ready-sha256> --candidate <working.md>
@@ -1439,8 +1444,9 @@ export function readProductionContinuation(content) {
 }
 
 const heldReturn = (status, reason, details = {}) => ({status, reason, ...details, replayAuthorized: false});
-const returnDecision = ({result = null, next = null, taskDisposition = null}) =>
-  sha256(canonicalJson({result, next, taskDisposition}));
+const returnDecision = ({result = null, next = null, taskDisposition = null, currentAuthority}) =>
+  sha256(canonicalJson({result, next, taskDisposition,
+    ...(Object.hasOwn(currentAuthority ?? {}, "review") ? {reviewAuthority:currentAuthority.review} : {})}));
 const returnSnapshot = current => ({
   stateSha256: sha256(current.state), outboxSha256: sha256(current.outbox),
   graphSha256: sha256(current.graph), decisionSha256: returnDecision(current),
@@ -1512,6 +1518,39 @@ function returnApplicationCheck(state, graph, manifest, application, outbox, nex
   return result;
 }
 
+// The current authority export authenticates this projection of the existing
+// native claim and the verdict's origin. Hashes bind readback, not authorship.
+function returnReviewIssue(current, outbox, parentReceipt, orchestrator) {
+  const {currentAuthority: authority, taskDisposition: task, state} = current;
+  const review = task?.review, dispatch = review?.dispatch;
+  const enrolled = Object.hasOwn(authority ?? {}, "review");
+  if (!enrolled && !(dispatch && typeof dispatch === "object")) return null;
+  const expected = authority?.review, claim = expected?.claim, original = claim?.reviewDispatch;
+  const manager = /^codex:\/\/threads\/([a-f0-9-]{36})$/i.exec(orchestrator)?.[1] ?? orchestrator;
+  if (!currentNativeAuthority(authority, state, task) || !concreteLine(manager) || claim?.owner !== manager ||
+      !concreteLine(original?.receipt) || !concreteLine(original?.actor) ||
+      claim.receipt !== original.receipt || !Array.isArray(claim.targets) ||
+      claim.targets.length !== 1 || claim.targets[0] !== original.actor) {
+    return "current authority lacks the authenticated independent review claim";
+  }
+  if (review?.required !== true || dispatch?.receipt !== original.receipt || dispatch?.actor !== original.actor ||
+      original.receipt === parentReceipt || !concreteLine(expected.candidate) || expected.candidate !== task.candidate ||
+      !digest(expected.sourceSha256) || !digest(expected.verdictSha256)) {
+    return "independent review binding mismatches the current candidate or parent Return";
+  }
+  const verdict = review.verdict;
+  const row = outbox.returns.find(entry => entry.id === original.receipt);
+  const [work, actor] = row?.fields["Task / context / PR / commit / artifact"].split(/\s+\/\s+/) ?? [];
+  if (!row?.valid || row.sha256 !== expected.sourceSha256 || work !== task.work || actor !== original.actor ||
+      !["CHECKPOINT_READY","ACCEPT","ACCEPT_WITH_FOLLOWUPS","NEEDS_FIXES"].includes(row.rawStatus) ||
+      verdict?.id !== original.receipt || verdict?.reviewer !== original.actor ||
+      !["work","revision","candidate","plan","ledger"].every(key => verdict[key] === task[key]) ||
+      sha256(canonicalJson(verdict)) !== expected.verdictSha256) {
+    return "exact durable review Return and verdict are missing or mismatched";
+  }
+  return null;
+}
+
 function inspectReturn(request, current) {
   const stop = reason => ({stop: heldReturn("HELD", reason)});
   if (!concreteLine(request?.receiptId) || !digest(request.stateSha256) ||
@@ -1526,6 +1565,8 @@ function inspectReturn(request, current) {
   }
   const paired = outbox.routes.find(row => row.id === source.id);
   const continuation = readProductionContinuation(current.state);
+  const reviewIssue = returnReviewIssue(current, outbox, source.id, continuation.orchestrator);
+  if (reviewIssue) return stop(reviewIssue);
   return {outbox, source, paired, continuation};
 }
 
@@ -1621,7 +1662,8 @@ function prepareReturnApplication(request, current, manifest) {
       return stop("Return does not authorize the requested operation");
     }
     const disposition = evaluateTaskDisposition(task);
-    if (disposition.status !== "PASS") return stop(disposition.reason, disposition.status);
+    if (disposition.status !== "PASS") return heldReturn(disposition.status, disposition.reason,
+      disposition.ownerNext ? {ownerNext:disposition.ownerNext, dispatch:disposition.dispatch} : {});
     if (kind === "EXECUTE" && (obligation?.state !== "READY" || obligation.owner !== next.owner ||
         next.owner !== task.owner || obligation.evidence !== next.evidence ||
         (!sameWork && next.owner !== orchestrator && ["STARTED", "WORKING"].includes(targetLease[1])) ||
@@ -1758,6 +1800,7 @@ async function manualReturnApplication(input, flags) {
   if (!currentNativeAuthority(authority, current.state, input.taskDisposition)) {
     return heldReturn("HELD", "refresh the applicable original authority against the current State export");
   }
+  current.currentAuthority = authority;
   if (!flags.expectStateSha) {
     const prepared = prepareReturnApplication(input, current, manifest);
     if (prepared.status !== "CANDIDATE") return prepared;
@@ -1830,8 +1873,11 @@ async function manualReturnApplication(input, flags) {
       returnRoute: routeMatches ? undefined : route, routeReadback: routeMatches});
 }
 
-// The host owns real CAS and current authority at dispatch admission. A transport
-// error is not evidence of non-delivery; even a duplicate never re-enters a write.
+// For a bound review, readCurrent supplies the same currentAuthority export as
+// manual --receipt, refreshed for each State read. The host must authenticate
+// enrollment, the exact claim, actor and verdict from their original sources.
+// CAS guards current State/outbox/decision; it cannot establish authorship.
+// A transport error is not evidence of non-delivery; a duplicate never rewrites.
 export async function applyReturnApplication(request, host) {
   const stop = (status, reason, details) => heldReturn(status, reason, details);
   if (typeof host?.readCurrent !== "function" ||
@@ -1861,7 +1907,9 @@ export async function applyReturnApplication(request, host) {
         pinned.outboxSha256 !== expected.outboxSha256) {
       return stop("HELD", "current authority, memory or Return changed after State publication", details);
     }
-    const route = boundReturnRoute(current, inspectReturn(request, current));
+    const stateReadback = inspectReturn(request, current);
+    if (stateReadback.stop) return stateReadback.stop;
+    const route = boundReturnRoute(current, stateReadback);
     stage = "Return Route publication";
     const appended = await host.appendReturnRoute({receiptId: request.receiptId, expected: pinned, route});
     if (appended !== "APPLIED") return stop(appended === "CONFLICT" ? "CONFLICT" : "OUTCOME_UNKNOWN",
@@ -1888,6 +1936,7 @@ export async function applyReturnApplication(request, host) {
     const after = await read(observed.kind === "TERMINAL_RETURN" ? observed.returnReceiptId : undefined);
     const readback = inspectReturn(request, after);
     if (readback.stop || readback.paired?.sha256 !== seen.paired.sha256 ||
+        canonicalJson(after.currentAuthority?.review ?? null) !== canonicalJson(live.currentAuthority?.review ?? null) ||
         canonicalJson(readback.continuation.retainedWait ?? null) !== canonicalJson(seen.continuation.retainedWait ?? null) ||
         after.taskDisposition?.authority !== binding.authority || after.taskDisposition?.pause !== "CLEARED" ||
         after.taskDisposition.work !== binding.work || after.taskDisposition.revision !== binding.revision ||
@@ -2136,7 +2185,8 @@ function evaluateExecutionObservation(view, work, orchestrator) {
     // authority checks, but do not lose its Return because route enrollment is missing.
     const {routingRequired, routing, ...withoutRouting} = receipt;
     const decision = evaluateTaskDisposition(terminalObserved ? withoutRouting : receipt);
-    if (decision.status !== "PASS") return limited(decision.reason, "RECONCILE_DISPOSITION");
+    if (decision.status !== "PASS") return {...limited(decision.reason, decision.ownerNext ?? "RECONCILE_DISPOSITION"),
+      ...(decision.dispatch ? {reviewDispatch:decision.dispatch} : {})};
     if (receipt.action !== "execute") return limited("terminal disposition requires owner routing, not execution", "RECONCILE_DISPOSITION");
   }
   let resultPending = false;
@@ -2220,7 +2270,8 @@ export function evaluateProductionContinuation(content, activity, { now = Date.n
     if (!known(activity.owner, record.value.owner)) return limited("task activity unavailable");
     const execution = evaluateExecutionObservation(activity.owner, record.value.work, record.orchestrator);
     identityCoverage = execution.identityCoverage || "NOT_EVALUATED";
-    if (execution.coverage === "LIMITED") return { ...limited(execution.reason), nextAction: execution.nextAction, identityCoverage };
+    if (execution.coverage === "LIMITED") return { ...limited(execution.reason), nextAction: execution.nextAction, identityCoverage,
+      ...(execution.reviewDispatch ? {reviewDispatch:execution.reviewDispatch} : {}) };
     signal = execution.signal;
     nextAction = execution.nextAction;
     if (!signal && activity.owner.status === "IDLE") signal = "task is idle without a routed continuation";
@@ -2290,7 +2341,8 @@ export function evaluateLeaseActivity(content, activity, { now = Date.now(), max
     if (lease.state !== "WAITING" && activity.owner?.context === view.context) {
       const primary = evaluateExecutionObservation(activity.owner, lease.work, scope.orchestrator);
       const current = evaluateExecutionObservation(view, lease.work, scope.orchestrator);
-      if (["coverage", "identityCoverage", "identityKey", "routingKey", "signal", "nextAction", "reason"].some((field) => primary[field] !== current[field])) {
+      if (["coverage", "identityCoverage", "identityKey", "routingKey", "signal", "nextAction", "reason"].some((field) => primary[field] !== current[field]) ||
+          primary.reviewDispatch?.receipt !== current.reviewDispatch?.receipt || primary.reviewDispatch?.actor !== current.reviewDispatch?.actor) {
         return limited(`conflicting execution evidence for ${lease.work}`);
       }
     }
@@ -2326,8 +2378,9 @@ export function evaluateLeaseActivity(content, activity, { now = Date.now(), max
       const execution = evaluateExecutionObservation(view, lease.work, scope.orchestrator);
       taskIdentities.push({ work: lease.work, context: view.context, coverage: execution.identityCoverage || "NOT_EVALUATED" });
       if (execution.coverage === "LIMITED") {
-        const resumeActions = execution.nextAction === "RECONCILE_RESUME"
-          ? [{work: lease.work, context: view.context, action: execution.nextAction}] : [];
+        const resumeActions = execution.nextAction === "RECONCILE_RESUME" || execution.reviewDispatch
+          ? [{work: lease.work, context: view.context, action: execution.nextAction,
+              ...(execution.reviewDispatch ? {reviewDispatch:execution.reviewDispatch} : {})}] : [];
         return { ...limited(`${lease.work}: ${execution.reason}`), taskIdentities, nextActions: resumeActions };
       }
       if (execution.nextAction) nextActions.push({ work: lease.work, context: view.context, action: execution.nextAction });
@@ -2973,6 +3026,9 @@ FILE is a projection of the current accepted assignment, NOT a proposed route. E
 {"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
 Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
 Only PASS supplies native spawnArgs. Send the brief separately; fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
+Optional accepted assignment observation: {receipt, deadline, outerBudgetMs}. Pass that receipt id to the worker for the existing durable Return (for review it is also verdict.id). Without observation afterDispatch is NO_WAIT; do not call a raw wait.
+After successful spawn, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual spawn handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
+Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
 For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's continuation use --worker-resume with the existing activity readback.`);
     return;
   }
@@ -3011,7 +3067,19 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's
   if (command === "context-run") {
     if(rest[0]==="--native-wait"){
       if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))throw Error("Wait requires an installed project");
-      const reply=await prepareNativeWait(SCRIPT_ROOT,rest[1],process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,rest.slice(2));
+      const owner=process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID;
+      let reply;
+      if(rest[1]==="--dispatch"){
+        if(rest.length!==2)throw Error("Native dispatch wait accepts only host binding JSON on stdin");
+        let input="",bytes=0;
+        process.stdin.setEncoding("utf8");
+        for await(const chunk of process.stdin){
+          bytes+=Buffer.byteLength(chunk);
+          if(bytes>65536)throw Error("Native dispatch binding is oversized");
+          input+=chunk;
+        }
+        reply=await prepareNativeWait(SCRIPT_ROOT,undefined,owner,undefined,JSON.parse(input));
+      }else reply=await prepareNativeWait(SCRIPT_ROOT,rest[1],owner,rest.slice(2));
       console.log(JSON.stringify(reply));if(reply.status!=="PASS")process.exitCode=2;
       return;
     }

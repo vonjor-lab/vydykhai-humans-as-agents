@@ -6,7 +6,7 @@ import { evaluateTaskDisposition, evaluateWorkRouting } from "../scripts/task-co
 import { runContextTransition } from "../scripts/context-run.mjs";
 import { fixture } from "./context-fixture.mjs";
 import { assignment } from "./assignment-fixture.mjs";
-import { evaluateProductionContinuation, readProductionContinuation } from "../scripts/vydykhai.mjs";
+import { evaluateProductionContinuation, readProductionContinuation, evaluateLeaseActivity, readLeaseActivityScope } from "../scripts/vydykhai.mjs";
 const receipt = () => { const r = {boundary:"task-disposition",work:"task",owner:"owner",revision:"revision",
   candidate:"candidate",plan:"plan",authority:"authority",ledger:"ledger",action:"execute",
   pause:"CLEARED",effects:"RECONCILED",authors:["worker"],maxAttempts:3,maxEscalations:1,attempts:[],
@@ -19,6 +19,24 @@ const receipt = () => { const r = {boundary:"task-disposition",work:"task",owner
   r.assignment=assignment(r); return r; };
 
 const unsuccessful = id => ({id,hypothesis:"different-"+id,evidence:"original-"+id,outcome:"failed",escalated:false});
+
+test("bound review remains with the expected reviewer; only its current Return can be applied",()=>{
+  const r=receipt();r.action="accept";r.acceptanceEvidence="accepted proof";r.review.verdict.decision="ACCEPT";
+  r.review.dispatch={actor:"reviewer",receipt:r.review.verdict.id};
+  assert.equal(evaluateTaskDisposition(r).productAccepted,true);
+  const fresh=structuredClone(r);
+  for(const delta of [{reviewer:"other"},{id:"foreign"},{candidate:"old"},{revision:"old"},{evidence:""}]){
+    r.review.verdict={...fresh.review.verdict,...delta};
+    const out=evaluateTaskDisposition(r);assert.equal(out.productAccepted,false);assert.equal(out.ownerNext,"RETURN_REVIEW_GAP");
+  }
+  delete r.review.application;r.review.verdict=fresh.review.verdict;
+  assert.equal(evaluateTaskDisposition(r).ownerNext,"APPLY_REVIEW_RETURN");
+  delete r.review.verdict;
+  const wait=evaluateTaskDisposition(r);assert.equal(wait.ownerNext,"AWAIT_REVIEW_RETURN");
+  assert.deepEqual(wait.dispatch,r.review.dispatch);assert.equal(wait.productAccepted,false);
+  assert.equal(wait.waitArgs,undefined);
+  r.review.dispatch.actor=r.authors[0];assert.equal(evaluateTaskDisposition(r).ownerNext,undefined);
+});
 
 const preparationRoute = r => ({boundary:"work-routing",work:r.work,revision:r.revision,
   orchestrator:"manager",actor:r.owner,operation:"lookup",evidenceNeed:"named-fact",
@@ -225,6 +243,16 @@ test("activity cannot treat stale revision or delivered consultation as executio
       taskIdentity:{schemaVersion:1,current:{...common,owner:"owner",evidence:"current"},
         seen:{...common,turnId:"turn",evidence:"readback"},failedRestorations:[]}}};
   assert.equal(evaluateProductionContinuation(state,activity,{now}).coverage,"COVERED");
+  const legacy=r.review;
+  r.review={...legacy,dispatch:{receipt:legacy.verdict.id,actor:legacy.verdict.reviewer},verdict:null,application:null};
+  const single=evaluateProductionContinuation(state,activity,{now});
+  assert.equal(single.nextAction,"AWAIT_REVIEW_RETURN");assert.deepEqual(single.reviewDispatch,r.review.dispatch);
+  const all={...activity,leaseKey:readLeaseActivityScope(state).key,leases:[{...activity.owner,work:r.work}]};
+  assert.deepEqual(evaluateLeaseActivity(state,all,{now}).nextActions,
+    [{work:r.work,context:r.owner,action:single.nextAction,reviewDispatch:r.review.dispatch}]);
+  all.leases[0].disposition=structuredClone(r);all.leases[0].disposition.review.dispatch.actor="other";
+  assert.deepEqual(evaluateLeaseActivity(state,all,{now}).nextActions,[]);
+  r.review=legacy;
   activity.owner.taskIdentity.current.contextEpoch="restored-epoch";
   assert.equal(evaluateProductionContinuation(state,activity,{now}).nextAction,"RECONCILE_DISPOSITION");
   activity.owner.taskIdentity.current.contextEpoch="epoch";

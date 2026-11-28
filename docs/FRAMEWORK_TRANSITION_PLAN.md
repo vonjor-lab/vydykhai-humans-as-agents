@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## Dispatch through review - 2.1.43
+
+At the next safe assignment, observe who owns the first action, how each native wait ended, whether receipt and independent verdict were applied without rerunning the check, and the total usage through actual DOD. Preserve pending evidence; do not manufacture a task or restart for measurement.
+
 ## Fresh dispatch - 2.1.42
 
 Verify ordinary startup from the accepted assignment without implementation lookup or a profile hint; separate observed first action, independent DOD and cumulative task cost from adoption overhead. No replay if a real task is not ready.
