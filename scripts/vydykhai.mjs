@@ -59,7 +59,7 @@ Usage:
   node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>]
   node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--receipt <transition-export.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
-  node scripts/vydykhai.mjs action-receipt --worker-spawn --input <work-routing.json> --receipt <accepted-assignment.json>
+  node scripts/vydykhai.mjs action-receipt --worker-spawn --receipt <accepted-launch.json>   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs action-receipt --worker-resume --input <work-routing.json> --receipt <accepted-assignment.json> --activity <worker-profile.json>
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
   node scripts/vydykhai.mjs action-receipt --input <return-application.json> --receipt <current-authority.json> --state <state.md> --graph <graph.md> --outbox <outbox.md> [--candidate <new-file> | --expect-state-sha <candidate-sha>]
@@ -2967,6 +2967,15 @@ async function reportGuardSetup(target,result,flags){
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
+  if (command === "action-receipt" && rest.length === 2 && rest.includes("--worker-spawn") && rest.includes("--help")) {
+    console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn --receipt FILE
+FILE is a projection of the current accepted assignment, NOT a proposed route. Example shape:
+{"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
+Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
+Only PASS supplies native spawnArgs. Send the brief separately; fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
+For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's continuation use --worker-resume with the existing activity readback.`);
+    return;
+  }
   if (rest.some(v=>["--worker-spawn","--worker-resume"].includes(v)) && command !== "action-receipt") throw new Error("worker selection requires action-receipt");
   if (!command || command === "help" || command === "--help") {
     console.log(usage());
@@ -3066,6 +3075,19 @@ async function main() {
   }
 
   if (command === "action-receipt") {
+    if (flags.codexSpawn && !flags.input) {
+      if (rest.length !== 3 || !flags.receipt || !rest.includes("--receipt")) throw Error("Fresh launch: action-receipt --worker-spawn --receipt FILE; format: --worker-spawn --help");
+      const {routing,...acceptedAssignment} = JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
+      if (!routing || typeof routing !== "object" || Array.isArray(routing) ||
+          Object.keys(routing).some(k=>!["orchestrator","operation","evidenceNeed","purpose","source","expectedOutput","question","stopWhen"].includes(k))) {
+        throw Error("Invalid accepted launch routing; see action-receipt --worker-spawn --help");
+      }
+      const {work,revision,actor,spawnProfile}=acceptedAssignment;
+      const result=evaluateWorkRouting({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment});
+      console.log(JSON.stringify(result,null,2));
+      if(result.status!=="PASS") process.exitCode=2;
+      return;
+    }
     if (!flags.input) throw new Error("action-receipt requires --input");
     const input = JSON.parse(await readFile(path.resolve(flags.input), "utf8"));
     if ((flags.codexSpawn || flags.workerResume) && (input?.boundary !== "work-routing" || (flags.codexSpawn && flags.workerResume))) throw new Error("select one worker route for work-routing");

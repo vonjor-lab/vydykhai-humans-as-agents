@@ -39,6 +39,20 @@ for (const operation of ["investigate","implement","verify"]) test(`${operation}
   assert.equal(evaluateWorkRouting(r).executionProven,false);
 });
 
+test("select the owner before the first evidence command, or compile directly from accepted custody",()=>{
+  const r=route({operation:"verify",spawnProfile:{model:"worker-model",effort:"low",source:"routine"}});
+  delete r.actor;
+  const receipt={work:r.work,revision:r.revision,actor:"worker",spawnProfile:r.spawnProfile};
+  const run=a=>evaluateWorkRouting(r,{compileSpawn:true,acceptedAssignment:a});
+  const pending=evaluateWorkRouting(r);
+  assert.equal(pending.status,"OWNER_REQUIRED"); assert.equal(pending.route,"FOCUSED_CONTEXT");
+  assert.equal(evaluateWorkRouting({...r,operation:"decide"}).route,"CONTROL_CONTEXT");
+  assert.equal(evaluateWorkRouting(r,{actor:"worker"}).status,"UNVERIFIED");
+  assert.deepEqual(run(receipt).spawnArgs,{model:"worker-model",reasoning_effort:"low",fork_context:false});
+  for (const change of [{actor:r.orchestrator},{revision:"stale"},{spawnProfile:{...r.spawnProfile,effort:"high"}}])
+    assert.equal(run({...receipt,...change}).spawnArgs,undefined);
+});
+
 test("resume verifies selected profile before follow-up; a previous High is not authority",()=>{
   const p={model:"worker-model",effort:"low",source:"approved-matrix:routine"};
   const r=route({actor:"worker",operation:"investigate",spawnProfile:p});
@@ -131,6 +145,28 @@ test("existing continuation and lease observations bind routing to actual owner 
   activity.owner=activity.leases[0];
   activity.owner.status="IDLE";activity.owner.terminal={turnId:"turn",status:"RESULT",evidence:"durable-return"};
   assert.equal(assess().nextAction,"RECONCILE_RESULT","routing cannot lose an already produced result");
+});
+
+test("fresh launch from one accepted projection is self-describing and never picks a default profile",async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"accepted-launch-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,"accepted.json"), cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  const run=(...args)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn",...args],{encoding:"utf8"});
+  const help=run("--help");
+  assert.equal(help.status,0);assert.match(help.stdout,/--receipt FILE/);
+  const sample=JSON.parse(help.stdout.split("\n").find(line=>line.startsWith("{")));
+  sample.spawnProfile.effort="high";
+  for(const effort of ["low","high"]){
+    await writeFile(file,JSON.stringify({...sample,spawnProfile:{...sample.spawnProfile,effort}}));
+    const out=run("--receipt",file);assert.equal(out.status,0,out.stderr);
+    assert.deepEqual(JSON.parse(out.stdout).spawnArgs,{model:sample.spawnProfile.model,reasoning_effort:effort,fork_context:false});
+  }
+  for(const changed of [{...sample,actor:sample.routing.orchestrator},{...sample,spawnProfile:null},
+    {...sample,routing:{...sample.routing,actor:"second-owner"}},{...sample,previousTurnId:"unfinished"},
+    {...sample,spawnProfile:{...sample.spawnProfile,effort:"low"},routing:{...sample.routing,operation:"publish-state",evidenceNeed:"ready"}}]){
+    await writeFile(file,JSON.stringify(changed));const out=run("--receipt",file);
+    assert.notEqual(out.status,0);assert.doesNotMatch(out.stdout,/"spawnArgs"/);
+  }
 });
 
 test("Codex spawn compiles accepted worker profile only; omitted selection cannot inherit the manager",async t=>{

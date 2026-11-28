@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## Fresh dispatch - 2.1.42
+
+Verify ordinary startup from the accepted assignment without implementation lookup or a profile hint; separate observed first action, independent DOD and cumulative task cost from adoption overhead. No replay if a real task is not ready.
+
 ## Assignment custody - 2.1.41
 
 At the owner's safe boundary retain each scoped wait, original authority, spent allowance and evidence. Select independent work through its own lease. Follow one whole assignment from actual worker start to the applied independent verdict; count intermediate checkpoints as progress only. Separate cumulative assignment usage from adoption and observation. A missing native witness stays pending, not a reason to repeat accepted checks.

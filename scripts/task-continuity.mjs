@@ -13,24 +13,38 @@ export function evaluateWorkRouting(v, binding = {}) {
   const result = (status, reason, route = null) => ({status, reason, route,
     assurance:"DECLARED_EVIDENCE_ONLY", executionProven:false, replayAuthorized:false});
   if (!object(v) || v.boundary !== "work-routing" ||
-      !["work","revision","orchestrator","actor","purpose","source","expectedOutput"].every(k => text(v[k])) ||
+      !["work","revision","orchestrator","purpose","source","expectedOutput"].every(k => text(v[k])) ||
       !["decide","coordinate","publish-state","lookup","investigate","implement","verify"].includes(v.operation) ||
       !["ready","named-fact","investigation"].includes(v.evidenceNeed)) {
     return result("UNVERIFIED", "current work, evidence need and acting context required");
   }
-  for (const field of ["work","revision","actor","orchestrator"]) {
-    if (Object.hasOwn(binding, field) && (!text(binding[field]) || binding[field] !== v[field])) {
-      return result("MISMATCH", `routing belongs to another ${field}`);
-    }
-  }
   const focused = v.evidenceNeed === "investigation" ||
     ["investigate","implement","verify"].includes(v.operation);
+  if (binding.focusedLaunch && !focused) {
+    return result("MISMATCH", "compact launch requires a focused outcome, not a ready control decision");
+  }
   if ((v.operation === "lookup" || v.evidenceNeed === "named-fact") &&
       (v.operation !== "lookup" || v.evidenceNeed !== "named-fact" ||
        !text(v.question) || !text(v.stopWhen))) {
     return result("UNVERIFIED", "bounded lookup needs a named question and expansion stop condition");
   }
   const preparation = Object.hasOwn(v, "preparation");
+  // Select the execution lane before the actor. Only the launch compiler may
+  // bind an omitted worker from an accepted assignment; never infer a running actor.
+  if (!Object.hasOwn(v, "actor") && !preparation && !Object.hasOwn(binding, "actor")) {
+    if (focused && (binding.compileSpawn || binding.compileResume) && text(binding.acceptedAssignment?.actor)) {
+      v = {...v, actor:binding.acceptedAssignment.actor};
+    } else {
+      return result("OWNER_REQUIRED", focused ? "bind the delivery worker before inspecting project evidence"
+        : "bind the control owner before acting", focused ? "FOCUSED_CONTEXT" : "CONTROL_CONTEXT");
+    }
+  }
+  if (!text(v.actor)) return result("UNVERIFIED", "current acting context required");
+  for (const field of ["work","revision","actor","orchestrator"]) {
+    if (Object.hasOwn(binding, field) && (!text(binding[field]) || binding[field] !== v[field])) {
+      return result("MISMATCH", `routing belongs to another ${field}`);
+    }
+  }
   if (preparation) {
     const p = v.preparation, parent = p?.parent;
     if (!object(p) || !object(parent) ||
