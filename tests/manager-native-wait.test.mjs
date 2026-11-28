@@ -102,7 +102,7 @@ function hostBinding(deadline,selector='named',outerBudgetMs=120500,actor='/root
     source:'accepted artifact',expectedOutput:'Review verdict'},{
     compileSpawn:true,acceptedAssignment:{...a,observation:{receipt,deadline,outerBudgetMs}}
   }).afterDispatch;
-  return {handoff,binding:{dispatchKey:handoff.dispatchKey,actor,handle:'/root/reviewer',selector}};
+  return {handoff,binding:{dispatchKey:handoff?.dispatchKey,actor,handle:'/root/reviewer',selector}};
 }
 const admit=(project,input,session=owner)=>prepareNativeWait(project,undefined,session,undefined,input);
 const noReturns=()=>({issues:[],returns:[],pendingReturnIds:[],routedReturnIds:[],routes:[]});
@@ -173,16 +173,11 @@ test('dispatch timeout or silence retains the same receipt, deadline and review 
   assert.equal(settled.deadline,x.plan.deadline);
   assert.match((await admit(x.project,input)).reason,/existing wait claim/);
   for(const [when,budget] of [[now,120500],[now+1020002,1000000],[now+240001,120499]]){
-    const y=await fixture(t);
-    const limited=await admit(y.project,hostBinding(new Date(when).toISOString(),'any',budget));
-    assert.match(limited.reason,/bounds/);
-    assert.equal(limited.waitArgs,undefined);
-    assert.deepEqual(limited.reviewDispatch,grant.reviewDispatch);
-    assert.deepEqual(limited.returnTrigger,grant.returnTrigger);
+    assert.equal(hostBinding(new Date(when).toISOString(),'any',budget).handoff,undefined);
   }
   const z=await fixture(t);
   await writeFile(path.join(z.project,'PROJECT_STATE.md'),'Guard foreground owner: other\n');
-  assert.match((await admit(z.project,hostBinding(new Date(now+240000).toISOString()))).reason,/not bound/);
+  assert.match((await admit(z.project,hostBinding(new Date(now+240000).toISOString(),'any',241000))).reason,/not bound/);
 });
 
 test('a paused claimed dispatcher retains the original reviewer and Return trigger',async t=>{
@@ -218,6 +213,19 @@ test('installed CLI binds a logical handle from stdin and reconciles only the ma
   assert.equal(native.status,0,native.stderr||native.stdout);
   const grant=JSON.parse(native.stdout);
   assert.deepEqual(grant.waitArgs.targets,['/root/reviewer']);
+  const a=input.handoff.dispatch, {work,revision,actor,spawnProfile,observation}=a;
+  const routing={orchestrator:owner,operation:'verify',evidenceNeed:'investigation',purpose:'Review',source:'candidate',expectedOutput:'verdict'};
+  for(const resume of [false,true]){
+    const save=async(name,v)=>{const p=path.join(x.project,name);await writeFile(p,JSON.stringify(v));return p;};
+    const assignment=await save('assignment.json',{work,revision,actor,spawnProfile,observation,...(resume?{previousTurnId:'prior'}:{routing})});
+    const args=resume?['--worker-resume','--input',await save('route.json',{...routing,work,revision,actor,spawnProfile,boundary:'work-routing'}),
+      '--activity',await save('activity.json',{work,revision,actor,status:'IDLE',turnId:'prior',model:spawnProfile.model,effort:spawnProfile.effort,
+        evidence:'native turn',observedAt:new Date().toISOString()})]:['--worker-spawn'];
+    const refused=run(['action-receipt',...args,'--receipt',assignment]);
+    assert.equal(refused.status,2,refused.stderr);
+    assert.match(JSON.parse(refused.stdout).reason,/already claimed/);
+    assert.doesNotMatch(refused.stdout,/spawnArgs|resumeArgs/);
+  }
   const outbox=path.join(x.project,'.vydykhai','guard-outbox.md');
   const returned=id=>[
     '<!-- vydykhai:return-sync v1 -->','Status: CHECKPOINT_READY','Return receipt id: '+id,

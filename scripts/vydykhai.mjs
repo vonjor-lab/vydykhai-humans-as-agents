@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import {versionParts,compareVersions} from "./framework-version.mjs";
-import {waitForReturn,prepareNativeWait} from "./manager-event-wait.mjs";
+import {waitForReturn,prepareNativeWait,preflightDispatch} from "./manager-event-wait.mjs";
 import {portableGuard,installOpenHook,foregroundState} from "./project-guard-open.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -34,6 +34,12 @@ export { checkpointNoticeStillDue } from "./checkpoint-review.mjs";
 
 const SCRIPT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LOCK_FILE = ".vydykhai-lock.json";
+async function compileWorker(v,binding) {
+  const r=evaluateWorkRouting(v,binding);
+  if(!r.afterDispatch)return r;
+  if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))return {status:"LIMITED",reason:"Dispatch requires the installed project",executionProven:false,replayAuthorized:false};
+  return preflightDispatch(SCRIPT_ROOT,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r);
+}
 const AGENTS_START = "<!-- vydykhai:managed:start -->";
 const AGENTS_END = "<!-- vydykhai:managed:end -->";
 const CANONICAL_UPSTREAM = "https://github.com/vonjor-lab/vydykhai-humans-as-agents.git";
@@ -3023,11 +3029,12 @@ async function main() {
   if (command === "action-receipt" && rest.length === 2 && rest.includes("--worker-spawn") && rest.includes("--help")) {
     console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn --receipt FILE
 FILE is a projection of the current accepted assignment, NOT a proposed route. Example shape:
-{"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
+{"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"observation":{"receipt":"RETURN_ID","deadline":"ACCEPTED_UTC_DEADLINE","outerBudgetMs":"ACCEPTED_INTEGER_MS"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
 Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
 Only PASS supplies native spawnArgs. Send the brief separately; fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
-Optional accepted assignment observation: {receipt, deadline, outerBudgetMs}. Pass that receipt id to the worker for the existing durable Return (for review it is also verdict.id). Without observation afterDispatch is NO_WAIT; do not call a raw wait.
-After successful spawn, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual spawn handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
+Spawn and resume require an accepted observation. Use {receipt,deadline,outerBudgetMs} on a host with bounded wait, from existing authority, never a made-up allowance. Pass receipt to the worker for durable Return (also verdict.id for review). LIMITED grants no dispatch: recover the route from existing authority or retain the scoped gap.
+Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence} (also previousTurnId on resume). Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
+For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch or follow-up handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
 Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
 For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's continuation use --worker-resume with the existing activity readback.`);
     return;
@@ -3144,14 +3151,15 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's
 
   if (command === "action-receipt") {
     if (flags.codexSpawn && !flags.input) {
-      if (rest.length !== 3 || !flags.receipt || !rest.includes("--receipt")) throw Error("Fresh launch: action-receipt --worker-spawn --receipt FILE; format: --worker-spawn --help");
+      if (rest.length !== (flags.activity ? 5 : 3) || !flags.receipt || !rest.includes("--receipt") || (flags.activity && !rest.includes("--activity"))) throw Error("Fresh launch: action-receipt --worker-spawn --receipt FILE; format: --worker-spawn --help");
       const {routing,...acceptedAssignment} = JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
       if (!routing || typeof routing !== "object" || Array.isArray(routing) ||
           Object.keys(routing).some(k=>!["orchestrator","operation","evidenceNeed","purpose","source","expectedOutput","question","stopWhen"].includes(k))) {
         throw Error("Invalid accepted launch routing; see action-receipt --worker-spawn --help");
       }
       const {work,revision,actor,spawnProfile}=acceptedAssignment;
-      const result=evaluateWorkRouting({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment});
+      const workerActivity=flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
+      const result=await compileWorker({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment,workerActivity});
       console.log(JSON.stringify(result,null,2));
       if(result.status!=="PASS") process.exitCode=2;
       return;
@@ -3179,8 +3187,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's
     if (flags.host || flags.candidate) throw new Error("--host and --candidate require boundary return-application");
     const acceptedAssignment = (flags.codexSpawn || flags.workerResume) && flags.receipt
       ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : null;
-    const workerActivity = flags.workerResume && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
-    const result = input?.boundary === "work-routing" ? evaluateWorkRouting(input,{compileSpawn:flags.codexSpawn,compileResume:flags.workerResume,acceptedAssignment,workerActivity})
+    const workerActivity = (flags.workerResume || flags.codexSpawn) && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
+    const result = input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,compileResume:flags.workerResume,acceptedAssignment,workerActivity})
       : input?.boundary === "task-disposition" ? evaluateTaskDisposition(input) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;

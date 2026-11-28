@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, rm, cp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,15 @@ const route = (changes = {}) => ({boundary:"work-routing",work:"task",revision:"
   orchestrator:"manager",actor:"manager",purpose:"Choose the next useful outcome",
   source:"accepted-return@revision",expectedOutput:"Decision and next owner",
   operation:"decide",evidenceNeed:"ready",...changes});
+const bound = () => ({receipt:"return-1",deadline:new Date(Date.now()+60000).toISOString(),outerBudgetMs:61000});
+const hostEnv={...process.env,VYDYKHAI_SESSION_ID:"manager"};
+async function installed(root){
+  await cp(fileURLToPath(new URL("../scripts",import.meta.url)),path.join(root,"scripts"),{recursive:true});
+  await mkdir(path.join(root,".vydykhai"));
+  await writeFile(path.join(root,".vydykhai-lock.json"),"{}");
+  await writeFile(path.join(root,"PROJECT_STATE.md"),"Guard foreground owner: manager\n");
+  return path.join(root,"scripts","vydykhai.mjs");
+}
 
 for (const operation of ["decide","coordinate","publish-state"]) test(`ready ${operation} stays in control context`, () => {
   const r = evaluateWorkRouting(route({operation}));
@@ -42,7 +51,7 @@ for (const operation of ["investigate","implement","verify"]) test(`${operation}
 test("select the owner before the first evidence command, or compile directly from accepted custody",()=>{
   const r=route({operation:"verify",spawnProfile:{model:"worker-model",effort:"low",source:"routine"}});
   delete r.actor;
-  const receipt={work:r.work,revision:r.revision,actor:"worker",spawnProfile:r.spawnProfile};
+  const receipt={work:r.work,revision:r.revision,actor:"worker",spawnProfile:r.spawnProfile,observation:bound()};
   const run=a=>evaluateWorkRouting(r,{compileSpawn:true,acceptedAssignment:a});
   const pending=evaluateWorkRouting(r);
   assert.equal(pending.status,"OWNER_REQUIRED"); assert.equal(pending.route,"FOCUSED_CONTEXT");
@@ -59,9 +68,21 @@ test("resume verifies selected profile before follow-up; a previous High is not 
   const now=Date.now(), activity={work:r.work,revision:r.revision,actor:r.actor,status:"IDLE",
     turnId:"previous",model:p.model,effort:p.effort,evidence:"native observation",observedAt:new Date(now).toISOString()};
   const binding={compileResume:true,now,acceptedAssignment:{work:r.work,revision:r.revision,actor:r.actor,
-    previousTurnId:"previous",spawnProfile:p}};
+    previousTurnId:"previous",spawnProfile:p,observation:bound()}};
   const run=n=>evaluateWorkRouting(r,{...binding,workerActivity:n});
   assert.deepEqual(run(activity).resumeArgs,{target:"worker"});
+  assert.equal(run(activity).afterDispatch.dispatch.previousTurnId,"previous");
+  delete binding.acceptedAssignment.observation;
+  assert.equal(run(activity).status,"LIMITED");
+  assert.equal(run(activity).resumeArgs,undefined);
+  binding.acceptedAssignment.observation={receipt:"return-1",delivery:"host-event"};
+  const eventDelivery={work:r.work,revision:r.revision,actor:r.actor,owner:r.orchestrator,receipt:"return-1",
+    previousTurnId:"previous",resultEvidence:"host result locator",earlyStopEvidence:"host stop locator"};
+  const event=run({...activity,eventDelivery});
+  assert.deepEqual(event.resumeArgs,{target:"worker"});
+  assert.equal(event.afterDispatch.status,"ON_HOST_EVENT");
+  for(const key of Object.keys(eventDelivery))
+    assert.equal(run({...activity,eventDelivery:{...eventDelivery,[key]:""}}).resumeArgs,undefined,key);
   for(const delta of [{effort:"high"},{actor:"other"},{status:"ACTIVE"},{turnId:"older"},{observedAt:new Date(now-300001).toISOString()},{revision:"old"},{evidence:""}]){
     const out=run({...activity,...delta});assert.notEqual(out.status,"PASS");assert.equal(out.resumeArgs,undefined);
   }
@@ -150,17 +171,19 @@ test("existing continuation and lease observations bind routing to actual owner 
 test("fresh launch from one accepted projection is self-describing and never picks a default profile",async t=>{
   const dir=await mkdtemp(path.join(tmpdir(),"accepted-launch-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const file=path.join(dir,"accepted.json"), cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
-  const run=(...args)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn",...args],{encoding:"utf8"});
+  const file=path.join(dir,"accepted.json"), cli=await installed(dir);
+  const run=(...args)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn",...args],{encoding:"utf8",env:hostEnv});
   const help=run("--help");
   assert.equal(help.status,0);assert.match(help.stdout,/--receipt FILE/);
   const sample=JSON.parse(help.stdout.split("\n").find(line=>line.startsWith("{")));
+  sample.observation=bound();
+  sample.routing.orchestrator="manager";
   sample.spawnProfile.effort="high";
   for(const effort of ["low","high"]){
     await writeFile(file,JSON.stringify({...sample,spawnProfile:{...sample.spawnProfile,effort}}));
     const out=run("--receipt",file);assert.equal(out.status,0,out.stderr);
     assert.deepEqual(JSON.parse(out.stdout).spawnArgs,{model:sample.spawnProfile.model,reasoning_effort:effort,fork_context:false});
-    assert.equal(JSON.parse(out.stdout).afterDispatch.status,"NO_WAIT");
+    assert.equal(JSON.parse(out.stdout).afterDispatch.status,"BIND_NATIVE_WAIT");
   }
   for(const changed of [{...sample,actor:sample.routing.orchestrator},{...sample,spawnProfile:null},
     {...sample,routing:{...sample.routing,actor:"second-owner"}},{...sample,previousTurnId:"unfinished"},
@@ -173,14 +196,14 @@ test("fresh launch from one accepted projection is self-describing and never pic
 test("both worker spawn forms carry only accepted observation bounds into the same handoff",async t=>{
   const dir=await mkdtemp(path.join(tmpdir(),"spawn-observation-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  const cli=await installed(dir);
   const input=path.join(dir,"route.json"), receipt=path.join(dir,"accepted.json");
   const {boundary,work,revision,actor,spawnProfile,...routing}=route({actor:"worker",operation:"verify",
     spawnProfile:{source:"accepted-matrix",model:"example-worker",effort:"low"}});
   const observation={receipt:"return-1",deadline:new Date(Date.now()+60000).toISOString(),outerBudgetMs:60500};
   const a={work,revision,actor,spawnProfile,observation};
   const run=(...args)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn","--receipt",receipt,...args],
-    {encoding:"utf8",timeout:10000});
+    {encoding:"utf8",timeout:10000,env:hostEnv});
   await writeFile(receipt,JSON.stringify({...a,routing}));
   const compact=run();
   assert.equal(compact.status,0,compact.stderr);
@@ -196,7 +219,22 @@ test("both worker spawn forms carry only accepted observation bounds into the sa
   assert.deepEqual(handoff.args,["context-run","--native-wait","--dispatch"]);
   assert.deepEqual(handoff.onSettled,["context-run","--wait-for",observation.receipt]);
   await writeFile(receipt,JSON.stringify({...a,observation:undefined}));
-  assert.equal(JSON.parse(run("--input",input).stdout).afterDispatch.status,"NO_WAIT");
+  const missing=run("--input",input);
+  assert.equal(missing.status,2);
+  assert.equal(JSON.parse(missing.stdout).spawnArgs,undefined);
+  const activity=path.join(dir,"activity.json");
+  const eventDelivery={work,revision,actor,owner:routing.orchestrator,receipt:observation.receipt,
+    resultEvidence:"host result locator",earlyStopEvidence:"host early stop locator"};
+  await writeFile(activity,JSON.stringify({eventDelivery}));
+  for (const compact of [true,false]) {
+    await writeFile(receipt,JSON.stringify({...a,...(compact?{routing}:{}),observation:{receipt:observation.receipt,delivery:"host-event"}}));
+    const args=compact?[]:["--input",input];
+    assert.equal(run(...args).status,2);
+    const delivered=run(...args,"--activity",activity);
+    assert.equal(delivered.status,0,delivered.stderr);
+    assert.equal(JSON.parse(delivered.stdout).afterDispatch.status,"ON_HOST_EVENT");
+    assert.equal(JSON.parse(delivered.stdout).afterDispatch.waitArgs,undefined);
+  }
   for(const delta of [{receipt:"../foreign"},{deadline:"not-a-date"},{outerBudgetMs:0},{targets:["foreign"]}]){
     await writeFile(receipt,JSON.stringify({...a,observation:{...observation,...delta}}));
     const result=run("--input",input);
@@ -209,11 +247,11 @@ test("Codex spawn compiles accepted worker profile only; omitted selection canno
   const root=await mkdtemp(path.join(tmpdir(),"spawn-profile-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const input=path.join(root,"route.json");
-  const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  const cli=await installed(root);
   const profile={source:"approved-matrix:execution",model:"example-worker",effort:"low"};
   const receipt=path.join(root,"accepted.json"), high={...profile,effort:"high",source:"accepted-visual-exception"};
-  const assignment={work:"task",revision:"brief",actor:"worker",spawnProfile:profile};
-  const launch=(p)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn","--input",input,...(p?["--receipt",p]:[])],{encoding:"utf8"});
+  const assignment={work:"task",revision:"brief",actor:"worker",spawnProfile:profile,observation:bound()};
+  const launch=(p)=>spawnSync(process.execPath,[cli,"action-receipt","--worker-spawn","--input",input,...(p?["--receipt",p]:[])],{encoding:"utf8",env:hostEnv});
   for(const [actor,p,ok] of [["worker",profile,true],["worker",high,true],
     ["worker",undefined,false],["worker",{...profile,effort:""},false],["worker",{...profile,source:""},false],["manager",profile,false]]){
     await writeFile(input,JSON.stringify(route({actor,spawnProfile:p})));

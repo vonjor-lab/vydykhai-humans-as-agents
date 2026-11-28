@@ -1,5 +1,6 @@
 // Compare authenticated checkpoint projections; never infer intent from final prose.
 import { createHash } from "node:crypto";
+import { usableNativeWait } from "./manager-event-wait.mjs";
 
 const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const keys = (v, names) => object(v) && Object.keys(v).length === names.length && names.every(k => Object.hasOwn(v, k));
@@ -111,11 +112,6 @@ export function evaluateWorkRouting(v, binding = {}) {
   const o = a.observation;
   const waitOwner = /^codex:\/\/threads\/([a-f0-9-]{36})$/i.exec(v.orchestrator)?.[1] ?? v.orchestrator;
   const waitId = value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,180}$/.test(value);
-  if (observed && (!keys(o,["receipt","deadline","outerBudgetMs"]) || !waitId(o.receipt) ||
-      !waitId(waitOwner) || !text(o.deadline) || !Number.isFinite(Date.parse(o.deadline)) ||
-      !Number.isSafeInteger(o.outerBudgetMs) || o.outerBudgetMs <= 0)) {
-    return result("UNVERIFIED", "invalid accepted observation metadata");
-  }
   if (resume) {
     // A follow-up with no selector retains the existing profile. Never send it to discover the mismatch.
     const n = binding.workerActivity, observedAt = Date.parse(n?.observedAt);
@@ -128,14 +124,29 @@ export function evaluateWorkRouting(v, binding = {}) {
     if (n.model !== p.model || n.effort !== p.effort) {
       return result("MISMATCH", "follow-up would inherit a different profile; preserve ownership, choose an authorized compatible route");
     }
-    return {...decision, resumeArgs:{target:v.actor}};
   }
-  const spawnArgs = {model:p.model, reasoning_effort:p.effort, fork_context:false};
-  if (!observed) return {...decision, spawnArgs, afterDispatch:{status:"NO_WAIT",reason:"No accepted observation bound; no raw wait"}};
+  const limited = () => result("LIMITED","Bind an existing qualified Return route in the accepted assignment before dispatch; no launch, follow-up or polling granted",decision.route);
+  if (!observed) return limited();
+  if (!waitId(o?.receipt) || !waitId(waitOwner)) return result("UNVERIFIED","invalid Return identity");
+  const args = resume ? {resumeArgs:{target:v.actor}} :
+    {spawnArgs:{model:p.model, reasoning_effort:p.effort, fork_context:false}};
+  if (keys(o,["receipt","delivery"]) && o.delivery==="host-event") {
+    const e=binding.workerActivity?.eventDelivery;
+    if (!e || e.owner!==waitOwner || e.work!==a.work || e.revision!==a.revision ||
+        e.actor!==a.actor || e.receipt!==o.receipt || e.previousTurnId!==a.previousTurnId ||
+        !text(e.resultEvidence) || !text(e.earlyStopEvidence)) return limited();
+    return {...decision,...args,afterDispatch:{status:"ON_HOST_EVENT",owner:waitOwner,actor:a.actor,
+      work:a.work,revision:a.revision,receipt:o.receipt}};
+  }
+  if (!keys(o,["receipt","deadline","outerBudgetMs"]) || !text(o.deadline) ||
+      !Number.isFinite(Date.parse(o.deadline)) || !Number.isSafeInteger(o.outerBudgetMs) || o.outerBudgetMs<=0)
+    return result("UNVERIFIED","invalid accepted observation metadata");
+  if (!usableNativeWait(Date.parse(o.deadline)-(binding.now ?? Date.now()),o.outerBudgetMs)) return limited();
   const dispatch = {work:a.work,revision:a.revision,actor:a.actor,owner:waitOwner,
+    ...(resume?{previousTurnId:a.previousTurnId}:{}),
     spawnProfile:{...p},observation:{...o}};
   const dispatchKey = createHash("sha256").update(JSON.stringify(dispatch)).digest("hex");
-  return {...decision,spawnArgs,afterDispatch:{status:"BIND_NATIVE_WAIT",dispatch,dispatchKey,
+  return {...decision,...args,afterDispatch:{status:"BIND_NATIVE_WAIT",dispatch,dispatchKey,
     args:["context-run","--native-wait","--dispatch"],
     bindingSource:"Host must authenticate the current accepted dispatch and bind the actual successful spawn handle",
     onSettled:["context-run","--wait-for",o.receipt]}};

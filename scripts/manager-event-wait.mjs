@@ -11,6 +11,7 @@ const validId=value=>typeof value==='string' && idPattern.test(value);
 const validHandle=value=>validId(value) || (typeof value==='string' && value.length<=180 &&
   /^\/root(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.:-]*)+$/.test(value));
 const withinBounds=(remaining,budget)=>remaining>0 && remaining<=900000 && remaining+500<=budget;
+export const usableNativeWait=(remaining,budget)=>remaining>=10000 && withinBounds(remaining,budget);
 async function smallJson(file){
   const info=await lstat(file);
   need(info.isFile() && info.size<=16384 && await realpath(file)===file,'unsafe or oversized wait checkpoint');
@@ -71,6 +72,26 @@ function claimRecord({owner,receipt,deadline,outerBudgetMs,view}){
 }
 
 // plan.targets binds an exact, nonempty set. PASS grants one immediate wait_agent
+// Preflight never consumes the one-shot claim; binding rechecks after dispatch.
+export async function preflightDispatch(project,session,r) {
+  if (!r.afterDispatch) return r;
+  const h=r.afterDispatch, owner=h.dispatch?.owner ?? h.owner, receipt=h.dispatch?.observation.receipt ?? h.receipt;
+  let reason;
+  try {
+    need(owner===session,'current host owner differs from accepted Return owner');
+    const {claim}=await waitPaths(project,receipt,owner);
+    const existing=await lstat(claim).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    need(!existing,'Return already claimed; reconcile it before assigning distinct remaining work');
+    const g=await portableGuard(project,{session,receipt,bindingOnly:true});
+    if(g.status!=='OWNER_BOUND') reason=g.status==='PAUSED'?'PAUSED':g.reason || 'owner not bound';
+    if(!reason && h.dispatch && !usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs))
+      reason='Return deadline no longer usable';
+  } catch(e) { reason=e.code?'Return state unavailable':e.message; }
+  if(!reason)return r;
+  const {spawnArgs,resumeArgs,afterDispatch,...rest}=r;
+  return {...rest,status:reason==='PAUSED'?'PAUSED':'LIMITED',reason};
+}
+
 // call via waitArgs; LIMITED (reason) and PAUSED grant none. Never replay a PASS.
 export async function prepareNativeWait(project,receipt,owner,targets,dispatch){
   let recorded;
@@ -106,7 +127,7 @@ export async function prepareNativeWait(project,receipt,owner,targets,dispatch){
       return limited(guard.reason || 'native wait guard did not admit');
     }
     const remaining=Date.parse(plan.deadline)-Date.now();
-    if(remaining<10000 || !withinBounds(remaining,plan.outerBudgetMs))return limited('deadline outside native wait bounds; do not re-arm');
+    if(!usableNativeWait(remaining,plan.outerBudgetMs))return limited('deadline outside native wait bounds; do not re-arm');
     return {status:'PASS',waitArgs:{...(bound?.selector==='any'?{}:{targets:intended}),timeout_ms:remaining},
       ...(bound?{...boundReturn(record),
         onUnmatchedEvent:{ifSupported:'CONTINUE_ORIGINAL_HANDLE',

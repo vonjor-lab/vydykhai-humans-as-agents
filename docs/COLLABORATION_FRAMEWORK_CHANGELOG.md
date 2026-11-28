@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.44 - 2026-11-28
+
+Before starting or resuming a worker, the owner must know how the result comes back. Both commands now withhold native arguments when that route is missing or unusable. A covered host event needs no status poll; the bounded alternative retains one wait and the original deadline. Receipt delivery still does not replace independent acceptance.
+
 ## 2.1.43 - 2026-11-28
 
 После запуска у оркестратора остаётся конкретный результат, которого он ждёт, и срок ожидания. Тишина не повод снова спрашивать исполнителя. Проверку выполняет её владелец: оркестратор получает доказательство, сверяет его с поручением и принимает решение, не запуская тот же тест. Релиз не перехватывает произвольные действия чата и сам по себе не доказывает экономию.
