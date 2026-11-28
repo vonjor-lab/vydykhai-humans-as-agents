@@ -1,8 +1,8 @@
 # Framework Efficiency Transition
 
-## Dispatch through review - 2.1.43 / 2.1.44
+## Dispatch through review - 2.1.43 through 2.1.45
 
-At the next safe assignment, observe the Return route before launch or resume, who owns the first action, whether the independent verdict was applied without polling or repeating the check, and total usage through actual DOD (adoption separately). This live proof remains open. Do not manufacture a task or restart for measurement.
+At the next safe assignment, distinguish configured from trusted native pre-call coverage; observe the actual resume/wait, application of the independent verdict on the final owner Return and complete usage through DOD (adoption separately). Isolated hook coverage is not project adoption. Do not manufacture a task or restart for measurement.
 
 ## Fresh dispatch - 2.1.42
 

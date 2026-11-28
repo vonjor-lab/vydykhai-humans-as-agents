@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.45 - 2026-11-28
+
+The enrolled owner Guard checks follow-ups and bounded waits before they run. Final acceptance binds the independent verdict to the delivered candidate, effects and exact owner Return, not an earlier checkpoint.
+
 ## 2.1.44 - 2026-11-28
 
 Before starting or resuming a worker, the owner must know how the result comes back. Both commands now withhold native arguments when that route is missing or unusable. A covered host event needs no status poll; the bounded alternative retains one wait and the original deadline. Receipt delivery still does not replace independent acceptance.

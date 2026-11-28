@@ -98,7 +98,41 @@ export function compactWaitView(view){
   if(!fields.every(k=>typeof view?.[k]==='string' && view[k].length<=768))throw Error('invalid compact wait view');
   return Object.fromEntries(fields.map(k=>[k,view[k]]));
 }
-export async function portableGuard(project,{parse,session,decision,receipt,bindingOnly=false,event,readContinuation,fetchState=githubState}={}){
+const toolMatcher='^(?:(?:collaboration|multi_agent_v1)(?:__|[.:/])?)?(?:followup_task|wait_agent)$';
+export const guardedNativeTool=name=>typeof name==='string' && new RegExp(toolMatcher).test(name);
+const digestText=value=>createHash('sha256').update(value).digest('hex');
+async function admitNative(dir,opened,grant,event,route){
+  const limited=reason=>({status:'LIMITED',reason});
+  if(!opened)return limited('No current owner turn; restore the accepted assignment before transfer');
+  const op=grant?.op ?? (event.tool_name.endsWith('followup_task')?'resume':'wait');
+  const live=opened[op], now=Date.now(), basis=digestText(route);
+  const resumeFile=g=>path.join(dir,'worker-resume-'+digestText(JSON.stringify([g.actor,g.identity]))+'.json');
+  if(grant){
+    if(!Number.isFinite(grant.deadline) || grant.deadline<=now)return limited('Admission deadline exhausted');
+    if((live?.used && live.identity===grant.identity) || (op==='resume' &&
+        await lstat(resumeFile(grant)).catch(e=>{if(e.code==='ENOENT')return null;throw e;})))
+      return limited('Already used; reconcile the Return without replay');
+    if(live && !live.used && live.deadline>now && live.identity!==grant.identity)return limited('Use the outstanding admission first');
+    opened[op]={...grant,basis};return {status:'OWNER_BOUND'};
+  }
+  if(opened.turn!==event.turn_id || !live || live.used || live.basis!==basis || live.deadline<=now)
+    return limited(op==='resume'?'Use the current accepted --worker-resume before follow-up':'No live wait admission; use the bound Return, not status polling');
+  const input=event.tool_input ?? {};
+  if(op==='resume'){
+    if(!Object.keys(input).every(k=>['target','message'].includes(k)) || typeof input.message!=='string' ||
+        !(input.target===live.actor || (typeof input.target==='string' && '/root/'+input.target===live.actor)) ||
+        digestText(input.message)!==live.messageSha256)return limited('Follow-up does not match the admitted worker and brief');
+    try{await writeFile(resumeFile(live),JSON.stringify({actor:live.actor,previousTurnId:live.identity,ownerTurn:opened.turn}),
+      {flag:'wx',mode:0o600});}catch(e){if(e.code==='EEXIST')return limited('Already used; reconcile without replay');throw e;}
+  }else{
+    if(input.timeout_ms!==live.args.timeout_ms || JSON.stringify(input.targets)!==JSON.stringify(live.args.targets) ||
+        !Object.keys(input).every(k=>Object.hasOwn(live.args,k)) || live.deadline-now<10000)
+      return limited('Use the single admitted waitArgs for the intended worker and remaining deadline');
+  }
+  live.used=true;
+  return {status:'ADMITTED',...(op==='wait'?{updatedInput:{...input,timeout_ms:Math.min(input.timeout_ms,live.deadline-now)}}:{})};
+}
+export async function portableGuard(project,{parse,session,decision,receipt,bindingOnly=false,event,nativeGrant,readContinuation,fetchState=githubState}={}){
   project=await realpath(project);
   const dir=path.join(project,'.vydykhai');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)throw Error('redirected project state');
@@ -117,6 +151,11 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     const before=JSON.stringify(state);
     const locator=await localText(project,sourceFile), binding=locator?JSON.parse(locator):null;
     if(locator && (!binding || !sessionId(binding.generation) || !sessionId(binding.session) || !issuePath(binding.url)))throw Error('invalid State locator');
+    if(event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
+      const resume=event.tool_name.endsWith('followup_task'), pending=opened?.[resume?'resume':'wait'];
+      if(opened?.turn!==event.turn_id || !pending || pending.used)return {status:'LIMITED',
+        reason:resume?'Prepare the accepted worker resume first':'No outstanding wait; do not poll'};
+    }
     const route=binding?(session===binding.session?await fetchState(project,binding):''):await localText(project,'PROJECT_STATE.md');
     const source=binding?.url||'PROJECT_STATE.md';
     const {native,owner}=routeOwner(route);
@@ -124,6 +163,26 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     const flag=/^Project Guard: (PAUSED|RESUME)\b/m.exec(route)?.[1];
     if(flag==='PAUSED')state.paused=true;
     if(flag==='RESUME')state.paused=false;
+    if(opened && (state.paused || (binding?.session ?? owner)!==opened.session)){
+      delete opened.resume;delete opened.wait;
+    }
+    if(nativeGrant || event?.hook_event_name==='PreToolUse'){
+      if(JSON.stringify(state)!==before)await writeAtomic(file,state);
+      if(!nativeGrant && ((binding && binding.session!==session) || (owner && owner!==session)))
+        return state.nativeOwners?.includes(session)?{status:'LIMITED',reason:'former owner; admission revoked'}:{status:'OTHER_OWNER'};
+      if(state.paused)return {status:'PAUSED'};
+      if(!owner || owner!==session)return {status:'LIMITED',reason:'wait owner is not bound'};
+      const enrolled=event || JSON.parse(await localText(project,'.codex/hooks.json') || '{}')
+        .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher);
+      if(enrolled){
+        if(opened?.session!==session || (nativeGrant?.op==='resume' && !/^[0-9a-f]{64}$/.test(nativeGrant.messageSha256 ?? '')))
+          return {status:'LIMITED',reason:'current owner turn and exact accepted follow-up message digest required'};
+        const r=await admitNative(dir,opened,nativeGrant,event,route);
+        if(r.status==='OWNER_BOUND' && !state.nativeOwners?.includes(session))(state.nativeOwners??=[]).push(session);
+        if(JSON.stringify(state)!==before)await writeAtomic(file,state);
+        return r;
+      }
+    }
     if(decision)state.background=decision;
     // An unbound or foreign session must not acknowledge the owner's notices.
     let continueOwner=false;
@@ -202,13 +261,14 @@ function hookConfigs(project){
   const quoted=process.platform==='win32'?'"'+script+'"':"'"+script.replaceAll("'","'\\''")+"'";
   const group=[{hooks:[{type:'command',command:'node '+quoted}]}];
   const legacy={hooks:{SessionStart:group,UserPromptSubmit:group}};
-  const expected={hooks:{...legacy.hooks,Stop:group}};
-  return {legacy,expected};
+  const prior={hooks:{...legacy.hooks,Stop:group}};
+  const expected={hooks:{...prior.hooks,PreToolUse:[{matcher:toolMatcher,hooks:group[0].hooks}]}};
+  return {legacy,prior,expected};
 }
 export async function installOpenHook(project){
   const dir=path.join(project,'.codex');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)return 'LIMITED (redirected hook directory)';
-  const {legacy,expected}=hookConfigs(project);
+  const {legacy,prior,expected}=hookConfigs(project);
   const file=path.join(dir,'hooks.json');
   try{await writeFile(file,JSON.stringify(expected,null,2)+'\n',{flag:'wx',mode:0o600});}
   catch(e){
@@ -218,7 +278,7 @@ export async function installOpenHook(project){
       try{
         const current=JSON.stringify(JSON.parse(await localText(project,'.codex/hooks.json')));
         same=current===JSON.stringify(expected);
-        if(current===JSON.stringify(legacy)){await writeAtomic(file,expected);same=true;}
+        if([legacy,prior].some(v=>current===JSON.stringify(v))){await writeAtomic(file,expected);same=true;}
       }
       catch{/* A malformed or redirected custom hook remains owned by the project. */}
     }

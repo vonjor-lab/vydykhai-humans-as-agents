@@ -73,7 +73,7 @@ function claimRecord({owner,receipt,deadline,outerBudgetMs,view}){
 
 // plan.targets binds an exact, nonempty set. PASS grants one immediate wait_agent
 // Preflight never consumes the one-shot claim; binding rechecks after dispatch.
-export async function preflightDispatch(project,session,r) {
+export async function preflightDispatch(project,session,r,binding) {
   if (!r.afterDispatch) return r;
   const h=r.afterDispatch, owner=h.dispatch?.owner ?? h.owner, receipt=h.dispatch?.observation.receipt ?? h.receipt;
   let reason;
@@ -82,7 +82,11 @@ export async function preflightDispatch(project,session,r) {
     const {claim}=await waitPaths(project,receipt,owner);
     const existing=await lstat(claim).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     need(!existing,'Return already claimed; reconcile it before assigning distinct remaining work');
-    const g=await portableGuard(project,{session,receipt,bindingOnly:true});
+    const a=binding?.acceptedAssignment;
+    const nativeGrant=r.resumeArgs && a ? {op:'resume',identity:a.previousTurnId,actor:a.actor,
+      messageSha256:a.messageSha256,deadline:Math.min(Date.parse(binding.workerActivity.observedAt)+300000,
+        h.dispatch?Date.parse(h.dispatch.observation.deadline)-10000:Infinity)}:undefined;
+    const g=await portableGuard(project,{session,receipt,bindingOnly:true,nativeGrant});
     if(g.status!=='OWNER_BOUND') reason=g.status==='PAUSED'?'PAUSED':g.reason || 'owner not bound';
     if(!reason && h.dispatch && !usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs))
       reason='Return deadline no longer usable';
@@ -121,14 +125,16 @@ export async function prepareNativeWait(project,receipt,owner,targets,dispatch){
     const record={...claimRecord(plan),targets:intended,...(bound?{reviewDispatch:bound.reviewDispatch}:{})};
     if(!await once(claim,record))return await alreadyClaimed();
     recorded=record;
-    const guard=await portableGuard(project,{session:owner,receipt,bindingOnly:true});
+    const remaining=Date.parse(plan.deadline)-Date.now();
+    if(!usableNativeWait(remaining,plan.outerBudgetMs))return limited('deadline outside native wait bounds; do not re-arm');
+    const waitArgs={...(bound?.selector==='any'?{}:{targets:intended}),timeout_ms:remaining};
+    const guard=await portableGuard(project,{session:owner,receipt,bindingOnly:true,nativeGrant:{
+      op:'wait',identity:receipt,args:waitArgs,deadline:Date.parse(plan.deadline)}});
     if(guard.status==='PAUSED')return {status:'PAUSED',...boundReturn(record)};
     if(guard.status!=='OWNER_BOUND'){
       return limited(guard.reason || 'native wait guard did not admit');
     }
-    const remaining=Date.parse(plan.deadline)-Date.now();
-    if(!usableNativeWait(remaining,plan.outerBudgetMs))return limited('deadline outside native wait bounds; do not re-arm');
-    return {status:'PASS',waitArgs:{...(bound?.selector==='any'?{}:{targets:intended}),timeout_ms:remaining},
+    return {status:'PASS',waitArgs,
       ...(bound?{...boundReturn(record),
         onUnmatchedEvent:{ifSupported:'CONTINUE_ORIGINAL_HANDLE',
           otherwise:{status:'LIMITED',returnTrigger:returnTrigger(bound)},rearmAuthorized:false}}:{})};

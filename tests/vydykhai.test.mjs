@@ -813,9 +813,9 @@ function applicationFixture() {
   const current = {state, graph:healthyGraph, outbox:""};
   const request = {boundary:"return-application", receiptId:"return-7", stateSha256:hash(state)};
   const events = [];
-  const deliver = (receiptId, status, evidence, extra = {}) => {
+  const deliver = (receiptId, status, evidence, {artifact = evidence, ...extra} = {}) => {
     current.outbox += "\n" + createReturnSync({status, returnReceiptId:receiptId,
-      taskContextArtifact:`${extra.work ?? work} / ${extra.owner ?? owner} / ${evidence}`, memoryCandidates:"NO_MEMORY_DELTA",
+      taskContextArtifact:`${extra.work ?? work} / ${extra.owner ?? owner} / ${artifact}`, memoryCandidates:"NO_MEMORY_DELTA",
       artifactDisposition:"Retain candidate at safe-ref", recommendedNextAction:"Non-authoritative worker suggestion"});
     current.result = {sha256:validateDurableOutbox(current.outbox).returns.find(row => row.id === receiptId).sha256,
       work, owner, revision, dod, evidence, ...extra};
@@ -865,11 +865,15 @@ function applicationFixture() {
   return {current, host, request, events, hash, deliver, wait};
 }
 
-function boundReturnReview({current, hash}, decision = "CORRECT") {
+const finalCommit = "git:" + "a".repeat(40);
+
+function boundReturnReview({current, hash}, decision = "CORRECT", claimOwner = "current") {
   const task = current.taskDisposition;
   const dispatch = {receipt:"review-return-7", actor:"/root/reviewer"};
   const verdict = {id:dispatch.receipt, reviewer:dispatch.actor, evidence:"reviewed exact candidate",
     decision, ...(decision === "CORRECT" ? {gap:"remaining actor verification", check:task.next.check} : {}),
+    ...(decision === "ACCEPT" ? {finalReturnSha256:current.result.sha256,
+      effectsSha256:hash(canonicalJson(task.assignment.effects ?? null))} : {}),
     ...Object.fromEntries(["work","revision","candidate","plan","ledger"].map(key => [key,task[key]]))};
   task.review = {required:true, triggers:["no-progress"], basis:"accepted independent review", dispatch, verdict,
     application:{verdict:verdict.id, owner:task.owner, evidence:"current owner applied the review"}};
@@ -877,13 +881,13 @@ function boundReturnReview({current, hash}, decision = "CORRECT") {
     taskContextArtifact:`${task.work} / ${dispatch.actor} / ${task.candidate}`, memoryCandidates:"NO_MEMORY_DELTA",
     artifactDisposition:"Retain the exact candidate", recommendedNextAction:"Address actor verification"});
   current.outbox += "\n" + reviewReturn;
-  const review = {claim:{owner:"current", receipt:dispatch.receipt, targets:[dispatch.actor], reviewDispatch:{...dispatch}},
+  const review = {claim:{owner:claimOwner, receipt:dispatch.receipt, targets:[dispatch.actor], reviewDispatch:{...dispatch}},
     candidate:task.candidate,
     sourceSha256:validateDurableOutbox(current.outbox).returns.find(row => row.id === dispatch.receipt).sha256,
     verdictSha256:hash(canonicalJson(verdict))};
   const authority = state => ({stateSha256:hash(state), work:task.work, owner:task.owner, revision:task.revision,
     contextEpoch:task.assignment.contextEpoch, direction:task.assignment.directions.at(-1), evidence:"fresh source read"});
-  return {review, reviewReturn, authority};
+  return {review, reviewReturn, authority, boundAuthority:state => ({...authority(state), review})};
 }
 
 test("bound review Return application requires the authenticated claim and exact original review evidence", async () => {
@@ -937,13 +941,14 @@ test("bound review accepts only the distinct parent Return, not the review recei
   const f = applicationFixture(), {current, host, request, events} = f;
   const task = current.taskDisposition;
   task.action = "accept";
-  task.acceptanceEvidence = current.result.evidence;
+  task.candidate = finalCommit;
+  task.acceptanceEvidence = "verified final actor outcome";
   task.assignment.obligations[0].state = "DONE";
+  task.assignment.effects = ["repo/actor-flow"];
   current.next = {kind:"ACCEPT",id:"NEXT-10",owner:"current",action:"Read the next goal",
     evidence:"project intake",resumeWhen:"New goal admitted"};
-  current.outbox = current.outbox.replace("Status: CHECKPOINT_READY","Status: ACCEPT");
-  current.result = {...current.result,scope:"PARENT_DOD",
-    sha256:validateDurableOutbox(current.outbox).returns[0].sha256};
+  current.outbox = "";
+  f.deliver(request.receiptId, "ACCEPT", task.acceptanceEvidence, {scope:"PARENT_DOD", artifact:task.candidate});
   const proof = boundReturnReview(f,"ACCEPT"), read = host.readCurrent;
   host.readCurrent = async () => {
     const c = await read();
@@ -951,6 +956,26 @@ test("bound review accepts only the distinct parent Return, not the review recei
   };
   const wrong = await applyReturnApplication({...request,receiptId:proof.review.claim.receipt},host);
   assert.equal(wrong.status,"HELD");
+  assert.deepEqual(events,[]);
+  const {outbox, result} = current;
+  const changedReturn = (from, to) => {
+    current.outbox = outbox.replace(from, to);
+    current.result = {...result, sha256:validateDurableOutbox(current.outbox).returns[0].sha256};
+  };
+  for (const [from, to] of [
+    [finalCommit, "git:" + "b".repeat(40)],
+    ["WORK-1 / task-one /", "WORK-NEW / task-one /"],
+    ["WORK-1 / task-one /", "WORK-1 / other-owner /"],
+    ["Retain candidate at safe-ref", "Retain candidate at another location"],
+  ]) {
+    changedReturn(from, to);
+    assert.match((await applyReturnApplication(request,host)).reason, /exact owner Return/);
+  }
+  current.outbox = outbox;
+  current.result = result;
+  task.assignment.effects.push("repo/other");
+  assert.match((await applyReturnApplication(request,host)).reason, /effect scope/);
+  task.assignment.effects.pop();
   assert.deepEqual(events,[]);
   const accepted = await applyReturnApplication(request,host);
   assert.equal(accepted.status,"ACCEPTED",JSON.stringify(accepted));
@@ -1173,14 +1198,13 @@ test("native active-work State publication keeps the wait and never dispatches",
 
   const bTask = structuredClone(task);
   bTask.action = "accept";
+  bTask.candidate = "sha256:" + f.hash("final B artifact");
   bTask.acceptanceEvidence = "B independent verified proof";
   bTask.assignment.obligations[0].state = "DONE";
-  bTask.review = {required:true, triggers:["acceptance"], basis:"independent review required", dispatch:"review-b",
-    verdict:{id:"verdict-b", reviewer:"reviewer-b", evidence:"independent verification", decision:"ACCEPT",
-      ...Object.fromEntries(["work","revision","candidate","plan","ledger"].map(key => [key, bTask[key]]))},
-    application:{verdict:"verdict-b", owner, evidence:"owner checked verdict"}};
-  f.deliver("return-b", "ACCEPT", bTask.acceptanceEvidence, {work, owner, dod:dod.outcome, scope:"PARENT_DOD",
+  f.deliver("return-b", "ACCEPT", bTask.acceptanceEvidence, {work, owner, dod:dod.outcome, scope:"PARENT_DOD", artifact:bTask.candidate,
     previousActionId:correctionRequest.next.id, start:view.retainedWait.start, actionStart:correctedView.actionStart});
+  const bReview = boundReturnReview({...f, current:{...f.current, taskDisposition:bTask}}, "ACCEPT", session);
+  f.current.outbox += "\n" + bReview.reviewReturn;
   const bReturned = working.replace("## Detours And Recall",
     "| return-b | WORK-2 / task-two | RECEIVED |\n## Detours And Recall");
   const bRequest = {boundary:"return-application", receiptId:"return-b", stateSha256:f.hash(bReturned),
@@ -1190,17 +1214,21 @@ test("native active-work State publication keeps the wait and never dispatches",
   await writeFile(file("outbox"), f.current.outbox);
   const wrongStart = structuredClone(bRequest);
   wrongStart.result.actionStart = view.retainedWait.start;
-  assert.match((await invoke(bReturned, wrongStart, authority(bReturned, bTask), [], "accept-b")).reason, /selected parent start/);
+  assert.match((await invoke(bReturned, wrongStart, bReview.boundAuthority(bReturned), [], "accept-b")).reason, /selected parent start/);
   const wrongDod = structuredClone(bRequest);
   wrongDod.result.dod = aResult.dod;
-  assert.match((await invoke(bReturned, wrongDod, authority(bReturned, bTask), [], "accept-b")).reason, /parent DOD/);
-  const accepted = await invoke(bReturned, bRequest, authority(bReturned, bTask), [], "accept-b");
+  assert.match((await invoke(bReturned, wrongDod, bReview.boundAuthority(bReturned), [], "accept-b")).reason, /parent DOD/);
+  const accepted = await invoke(bReturned, bRequest, bReview.boundAuthority(bReturned), [], "accept-b");
   assert.equal(accepted.phase, "CANDIDATE", JSON.stringify(accepted));
   const bAccepted = await readFile(file("accept-b"), "utf8");
   assert.match(bAccepted, /- Current DOD: independent outcome is visible\n- Accepted proof: B independent verified proof/);
   assert.match(bAccepted, /\| WORK-2 \| CLOSED \| task-two \|/);
   assert.doesNotMatch(bAccepted, /\| return-7 \| WORK-1 \/ task-one \| RECEIVED \|/);
-  const bReadback = await invoke(bAccepted, bRequest, authority(bAccepted, bTask),
+  const changedEffects = structuredClone(bRequest);
+  changedEffects.taskDisposition.assignment.effects.push("repo/other");
+  assert.match((await invoke(bAccepted, changedEffects, bReview.boundAuthority(bAccepted),
+    ["--expect-state-sha", accepted.candidateSha256], false)).reason, /effect scope/);
+  const bReadback = await invoke(bAccepted, bRequest, bReview.boundAuthority(bAccepted),
     ["--expect-state-sha", accepted.candidateSha256], false);
   assert.equal(bReadback.disposition, "ACCEPT");
   assert.equal(bReadback.phase, "STATE_READBACK");
@@ -1208,6 +1236,11 @@ test("native active-work State publication keeps the wait and never dispatches",
   const restore = {boundary:"active-work", operation:"restore", work, stateSha256:f.hash(latest)};
   assert.match((await invoke(latest, restore, bAccepted, [], "restore-a")).reason, /bound Return Route/);
   await writeFile(file("outbox"), f.current.outbox + "\n" + bReadback.returnRoute);
+  const bReadbackFlags = ["--expect-state-sha", accepted.candidateSha256];
+  assert.match((await invoke(bAccepted, changedEffects, bReview.boundAuthority(bAccepted),
+    bReadbackFlags, false)).reason, /effect scope/);
+  assert.equal((await invoke(bAccepted, bRequest, bReview.boundAuthority(bAccepted),
+    bReadbackFlags, false)).routeReadback, true);
   assert.match((await invoke(bAccepted, restore, bAccepted, [], "restore-a")).reason, /prior State/);
   assert.match((await invoke(latest, restore, latest, [], "restore-a")).reason, /bound Return Route/);
   const altered = latest.replace("actor baseline", "altered retained proof");
@@ -1216,7 +1249,7 @@ test("native active-work State publication keeps the wait and never dispatches",
   const alteredDod = latest.replace("- Accepted proof: B independent verified proof", "- Accepted proof: altered B proof");
   assert.match((await invoke(alteredDod, {...restore, stateSha256:f.hash(alteredDod)}, bAccepted, [], "restore-a")).reason,
     /bound Return Route/);
-  assert.equal((await invoke(bAccepted, bRequest, authority(bAccepted, bTask), [], "accept-replay")).status, "ALREADY_RECORDED");
+  assert.equal((await invoke(bAccepted, bRequest, bReview.boundAuthority(bAccepted), [], "accept-replay")).status, "ALREADY_RECORDED");
   const restored = await invoke(latest, restore, bAccepted, [], "restore-a");
   assert.equal(restored.phase, "CANDIDATE", JSON.stringify(restored));
   const aRestored = await readFile(file("restore-a"), "utf8");
@@ -1250,7 +1283,7 @@ test("Return application runs the retained next operation and accepts only the f
     assert.match(current.outbox, /Retain candidate at safe-ref/);
     await writeFile(output, "actor flow completed", {flag:"wx"});
     const observed = await run(args);
-    deliver("return-8", "ACCEPT", "proof-8", {scope:"PARENT_DOD", previousActionId:args.binding.actionId});
+    deliver("return-8", "ACCEPT", "proof-8", {scope:"PARENT_DOD", artifact:finalCommit, previousActionId:args.binding.actionId});
     return observed;
   };
   const partial = await applyReturnApplication(request, host);
@@ -1285,6 +1318,13 @@ test("Return application runs the retained next operation and accepts only the f
   current.result.scope = "CHECKPOINT";
   assert.equal((await applyReturnApplication(finalRequest, host)).status, "HELD");
   current.result.scope = "PARENT_DOD";
+  assert.match((await applyReturnApplication(finalRequest, host)).reason, /final independent review/);
+  task.candidate = finalCommit;
+  const proof = boundReturnReview({current, hash}, "ACCEPT"), read = host.readCurrent;
+  host.readCurrent = async () => {
+    const c = await read();
+    return {...c, currentAuthority:proof.boundAuthority(c.state)};
+  };
   const final = await applyReturnApplication(finalRequest, host);
   assert.equal(final.status, "ACCEPTED", JSON.stringify(final));
   assert.equal(final.ownerNext,"PARENT_ACCEPTED");

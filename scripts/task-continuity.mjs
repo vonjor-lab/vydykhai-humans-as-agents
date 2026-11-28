@@ -105,7 +105,9 @@ export function evaluateWorkRouting(v, binding = {}) {
   if (!binding.compileSpawn && !resume) return decision;
   const a = binding.acceptedAssignment;
   const observed = object(a) && Object.hasOwn(a,"observation");
-  if (!keys(a,["work","revision","actor","spawnProfile",...(resume?["previousTurnId"]:[]),...(observed?["observation"]:[])]) || !["work","revision","actor"].every(k => a[k] === v[k]) ||
+  const hasBrief=resume && object(a) && Object.hasOwn(a,"messageSha256");
+  if (!keys(a,["work","revision","actor","spawnProfile",...(resume?["previousTurnId"]:[]),...(hasBrief?["messageSha256"]:[]),...(observed?["observation"]:[])]) ||
+      (hasBrief && !/^[0-9a-f]{64}$/.test(a.messageSha256)) || !["work","revision","actor"].every(k => a[k] === v[k]) ||
       !["source","model","effort"].every(k => a.spawnProfile?.[k] === p[k])) {
     return result("UNVERIFIED", "selected profile does not match the accepted assignment readback");
   }

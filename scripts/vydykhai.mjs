@@ -38,7 +38,7 @@ async function compileWorker(v,binding) {
   const r=evaluateWorkRouting(v,binding);
   if(!r.afterDispatch)return r;
   if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))return {status:"LIMITED",reason:"Dispatch requires the installed project",executionProven:false,replayAuthorized:false};
-  return preflightDispatch(SCRIPT_ROOT,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r);
+  return preflightDispatch(SCRIPT_ROOT,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r,binding);
 }
 const AGENTS_START = "<!-- vydykhai:managed:start -->";
 const AGENTS_END = "<!-- vydykhai:managed:end -->";
@@ -75,6 +75,9 @@ Usage:
     {claim:{owner,receipt,targets,reviewDispatch:{receipt,actor}},candidate,sourceSha256,verdictSha256}
     The host authenticates the original native claim and reviewer verdict. Use the review Return block SHA
     from the durable outbox parser and SHA-256 of the canonical verdict JSON. Hashes do not prove authorship.
+    Parent ACCEPT requires an exact git:<commit> or sha256:<artifact> candidate in the parent Return,
+    verdict.finalReturnSha256 from that Return block, and verdict.effectsSha256 from canonical JSON
+    of the current assignment.effects manifest (null if absent), not from the commit.
   node scripts/vydykhai.mjs action-receipt --input <active-work.json> --state <prior.md> --graph <graph.md> --outbox <outbox.md> --receipt <native-evidence.json> --candidate <candidate.md>
   node scripts/vydykhai.mjs action-receipt --input <active-work-restore.json> --state <latest.md> --receipt <historical-accepted.md> --graph <graph.md> --outbox <outbox.md> --candidate <restored.md>
   node scripts/vydykhai.mjs action-receipt --input <observed-correction.json> --state <ready.md> --graph <graph.md> --outbox <outbox.md> --receipt <authority.json> --expect-state-sha <ready-sha256> --candidate <working.md>
@@ -1557,7 +1560,23 @@ function returnReviewIssue(current, outbox, parentReceipt, orchestrator) {
   return null;
 }
 
-function inspectReturn(request, current) {
+function finalReturnReviewIssue(current, source) {
+  const {taskDisposition: task, result} = current;
+  const anchor = task?.candidate;
+  const verdict = task?.review?.verdict;
+  const parts = source.fields["Task / context / PR / commit / artifact"].split(/\s+\/\s+/);
+  if (!current.currentAuthority?.review || typeof anchor !== "string" ||
+      !/^(?:git:(?:[0-9a-f]{40}|[0-9a-f]{64})|sha256:[0-9a-f]{64})$/.test(anchor) ||
+      source.rawStatus !== "ACCEPT" || result?.scope !== "PARENT_DOD" || result.sha256 !== source.sha256 ||
+      result.work !== task.work || parts.length < 3 || parts[0] !== task.work ||
+      parts[1] !== result.owner || parts.at(-1) !== anchor || verdict?.finalReturnSha256 !== source.sha256 ||
+      verdict.effectsSha256 !== sha256(canonicalJson(task.assignment?.effects ?? null))) {
+    return "final independent review must cover the exact owner Return, immutable candidate and effect scope";
+  }
+  return null;
+}
+
+function inspectReturn(request, current, {readback = false} = {}) {
   const stop = reason => ({stop: heldReturn("HELD", reason)});
   if (!concreteLine(request?.receiptId) || !digest(request.stateSha256) ||
       ![current?.state, current?.outbox, current?.graph].every(v => typeof v === "string")) {
@@ -1573,6 +1592,11 @@ function inspectReturn(request, current) {
   const continuation = readProductionContinuation(current.state);
   const reviewIssue = returnReviewIssue(current, outbox, source.id, continuation.orchestrator);
   if (reviewIssue) return stop(reviewIssue);
+  if (readback && continuation.returnApplication?.receiptId === source.id &&
+      continuation.returnApplication.disposition === "ACCEPT") {
+    const issue = finalReturnReviewIssue(current, source);
+    if (issue) return stop(issue);
+  }
   return {outbox, source, paired, continuation};
 }
 
@@ -1635,7 +1659,8 @@ function prepareReturnApplication(request, current, manifest) {
       task.owner !== selected.start.owner || targetLease[2] !== selected.start.owner || outcome !== selected.outcome ||
       (kind === "ACCEPT" && result.owner !== selected.start.owner) ||
       (sameWork && !selectedReturnMatches(result, continuation)) ||
-      (kind === "EXECUTE" && canonicalJson(task.assignment?.effects ?? null) !== canonicalJson(selected.effects)))) {
+      (["EXECUTE", "ACCEPT"].includes(kind) &&
+        canonicalJson(task.assignment?.effects ?? null) !== canonicalJson(selected.effects)))) {
     return stop("operation is outside the selected parent start, assignment or retained effects", "LIMITED");
   }
   const assignment = evaluateCurrentAssignment(task);
@@ -1683,6 +1708,10 @@ function prepareReturnApplication(request, current, manifest) {
     }
     if (kind === "ACCEPT" && task.review.required !== true) {
       return stop("parent closure here requires the existing independent acceptance verdict", "LIMITED");
+    }
+    if (kind === "ACCEPT") {
+      const issue = finalReturnReviewIssue(current, source);
+      if (issue) return stop(issue);
     }
   }
 
@@ -1815,7 +1844,7 @@ async function manualReturnApplication(input, flags) {
     return heldReturn("LIMITED", "candidate validated; native publication, concurrency and execution not verified",
       {...summary, phase: status, candidateFile: flags.candidate ? path.resolve(flags.candidate) : null});
   }
-  const seen = inspectReturn(input, current);
+  const seen = inspectReturn(input, current, {readback:true});
   if (seen.stop) return seen.stop;
   const {returnApplication: applied, retainedWait, value, issues} = seen.continuation;
   if (issues.length || applied?.receiptId !== input.receiptId ||
@@ -1913,7 +1942,7 @@ export async function applyReturnApplication(request, host) {
         pinned.outboxSha256 !== expected.outboxSha256) {
       return stop("HELD", "current authority, memory or Return changed after State publication", details);
     }
-    const stateReadback = inspectReturn(request, current);
+    const stateReadback = inspectReturn(request, current, {readback:true});
     if (stateReadback.stop) return stateReadback.stop;
     const route = boundReturnRoute(current, stateReadback);
     stage = "Return Route publication";
@@ -1921,7 +1950,7 @@ export async function applyReturnApplication(request, host) {
     if (appended !== "APPLIED") return stop(appended === "CONFLICT" ? "CONFLICT" : "OUTCOME_UNKNOWN",
       "Return Route publication not confirmed; no next action invoked", details);
     const live = await read();
-    const seen = inspectReturn(request, live);
+    const seen = inspectReturn(request, live, {readback:true});
     if (seen.stop || seen.paired?.sha256 !== sha256(markedBlocks(route, "return-route", "Return Route").blocks[0])) {
       return stop("OUTCOME_UNKNOWN", "Return Route readback differs; no next action invoked", details);
     }
@@ -3036,7 +3065,7 @@ Spawn and resume require an accepted observation. Use {receipt,deadline,outerBud
 Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence} (also previousTurnId on resume). Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
 For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch or follow-up handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
 Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
-For separate sources use --input ROUTE --receipt ASSIGNMENT; for an idle owner's continuation use --worker-resume with the existing activity readback.`);
+For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker use --worker-resume with current native activity; the enrolled Guard uses assignment.messageSha256 (SHA-256 of the exact UTF-8 follow-up message) and target for a single call in the owner's current turn. Raw follow-ups and short status waits receive no admission. Registration alone does not prove hook trust or execution.`);
     return;
   }
   if (rest.some(v=>["--worker-spawn","--worker-resume"].includes(v)) && command !== "action-receipt") throw new Error("worker selection requires action-receipt");
