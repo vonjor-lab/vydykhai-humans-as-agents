@@ -177,9 +177,12 @@ async function admitNative(dir,opened,grant,event,route){
     return limited(op==='resume'?'Use the current accepted --worker-resume before follow-up':'No live wait admission; use the bound Return, not status polling');
   const input=event.tool_input ?? {};
   if(op==='resume'){
-    if(!Object.keys(input).every(k=>['target','message'].includes(k)) || typeof input.message!=='string' ||
-        !(input.target===live.actor || (typeof input.target==='string' && '/root/'+input.target===live.actor)) ||
-        digestText(input.message)!==live.messageSha256)return limited('Follow-up does not match the admitted worker and brief');
+    if(!Object.keys(input).every(k=>['target','message'].includes(k)) || typeof input.message!=='string')
+      return limited('Follow-up argument shape does not match the accepted call');
+    if(!(input.target===live.actor || (typeof input.target==='string' && '/root/'+input.target===live.actor)))
+      return limited('Follow-up target does not match the admitted worker');
+    if(digestText(input.message)!==live.messageSha256)
+      return limited('Follow-up message bytes do not match the accepted brief');
     try{await writeFile(resumeFile(live),JSON.stringify({actor:live.actor,previousTurnId:live.identity,ownerTurn:opened.turn}),
       {flag:'wx',mode:0o600});}catch(e){if(e.code==='EEXIST')return limited('Already used; reconcile without replay');throw e;}
   }else{

@@ -58,7 +58,23 @@ test('state-selected launch consumes the pinned receipt, never the separate wait
   }
   await writeFile(path.join(dir,ref.file),raw);await writeFile(file,body);
   const r=run();assert.equal(r.status,0,r.stderr||r.stdout);const plan=JSON.parse(r.stdout);
-  assert.deepEqual(plan.spawnArgs,{model:'worker-model',reasoning_effort:'low',fork_context:false});
+  assert.deepEqual(plan.spawnArgs,{model:'worker-model',reasoning_effort:'low',fork_context:false,
+    message:JSON.stringify({work:'B',revision:'brief',actor:receipt.actor,...receipt.routing,receipt:'result-B'})});
+  const brief='one accepted group\nwith memory references and all checks\n';
+  const put=async value=>{
+    const pinned=JSON.stringify({...receipt,brief:value});
+    await writeFile(path.join(dir,ref.file),pinned);
+    await writeFile(file,render({...next,launchReceipt:{...ref,sha256:createHash('sha256').update(pinned).digest('hex')}}));
+  };
+  await put(brief);
+  assert.equal(JSON.parse(run().stdout).spawnArgs.message,brief);
+  assert.equal(JSON.parse(run('--receipt',path.join(dir,ref.file)).stdout).spawnArgs,undefined);
+  await writeFile(path.join(dir,ref.file),raw);
+  assert.equal(JSON.parse(run().stdout).spawnArgs,undefined);
+  for(const invalid of [null,' ', 'x'.repeat(32769)]){
+    await put(invalid);assert.equal(JSON.parse(run().stdout).spawnArgs,undefined);
+  }
+  await writeFile(path.join(dir,ref.file),raw);await writeFile(file,body);
   assert.equal(plan.afterDispatch.dispatch.observation.receipt,'result-B');
   assert.equal(await readFile(file,'utf8'),body);assert.equal(plan.executionProven,false);
   const handoff=plan.afterDispatch, packet={handoff,binding:{dispatchKey:handoff.dispatchKey,actor:'executor',handle:'/root/executor',selector:'named'}};
@@ -327,8 +343,11 @@ test('enrolled owner consumes only current native follow-up and one remaining wa
   assert.ok(!guardedNativeTool('collaborationsend_message'));
   assert.equal((await check(follow,args)).status,'LIMITED');
   assert.equal((await issue(grant)).status,'OWNER_BOUND');
-  for(const d of [{target:'other'},{message:'different'},{model:'override'}])
-    assert.equal((await check(follow,{...args,...d})).status,'LIMITED');
+  for(const [d,reason] of [[{target:'other'},'Follow-up target does not match the admitted worker'],
+    [{message:'opaque-test-envelope'},'Follow-up message bytes do not match the accepted brief'],
+    [{message:{}},'Follow-up argument shape does not match the accepted call'],
+    [{model:'override'},'Follow-up argument shape does not match the accepted call']])
+    assert.deepEqual(await check(follow,{...args,...d}),{status:'LIMITED',reason});
   assert.equal((await check(follow,args,{turn_id:'old'})).status,'LIMITED');
   assert.equal((await check(follow,args)).status,'ADMITTED');
   assert.equal((await issue(grant)).status,'LIMITED');

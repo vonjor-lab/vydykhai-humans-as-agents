@@ -3071,7 +3071,7 @@ Without FILE, read the current authoritative State. Its READY action must have a
 FILE is a projection of the current accepted assignment, NOT a proposed route. Example shape:
 {"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"observation":{"receipt":"RETURN_ID","deadline":"ACCEPTED_UTC_DEADLINE","outerBudgetMs":"ACCEPTED_INTEGER_MS"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
 Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
-Only PASS supplies native spawnArgs. Send the brief separately; fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
+Only PASS supplies native spawnArgs. Put the complete assignment in the State-pinned receipt's brief field: its exact text becomes spawnArgs.message. Send it on the first turn, never a preliminary READY followed by the real assignment. fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
 Spawn and resume require an accepted observation. Use {receipt,deadline,outerBudgetMs} on a host with bounded wait, from existing authority, never a made-up allowance. Pass receipt to the worker for durable Return (also verdict.id for review). LIMITED grants no dispatch: recover the route from existing authority or retain the scoped gap.
 For a local Return Sync, add delivery:"local-outbox" to that observation and match the existing manager-wait-plan.json to the owner, receipt, work, revision, actor and bounds. Give the worker its work, revision, actor and receipt; in its Return the taskContextArtifact field is JSON.stringify([work,revision,actor,workerThreadId]), with the substantive answer or pointer in artifactDisposition. On AWAIT_LOCAL_RETURN run afterDispatch.args once with {handoff:afterDispatch,binding:{dispatchKey,actor,handle,workerThreadId,ownerTurnId}} on stdin. Bind actual host identities after dispatch, not guessed ids. Read the matching Return and record the owner's decision; delivery is not acceptance.
 Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence} (also previousTurnId on resume). Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
@@ -3206,7 +3206,12 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
           process.exitCode=2;return;
         }
       }
-      const {routing,...acceptedAssignment} = fromState?selected.receipt:JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
+      const packet=fromState?selected.receipt:JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
+      const {routing,brief,...acceptedAssignment}=packet;
+      if(Object.hasOwn(packet,"brief") && (!fromState || typeof brief!=="string" ||
+          !brief.trim() || Buffer.byteLength(brief)>32768)){
+        console.log(JSON.stringify({status:"LIMITED",reason:"Complete first-turn brief requires a bounded nonempty text in the current State-pinned receipt",replayAuthorized:false}));process.exitCode=2;return;
+      }
       if (!routing || typeof routing !== "object" || Array.isArray(routing) ||
           Object.keys(routing).some(k=>!["orchestrator","operation","evidenceNeed","purpose","source","expectedOutput","question","stopWhen"].includes(k))) {
         throw Error("Invalid accepted launch routing; see action-receipt --worker-spawn --help");
@@ -3215,6 +3220,9 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
       const workerActivity=flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
       const result=await compileWorker({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment,workerActivity,
         ...(fromState?{expectedStateSha256:selected.sourceSha256}:{})});
+      if(result.status==="PASS" && fromState){
+        result.spawnArgs.message=brief ?? JSON.stringify({work,revision,actor,...routing,receipt:acceptedAssignment.observation.receipt});
+      }
       console.log(JSON.stringify(result,null,2));
       if(result.status!=="PASS") process.exitCode=2;
       return;

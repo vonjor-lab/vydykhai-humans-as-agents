@@ -1,6 +1,6 @@
 # Framework Efficiency Transition
 
-2.1.49: the State-selected launch and exact-text resume are checked locally. Field gate: actual worker receipt, first action, independent final verdict and owner application on the same outcome. Neither compiler output nor a shorter role instruction proves delivery or full-task savings.
+Fresh first-turn dispatch: in isolation a Low worker completed a three-part packet in one turn and the owner received the exact result without a follow-up or status poll. On the tested opaque resume transport the existing exact-text Guard correctly refused delivery; do not replay it or create a duplicate worker. Field gate: independent final verdict, owner application and full-task cost on the next naturally authorized outcome.
 
 Local Return milestone (2.1.48): one scoped assignment reached an explicit owner decision with one bounded outbox wait and no reminder. The route was selected in advance; automatic selection, lower total cost and independent review of an ordinary product outcome remain unproven. Reuse the existing receipt; do not repeat the assignment for adoption.
 

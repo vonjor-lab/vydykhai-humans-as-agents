@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.51 - 2026-11-29
+
+State-selected fresh launches now carry the accepted task on the worker's first turn. Existing receipts use their pinned routing fields; a full brief may include the task's memory references and checks. No extra dispatch, hook, change to trust or change to acceptance.
+
 ## 2.1.50 - 2026-11-29
 
 A delegated turn can establish its missing owner baseline through the existing PreToolUse callback on a metadata-only read of its own chat. Only the bound workspace, live owner, READY work and no human hold qualify. This is not a dispatch grant. No additional hook; the managed matcher changes and host trust may need renewal.
