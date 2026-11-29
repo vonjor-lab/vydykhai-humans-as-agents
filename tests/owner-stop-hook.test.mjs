@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,realpath,rm,writeFile,copyFile,symlink,cp} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {installOpenHook,foregroundState,ownerStopMarkerName,portableGuard} from '../scripts/project-guard-open.mjs';
 import {createReturnRoute,createReturnSync,parseDurableOutboxComment as parse,readProductionContinuation as readContinuation} from '../scripts/vydykhai.mjs';
-import {guardedNativeTool} from '../scripts/project-guard-open.mjs';
-import {prepareNativeWait} from '../scripts/manager-event-wait.mjs';
+import {guardedNativeTool,waitClaimName} from '../scripts/project-guard-open.mjs';
+import {prepareNativeWait,waitForReturn} from '../scripts/manager-event-wait.mjs';
 
 const session='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',owner='codex://threads/'+session;
 async function project(t){
@@ -68,12 +69,59 @@ test('state-selected launch consumes the pinned receipt, never the separate wait
   };
   await put(brief);
   assert.equal(JSON.parse(run().stdout).spawnArgs.message,brief);
-  assert.equal(JSON.parse(run('--receipt',path.join(dir,ref.file)).stdout).spawnArgs,undefined);
+  const copy=path.join(root,'external.json');
+  await copyFile(path.join(dir,ref.file),copy);
+  assert.equal(JSON.parse(run('--receipt',copy).stdout).spawnArgs.message,brief);
+  await writeFile(copy,JSON.stringify({...receipt,brief:brief+'changed'}));
+  assert.equal(JSON.parse(run('--receipt',copy).stdout).spawnArgs,undefined);
   await writeFile(path.join(dir,ref.file),raw);
   assert.equal(JSON.parse(run().stdout).spawnArgs,undefined);
   for(const invalid of [null,' ', 'x'.repeat(32769)]){
     await put(invalid);assert.equal(JSON.parse(run().stdout).spawnArgs,undefined);
   }
+  const observed={...receipt,brief,observation:{...receipt.observation,delivery:'local-outbox',receipt:'file-return'}};
+  const localRaw=JSON.stringify(observed);
+  const localBody=render({...next,launchReceipt:{...ref,sha256:createHash('sha256').update(localRaw).digest('hex')}});
+  await writeFile(path.join(dir,ref.file),localRaw);await writeFile(file,localBody);
+  const lh=JSON.parse(run().stdout).afterDispatch;
+  assert.equal(lh.status,'AWAIT_LOCAL_RETURN');
+  const packetLocal={handoff:lh,binding:{dispatchKey:lh.dispatchKey,actor:'executor',handle:'executor',workerThreadId:'worker-thread',ownerTurnId:'live-turn'}};
+  const receive=(read=readContinuation)=>waitForReturn(root,'file-return',session,parse,packetLocal,read);
+  await writeFile(file,body);
+  assert.equal((await receive()).status,'LIMITED','do not arm after State changed');
+  await writeFile(file,localBody);
+  const legacyPlan=path.join(dir,'manager-wait-plan.json'), oldPlan=JSON.stringify({owner:session,receipt:'another-job'});
+  await writeFile(legacyPlan,oldPlan);
+  await writeFile(path.join(dir,'guard-outbox.md'),localReport('file-return',JSON.stringify(['B','brief','executor','worker-thread'])));
+  let scans=0;
+  assert.equal((await receive(route=>{
+    if(++scans===2)writeFileSync(file,body);
+    return readContinuation(route);
+  })).status,'LIMITED','a superseding State at publication cannot deliver or consume a Return');
+  const guardState=()=>readFile(path.join(dir,'guard-foreground.json'),'utf8').then(JSON.parse);
+  assert.ok(!(await guardState()).seen.some(([id])=>id==='file-return'));
+  // Use a distinct receipt after the interrupted handoff; never re-arm its claim.
+  observed.observation.receipt='new-return';
+  const renewed=JSON.stringify(observed);
+  await writeFile(path.join(dir,ref.file),renewed);
+  await writeFile(file,render({...next,launchReceipt:{...ref,sha256:createHash('sha256').update(renewed).digest('hex')}}));
+  const newer=JSON.parse(run().stdout).afterDispatch;
+  const packetNew={handoff:newer,binding:{...packetLocal.binding,dispatchKey:newer.dispatchKey}};
+  const armed=async()=>{
+    const claim=path.join(dir,waitClaimName(session,'new-return'));
+    for(let i=0;i<200;i++){
+      if(await readFile(claim).catch(e=>{if(e.code!=='ENOENT')throw e;}))return;
+      await new Promise(r=>setTimeout(r,15));
+    }
+    assert.fail('observer never published its claim');
+  };
+  const observe=()=>waitForReturn(root,'new-return',session,parse,packetNew,readContinuation);
+  const wake=observe();
+  await Promise.race([armed(),wake.then(result=>assert.fail('observer ended before arming: '+JSON.stringify(result)))]);
+  await writeFile(path.join(dir,'guard-outbox.md'),localReport('new-return',JSON.stringify(['B','brief','executor','worker-thread'])));
+  assert.equal((await wake).status,'RETURN');
+  assert.equal((await observe()).status,'APPLICATION_PENDING');
+  assert.equal(await readFile(legacyPlan,'utf8'),oldPlan);
   await writeFile(path.join(dir,ref.file),raw);await writeFile(file,body);
   assert.equal(plan.afterDispatch.dispatch.observation.receipt,'result-B');
   assert.equal(await readFile(file,'utf8'),body);assert.equal(plan.executionProven,false);
@@ -174,6 +222,14 @@ test('local Return observation validates fence and exact target source before ac
   const waiting=JSON.parse(await readFile(stateFile,'utf8'));
   assert.deepEqual(waiting.seen,[]);assert.equal(waiting.ownerTurn,undefined);
   await writeFile(outbox,other+'\n'+localReport(receipt,source));
+  const file=path.join(root,'PROJECT_STATE.md'),route=await readFile(file,'utf8');
+  const expectedStateSha256=createHash('sha256').update(route).digest('hex');
+  const raced=await call({fence,turn,source},{expectedStateSha256,parse:body=>{
+    writeFileSync(file,route+'Changed assignment\n');return parse(body);
+  }});
+  assert.equal(raced.status,'LIMITED');assert.match(raced.reason,/State changed/);
+  assert.deepEqual(JSON.parse(await readFile(stateFile,'utf8')).seen,[]);
+  await writeFile(file,route);
   const observed=await call({fence,turn,source});
   assert.deepEqual(observed,{status:'RETURN',changed:[[receipt,'NEEDS_FIXES']],application:'PENDING'});
   assert.equal((await call({fence,turn,source})).status,'APPLICATION_PENDING');

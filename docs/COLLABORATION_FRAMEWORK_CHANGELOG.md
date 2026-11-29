@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.53 - 2026-11-29
+
+An explicit full launch packet must match the current State pin byte for byte. A pinned local Return uses the same assignment and deadline without maintaining a second wait plan. One bounded observer delivers the matching worker result; a superseded assignment cannot acknowledge it. No new hook, permission or acceptance rule.
+
 ## 2.1.52 - 2026-11-29
 
 Managed Codex no longer issues a dispatch for an unverifiable follow-up. The compatibility command returns a local disposition without opening a permission, sending a message or changing owners. Reconcile the last Return and distinguish independent review of a delivered candidate from a new assignment. The first-turn packet, bounded wait, hook registration and acceptance gates are unchanged.

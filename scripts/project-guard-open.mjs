@@ -72,7 +72,7 @@ export async function foregroundState(project,{session,url,readContinuation,fetc
     const receipt=JSON.parse(raw);
     if(receipt.work!==current.value.work || receipt.actor!==lane.worker || receipt.routing?.orchestrator!==current.orchestrator)
       throw Error('Accepted launch receipt does not match current work, worker or coordinator');
-    return {receipt,sourceSha256};
+    return {receipt,sourceSha256,receiptSha256:p.sha256};
   }
   const last=state.lastOwnerStop?.session===session && state.lastOwnerStop.source===source &&
     state.lastOwnerStop.generation===(binding?.generation||null)?state.lastOwnerStop:null;
@@ -218,7 +218,8 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       if(event.tool_name.endsWith('followup_task'))return limited(nativeResumeUnavailable);
       if(opened?.turn!==event.turn_id || !opened?.wait || opened.wait.used)return limited('No outstanding wait; do not poll');
     }
-    const route=binding?(session===binding.session?await fetchState(project,binding):''):await localText(project,'PROJECT_STATE.md');
+    const readRoute=()=>binding?(session===binding.session?fetchState(project,binding):''):localText(project,'PROJECT_STATE.md');
+    const route=await readRoute();
     if(expectedStateSha256 && digestText(route)!==expectedStateSha256)return {status:'LIMITED',reason:'State changed since launch selection; reread current assignment'};
     const source=binding?.url||'PROJECT_STATE.md';
     const generation=binding?.generation??null;
@@ -363,6 +364,8 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       }
     }
     if(interrupted && await interrupted())return limited('local Return interrupted by owner Stop');
+    if(localReturn && expectedStateSha256 && cursorHas(cursor,receipt) && digestText(await readRoute())!==expectedStateSha256)
+      return limited('State changed while observing the local Return; reconcile current assignment');
     const wrote=JSON.stringify(state)!==before || !previous;
     if(wrote)await writeAtomic(file,state);
     if(interrupted && await interrupted()){

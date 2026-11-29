@@ -38,7 +38,7 @@ export async function compileWorker(v,binding,project=SCRIPT_ROOT) {
   const r=evaluateWorkRouting(v,binding);
   if(!r.afterDispatch)return r;
   if(!existsSync(path.join(project,LOCK_FILE)))return {status:"LIMITED",reason:"Dispatch requires the installed project",executionProven:false,replayAuthorized:false};
-  return preflightDispatch(project,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r,{...binding,parse:parseDurableOutboxComment});
+  return preflightDispatch(project,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r,{...binding,parse:parseDurableOutboxComment,readContinuation:readProductionContinuation});
 }
 const AGENTS_START = "<!-- vydykhai:managed:start -->";
 const AGENTS_END = "<!-- vydykhai:managed:end -->";
@@ -3067,12 +3067,12 @@ async function main() {
   if (command === "action-receipt" && rest.length === 2 && rest.includes("--worker-spawn") && rest.includes("--help")) {
     console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt FILE] [--activity FILE]
 Without FILE, read the current authoritative State. Its READY action must have a PREPARED worker lease and an action-scoped launchReceipt {actionId,file,sha256}; file is the basename of the already accepted JSON receipt in .vydykhai/. The pointer expires with the action. No selection from WAITING, older comments, coordinator aliases or defaults.
-FILE is a projection of the current accepted assignment, NOT a proposed route. Example shape:
+FILE is a projection of the current accepted assignment, NOT a proposed route. A FILE with a full brief must match the current State pin byte for byte; its location grants no authority. Example shape:
 {"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"observation":{"receipt":"RETURN_ID","deadline":"ACCEPTED_UTC_DEADLINE","outerBudgetMs":"ACCEPTED_INTEGER_MS"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
 Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
 Only PASS supplies native spawnArgs. Put the complete assignment in the State-pinned receipt's brief field: its exact text becomes spawnArgs.message. Send it on the first turn, never a preliminary READY followed by the real assignment. fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
 A fresh launch requires an accepted observation. Use {receipt,deadline,outerBudgetMs} on a host with bounded wait, from existing authority, never a made-up allowance. Pass receipt to the worker for durable Return (also verdict.id for review). LIMITED grants no dispatch: recover the route from existing authority or retain the scoped gap.
-For a local Return Sync, add delivery:"local-outbox" to that observation and match the existing manager-wait-plan.json to the owner, receipt, work, revision, actor and bounds. Give the worker its work, revision, actor and receipt; in its Return the taskContextArtifact field is JSON.stringify([work,revision,actor,workerThreadId]), with the substantive answer or pointer in artifactDisposition. On AWAIT_LOCAL_RETURN run afterDispatch.args once with {handoff:afterDispatch,binding:{dispatchKey,actor,handle,workerThreadId,ownerTurnId}} on stdin. Bind actual host identities after dispatch, not guessed ids. Read the matching Return and record the owner's decision; delivery is not acceptance.
+For a shared local Return Sync, select delivery:"local-outbox" in the pinned observation; it is also the wait plan. Separate projections still require the matching manager-wait-plan.json. Give the worker its work, revision, actor and receipt; in its Return the taskContextArtifact field is JSON.stringify([work,revision,actor,workerThreadId]), with the substantive answer or pointer in artifactDisposition. On AWAIT_LOCAL_RETURN run afterDispatch.args once with {handoff:afterDispatch,binding:{dispatchKey,actor,handle,workerThreadId,ownerTurnId}} on stdin. Bind actual host identities after dispatch, not guessed ids. Keep that same file observer until it returns; no model sleep/status loop. Read the matching Return and record the owner's decision; delivery is not acceptance.
 Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence}. Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
 For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
 Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
@@ -3135,7 +3135,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     if(rest[0]==='--wait-for' && (rest.length===2 || (rest.length===3 && rest[2]==='--dispatch'))){
       if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))throw Error('Wait requires an installed project');
       const owner=process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID;
-      const reply=await waitForReturn(SCRIPT_ROOT,rest[1],owner,parseDurableOutboxComment,rest.length===3?await dispatchInput():undefined)
+      const reply=await waitForReturn(SCRIPT_ROOT,rest[1],owner,parseDurableOutboxComment,rest.length===3?await dispatchInput():undefined,readProductionContinuation)
         .catch(e=>({status:'LIMITED',owner:owner||null,receipt:rest[1],reason:e.message,durableWait:'unverified'}));
       console.log(JSON.stringify(reply));if(reply.status==='LIMITED')process.exitCode=2;
       return;
@@ -3197,18 +3197,22 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       const fromState = !flags.receipt && rest.includes("--worker-spawn") &&
         (rest.length===1 || (rest.length===3 && rest.includes("--activity") && !!flags.activity));
       if (!fromState && (rest.length !== (flags.activity ? 5 : 3) || !flags.receipt || !rest.includes("--receipt") || (flags.activity && !rest.includes("--activity")))) throw Error("Fresh launch: action-receipt --worker-spawn [--receipt FILE]; format: --worker-spawn --help");
+      const supplied=flags.receipt?await readFile(path.resolve(flags.receipt)):null;
+      const projection=supplied?JSON.parse(supplied):null;
       let selected;
-      if(fromState){
+      if(fromState || (projection && Object.hasOwn(projection,"brief"))){
         try{
           selected=await foregroundState(SCRIPT_ROOT,{session:process.env.CODEX_THREAD_ID,readContinuation:readProductionContinuation,launchInput:true});
+          if(supplied && sha256(supplied)!==selected.receiptSha256)
+            throw Error("This file is not the current State-pinned packet. Reconcile the assignment; a different file or a GitHub write is not authorized by this refusal.");
         }catch(error){
           console.log(JSON.stringify({status:"LIMITED",reason:error.message,executionProven:false,replayAuthorized:false}));
           process.exitCode=2;return;
         }
       }
-      const packet=fromState?selected.receipt:JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
+      const packet=selected?.receipt??projection;
       const {routing,brief,...acceptedAssignment}=packet;
-      if(Object.hasOwn(packet,"brief") && (!fromState || typeof brief!=="string" ||
+      if(Object.hasOwn(packet,"brief") && (typeof brief!=="string" ||
           !brief.trim() || Buffer.byteLength(brief)>32768)){
         console.log(JSON.stringify({status:"LIMITED",reason:"Complete first-turn brief requires a bounded nonempty text in the current State-pinned receipt",replayAuthorized:false}));process.exitCode=2;return;
       }
@@ -3219,8 +3223,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       const {work,revision,actor,spawnProfile}=acceptedAssignment;
       const workerActivity=flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
       const result=await compileWorker({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment,workerActivity,
-        ...(fromState?{expectedStateSha256:selected.sourceSha256}:{})});
-      if(result.status==="PASS" && fromState){
+        ...(selected?{expectedStateSha256:selected.sourceSha256}:{})});
+      if(result.status==="PASS" && selected){
         result.spawnArgs.message=brief ?? JSON.stringify({work,revision,actor,...routing,receipt:acceptedAssignment.observation.receipt});
       }
       console.log(JSON.stringify(result,null,2));

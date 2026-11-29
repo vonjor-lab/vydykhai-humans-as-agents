@@ -4,7 +4,7 @@ import {readFile,writeFile,lstat,realpath,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {portableGuard,waitClaimName,compactWaitView,ownerStopMarkerName,nativeResumeUnavailable} from './project-guard-open.mjs';
+import {portableGuard,foregroundState,waitClaimName,compactWaitView,ownerStopMarkerName,nativeResumeUnavailable} from './project-guard-open.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error(message);};
 const idPattern=/^[a-zA-Z0-9_.:-]{1,180}$/;
@@ -24,7 +24,7 @@ async function once(file,data,beforePublish){
   const tmp=file+'.'+randomUUID();
   try{
     await writeFile(tmp,JSON.stringify(data)+'\n',{flag:'wx',mode:0o600});
-    beforePublish?.();
+    if(beforePublish)await beforePublish();
     try{await link(tmp,file);return true;}catch(e){if(e.code==='EEXIST')return false;throw e;}
   }finally{await unlink(tmp).catch(e=>{if(e.code!=='ENOENT')throw e;});}
 }
@@ -34,8 +34,13 @@ async function waitPaths(project,receipt,owner){
   need(await realpath(dir)===dir,'wait state is redirected');
   return {dir,claim:path.join(dir,waitClaimName(owner,receipt))};
 }
-async function readPlan(dir,receipt,owner){
-  const plan=await smallJson(path.join(dir,'manager-wait-plan.json'));
+async function readPlan(dir,receipt,owner,optional=false){
+  let plan;
+  try{plan=await smallJson(path.join(dir,'manager-wait-plan.json'));}catch(e){
+    if(optional && e.code==='ENOENT')return null;
+    throw e;
+  }
+  if(optional && validId(plan.owner) && validId(plan.receipt) && (plan.owner!==owner || plan.receipt!==receipt))return null;
   need(plan.owner===owner && plan.receipt===receipt,'dispatch identity mismatch');
   need(validBounds(plan),'invalid wait bounds');
   return {...plan,view:compactWaitView(plan.view)};
@@ -47,9 +52,20 @@ const localArgs=receipt=>['context-run','--wait-for',receipt,'--dispatch'];
 const localDispatchKey=(dispatch,fence)=>createHash('sha256').update(JSON.stringify([dispatch,fence])).digest('hex');
 const nonempty=value=>typeof value==='string' && value.trim().length>0;
 
-async function localPlan(dir,dispatch){
+const currentView=()=>Object.fromEntries(['dod','obligations','pause','effects','spend','sources']
+  .map(field=>[field,'Read current Project State and the accepted assignment']));
+async function localPlan(dir,dispatch,readContinuation){
   const {owner,work,revision,actor,observation}=dispatch;
-  const plan=await readPlan(dir,observation.receipt,owner);
+  let plan=await readPlan(dir,observation.receipt,owner,Boolean(dispatch.stateSha256));
+  if(dispatch.stateSha256){
+    need(typeof readContinuation==='function','State-pinned observation requires current State');
+    // A State pin authorizes only this observation, never an unrelated legacy plan.
+    const {sourceSha256,receipt:a}=await foregroundState(path.dirname(dir),{session:owner,readContinuation,launchInput:true});
+    need(sourceSha256===dispatch.stateSha256 && a.work===work && a.revision===revision && a.actor===actor &&
+      isDeepStrictEqual(a.observation,observation) && isDeepStrictEqual(a.spawnProfile,dispatch.spawnProfile),
+      'Local Return differs from the current State-pinned assignment');
+    plan??={...a.observation,owner,work,revision,actor,view:currentView()};
+  }
   need(observation.delivery===localDelivery && plan.delivery===localDelivery &&
     nonempty(work) && nonempty(revision) && nonempty(actor) &&
     plan.work===work && plan.revision===revision && plan.actor===actor &&
@@ -93,8 +109,7 @@ function dispatchPlan(owner,dispatch,binding){
   need(binding.actor===dispatch.actor && typeof dispatch.actor==='string' && dispatch.actor.length>0 &&
     (!dispatch.actor.startsWith('/root/') || binding.handle===dispatch.actor),'native worker actor mismatch');
   // The Guard's existing view is a pointer here, not a snapshot of obligations.
-  const view=Object.fromEntries(['dod','obligations','pause','effects','spend','sources']
-    .map(field=>[field,'Read current Project State and the accepted assignment']));
+  const view=currentView();
   return {...observation,owner,view,targets:[binding.handle],
     reviewDispatch:{receipt:observation.receipt,actor:binding.handle},selector:binding.selector};
 }
@@ -113,7 +128,7 @@ export const retiredWorkerResume=()=>({status:'LIMITED',reason:nativeResumeUnava
 export async function preflightDispatch(project,session,r,binding) {
   if(r.resumeArgs)return retiredWorkerResume();
   if (!r.afterDispatch) return r;
-  const h=r.afterDispatch, owner=h.dispatch?.owner ?? h.owner, receipt=h.dispatch?.observation.receipt ?? h.receipt;
+  const h={...r.afterDispatch}, owner=h.dispatch?.owner ?? h.owner, receipt=h.dispatch?.observation.receipt ?? h.receipt;
   const local=h.status==='AWAIT_LOCAL_RETURN';
   let reason;
   try {
@@ -121,7 +136,8 @@ export async function preflightDispatch(project,session,r,binding) {
     const {dir,claim}=await waitPaths(project,receipt,owner);
     const existing=await lstat(claim).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     need(!existing,'Return already claimed; reconcile it before assigning distinct remaining work');
-    if(local)await localPlan(dir,h.dispatch);
+    if(local && binding?.expectedStateSha256)h.dispatch={...h.dispatch,stateSha256:binding.expectedStateSha256};
+    if(local)await localPlan(dir,h.dispatch,binding?.readContinuation);
     if(h.dispatch)need(usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs),
       'Return deadline no longer usable');
     const guardOptions={session,receipt,bindingOnly:true,expectedStateSha256:binding?.expectedStateSha256};
@@ -189,7 +205,7 @@ export async function prepareNativeWait(project,receipt,owner,targets,dispatch){
   }
 }
 
-export async function waitForReturn(project,receipt,owner,parse,input){
+export async function waitForReturn(project,receipt,owner,parse,input,readContinuation){
   const packet=input===undefined?undefined:structuredClone(input);
   const {dir,claim}=await waitPaths(project,receipt,owner);
   let plan=await smallJson(claim).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -202,19 +218,22 @@ export async function waitForReturn(project,receipt,owner,parse,input){
       localReturn=localBinding(owner,receipt,packet);
       const {handoff,binding}=packet;
       if(!plan){
-        const original=await localPlan(dir,handoff.dispatch);
+        const original=await localPlan(dir,handoff.dispatch,readContinuation);
         const requireTime=()=>need(withinBounds(Date.parse(original.deadline)-Date.now(),original.outerBudgetMs),
           'Local Return deadline outside original bounds');
         requireTime();
         const {fence,turn}=localReturn;
-        const guard=await portableGuard(project,{session:owner,receipt,parse,bindingOnly:true,localReturn:{fence,turn}});
+        const guardOptions={session:owner,receipt,parse,bindingOnly:true,localReturn:{fence,turn},expectedStateSha256:handoff.dispatch.stateSha256};
+        const guard=await portableGuard(project,guardOptions);
         if(guard.status!=='OWNER_BOUND')return refused(guard.reason || 'Local Return owner turn not bound',
           guard.status==='PAUSED'?'PAUSED':'LIMITED');
         need(guard.ownerFence===fence,'Local Return owner fence not confirmed');
-        await localPlan(dir,handoff.dispatch);
         const record={...claimRecord(original),delivery:localDelivery,handoff,binding};
         need(Buffer.byteLength(JSON.stringify(record)+'\n')<=checkpointMaxBytes,'Local Return claim exceeds checkpoint limit');
-        first=await once(claim,record,requireTime);
+        first=await once(claim,record,async()=>{
+          await localPlan(dir,handoff.dispatch,readContinuation);
+          requireTime();
+        });
         plan=first?record:await smallJson(claim);
       }
       need(plan.delivery===localDelivery && isDeepStrictEqual(plan.handoff,handoff) &&
@@ -231,7 +250,8 @@ export async function waitForReturn(project,receipt,owner,parse,input){
     if(plan.delivery===localDelivery)return refused('Local Return requires the authenticated dispatch handoff');
   }
   need(plan.owner===owner && plan.receipt===receipt,'wait claim identity mismatch');
-  const check=()=>portableGuard(project,{session:owner,receipt,parse,...(localReturn?{localReturn}:{})});
+  const check=()=>portableGuard(project,{session:owner,receipt,parse,...(localReturn?{
+    localReturn,expectedStateSha256:plan.handoff.dispatch.stateSha256}:{})});
   const result=(status,extra={})=>({status,owner,receipt,deadline:plan.deadline,...boundReturn(plan),...extra});
   const limited=async reason=>{
     await once(claim+'.limited', {at:new Date().toISOString(),reason,owner,receipt});
