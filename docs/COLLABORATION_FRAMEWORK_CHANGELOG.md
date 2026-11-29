@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.49 - 2026-11-29
+
+Select one owner per outcome. The existing launcher can use host delivery evidence with the State-selected assignment; resume can return the exact accepted message and target together. A delivery gap stays with the owner and never grants execution. No new hook or trust change.
+
 ## 2.1.48 - 2026-11-29
 
 The owner checks the return path before sending work. For a shared local outbox it waits once for the assigned worker's answer and records its decision without a reminder. A completion notification alone does not close the task. No new hooks or change to trust.

@@ -115,6 +115,10 @@ export function evaluateWorkRouting(v, binding = {}) {
   const waitOwner = /^codex:\/\/threads\/([a-f0-9-]{36})$/i.exec(v.orchestrator)?.[1] ?? v.orchestrator;
   const waitId = value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,180}$/.test(value);
   if (resume) {
+    if (Object.hasOwn(v,"followupMessage") && (!hasBrief || typeof v.followupMessage !== "string" ||
+        !v.followupMessage.trim() || createHash("sha256").update(v.followupMessage).digest("hex") !== a.messageSha256)) {
+      return result("MISMATCH","follow-up text differs from the accepted brief; recover the original without dispatch");
+    }
     // A follow-up with no selector retains the existing profile. Never send it to discover the mismatch.
     const n = binding.workerActivity, observedAt = Date.parse(n?.observedAt);
     const age = (binding.now ?? Date.now()) - observedAt;
@@ -127,16 +131,16 @@ export function evaluateWorkRouting(v, binding = {}) {
       return result("MISMATCH", "follow-up would inherit a different profile; preserve ownership, choose an authorized compatible route");
     }
   }
-  const limited = () => result("LIMITED","Bind an existing qualified Return route in the accepted assignment before dispatch; no launch, follow-up or polling granted",decision.route);
-  if (!observed) return limited();
+  const limited = reason => ({...result("LIMITED",reason,decision.route), ownerNext:"BIND_RETURN_ROUTE"});
+  if (!observed) return limited("Bind a qualified Return route to the same assignment under existing authority before dispatch");
   if (!waitId(o?.receipt) || !waitId(waitOwner)) return result("UNVERIFIED","invalid Return identity");
-  const args = resume ? {resumeArgs:{target:v.actor}} :
+  const args = resume ? {resumeArgs:{target:v.actor,...(Object.hasOwn(v,"followupMessage")?{message:v.followupMessage}:{})}} :
     {spawnArgs:{model:p.model, reasoning_effort:p.effort, fork_context:false}};
   if (keys(o,["receipt","delivery"]) && o.delivery==="host-event") {
     const e=binding.workerActivity?.eventDelivery;
     if (!e || e.owner!==waitOwner || e.work!==a.work || e.revision!==a.revision ||
         e.actor!==a.actor || e.receipt!==o.receipt || e.previousTurnId!==a.previousTurnId ||
-        !text(e.resultEvidence) || !text(e.earlyStopEvidence)) return limited();
+        !text(e.resultEvidence) || !text(e.earlyStopEvidence)) return limited("Supply current host result and early-stop delivery evidence for this assignment, or bind an authorized local outbox or bounded wait before dispatch");
     return {...decision,...args,afterDispatch:{status:"ON_HOST_EVENT",owner:waitOwner,actor:a.actor,
       work:a.work,revision:a.revision,receipt:o.receipt}};
   }
@@ -144,7 +148,7 @@ export function evaluateWorkRouting(v, binding = {}) {
   if (!keys(o,["receipt","deadline","outerBudgetMs",...(local?["delivery"]:[])]) || !text(o.deadline) ||
       !Number.isFinite(Date.parse(o.deadline)) || !Number.isSafeInteger(o.outerBudgetMs) || o.outerBudgetMs<=0)
     return result("UNVERIFIED","invalid accepted observation metadata");
-  if (!usableNativeWait(Date.parse(o.deadline)-(binding.now ?? Date.now()),o.outerBudgetMs)) return limited();
+  if (!usableNativeWait(Date.parse(o.deadline)-(binding.now ?? Date.now()),o.outerBudgetMs)) return limited("Return deadline or outer budget cannot cover an admitted wait; recover a usable route within existing authority before dispatch");
   const dispatch = {work:a.work,revision:a.revision,actor:a.actor,owner:waitOwner,
     ...(resume?{previousTurnId:a.previousTurnId}:{}),
     spawnProfile:{...p},observation:{...o}};

@@ -32,13 +32,31 @@ test('state-selected launch consumes the pinned receipt, never the separate wait
     '## Pending Return Inbox','## Next-Best-Action','```json',JSON.stringify(nba),'```','<!-- vydykhai:project-state:end -->'].join('\n');
   const file=path.join(root,'PROJECT_STATE.md'), body=render(next);
   await writeFile(path.join(dir,ref.file),raw);await writeFile(file,body);
-  const run=()=>spawnSync(process.execPath,[path.join(root,'scripts/vydykhai.mjs'),'action-receipt','--worker-spawn'],{
+  const run=(...args)=>spawnSync(process.execPath,[path.join(root,'scripts/vydykhai.mjs'),'action-receipt','--worker-spawn',...args],{
     encoding:'utf8',env:{...process.env,CODEX_THREAD_ID:session,VYDYKHAI_SESSION_ID:session}});
   const fire=name=>portableGuard(root,{session,readContinuation,event:{hook_event_name:name,turn_id:'live-turn',stop_hook_active:false}});
   const denied=run();assert.equal(denied.status,2,denied.stderr||denied.stdout);
   const unavailable=JSON.parse(denied.stdout);assert.match(unavailable.reason,/No open owner turn/);
   assert.equal(unavailable.spawnArgs,undefined);assert.equal(unavailable.afterDispatch,undefined);
   await fire('UserPromptSubmit');
+  const evt={...receipt,observation:{receipt:'result-B',delivery:'host-event'}};
+  const eventRaw=JSON.stringify(evt), eventFile=path.join(root,'activity.json');
+  const eventBody=render({...next,launchReceipt:{...ref,sha256:createHash('sha256').update(eventRaw).digest('hex')}});
+  await writeFile(path.join(dir,ref.file),eventRaw);await writeFile(file,eventBody);
+  const delivery={work:'B',revision:'brief',actor:'executor',owner:session,receipt:'result-B',
+    resultEvidence:'host result locator',earlyStopEvidence:'host stop locator'};
+  for(const work of ['A','B']){
+    await writeFile(eventFile,JSON.stringify({eventDelivery:{...delivery,work}}));
+    const cmd=run('--activity',eventFile), out=JSON.parse(cmd.stdout);
+    if(work==='A'){
+      assert.equal(cmd.status,2);assert.equal(out.ownerNext,'BIND_RETURN_ROUTE');assert.equal(out.spawnArgs,undefined);
+    }else{
+      assert.equal(cmd.status,0,cmd.stderr||cmd.stdout);assert.equal(out.afterDispatch.status,'ON_HOST_EVENT');
+      assert.equal(out.afterDispatch.actor,'executor');
+    }
+    assert.equal(await readFile(file,'utf8'),eventBody);
+  }
+  await writeFile(path.join(dir,ref.file),raw);await writeFile(file,body);
   const r=run();assert.equal(r.status,0,r.stderr||r.stdout);const plan=JSON.parse(r.stdout);
   assert.deepEqual(plan.spawnArgs,{model:'worker-model',reasoning_effort:'low',fork_context:false});
   assert.equal(plan.afterDispatch.dispatch.observation.receipt,'result-B');

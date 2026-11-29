@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, writeFile, rm, cp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -71,6 +72,13 @@ test("resume verifies selected profile before follow-up; a previous High is not 
     previousTurnId:"previous",spawnProfile:p,observation:bound()}};
   const run=n=>evaluateWorkRouting(r,{...binding,workerActivity:n});
   assert.deepEqual(run(activity).resumeArgs,{target:"worker"});
+  const message="Verify the selected sheet.\nReturn the original locator.";
+  const exact=(m,a)=>evaluateWorkRouting({...r,followupMessage:m},{...binding,acceptedAssignment:a,workerActivity:activity});
+  const accepted={...binding.acceptedAssignment,messageSha256:createHash("sha256").update(message).digest("hex")};
+  assert.deepEqual(exact(message,accepted).resumeArgs,{target:"worker",message});
+  for(const [m,a] of [[message+"\n",accepted],[message,binding.acceptedAssignment]]){
+    const denied=exact(m,a);assert.equal(denied.status,"MISMATCH");assert.equal(denied.resumeArgs,undefined);
+  }
   assert.equal(run(activity).afterDispatch.dispatch.previousTurnId,"previous");
   delete binding.acceptedAssignment.observation;
   assert.equal(run(activity).status,"LIMITED");

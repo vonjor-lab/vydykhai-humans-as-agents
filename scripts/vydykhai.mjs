@@ -65,7 +65,7 @@ Usage:
   node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>]
   node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--receipt <transition-export.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
-  node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>]   (format: --worker-spawn --help)
+  node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>] [--activity <host-evidence.json>]   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs action-receipt --worker-resume --input <work-routing.json> --receipt <accepted-assignment.json> --activity <worker-profile.json>
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
   node scripts/vydykhai.mjs context-run --native-wait --dispatch   (host binding JSON on stdin)
@@ -3065,7 +3065,7 @@ async function reportGuardSetup(target,result,flags){
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "action-receipt" && rest.length === 2 && rest.includes("--worker-spawn") && rest.includes("--help")) {
-    console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt FILE]
+    console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt FILE] [--activity FILE]
 Without FILE, read the current authoritative State. Its READY action must have a PREPARED worker lease and an action-scoped launchReceipt {actionId,file,sha256}; file is the basename of the already accepted JSON receipt in .vydykhai/. The pointer expires with the action. No selection from WAITING, older comments, coordinator aliases or defaults.
 FILE is a projection of the current accepted assignment, NOT a proposed route. Example shape:
 {"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"observation":{"receipt":"RETURN_ID","deadline":"ACCEPTED_UTC_DEADLINE","outerBudgetMs":"ACCEPTED_INTEGER_MS"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
@@ -3076,7 +3076,7 @@ For a local Return Sync, add delivery:"local-outbox" to that observation and mat
 Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence} (also previousTurnId on resume). Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
 For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch or follow-up handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
 Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
-For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker use --worker-resume with current native activity; the enrolled Guard uses assignment.messageSha256 (SHA-256 of the exact UTF-8 follow-up message) and target for a single call in the owner's current turn. Raw follow-ups and short status waits receive no admission. Registration alone does not prove hook trust or execution.`);
+For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker use --worker-resume with current native activity. Supply the original followupMessage in ROUTE to obtain complete resumeArgs after checking the accepted messageSha256 (SHA-256 of the exact UTF-8 text). Use those args unchanged; the enrolled Guard still verifies target and text before execution. Raw follow-ups and short status waits receive no admission. Registration alone does not prove hook trust or execution.`);
     return;
   }
   if (rest.some(v=>["--worker-spawn","--worker-resume"].includes(v)) && command !== "action-receipt") throw new Error("worker selection requires action-receipt");
@@ -3193,7 +3193,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
 
   if (command === "action-receipt") {
     if (flags.codexSpawn && !flags.input) {
-      const fromState = rest.length===1 && rest[0]==="--worker-spawn";
+      const fromState = !flags.receipt && rest.includes("--worker-spawn") &&
+        (rest.length===1 || (rest.length===3 && rest.includes("--activity") && !!flags.activity));
       if (!fromState && (rest.length !== (flags.activity ? 5 : 3) || !flags.receipt || !rest.includes("--receipt") || (flags.activity && !rest.includes("--activity")))) throw Error("Fresh launch: action-receipt --worker-spawn [--receipt FILE]; format: --worker-spawn --help");
       let selected;
       if(fromState){
