@@ -294,6 +294,11 @@ test('fresh hook and exact previous kit config include Stop; custom hooks are pr
   await installOpenHook(root);
   const current=JSON.parse(await readFile(file));
   assert.deepEqual(current.hooks.Stop,current.hooks.UserPromptSubmit);
+  const previous=structuredClone(current);
+  previous.hooks.PreToolUse[0].matcher=previous.hooks.PreToolUse[0].matcher.split('|^mcp__codex_app__read_thread$')[0];
+  assert.notDeepEqual(current,previous);
+  await writeFile(file,JSON.stringify(previous));await installOpenHook(root);
+  assert.deepEqual(JSON.parse(await readFile(file)),current);
   const old=structuredClone(current);delete old.hooks.PreToolUse;
   await writeFile(file,JSON.stringify(old));await installOpenHook(root);
   assert.deepEqual(JSON.parse(await readFile(file)),current);
@@ -367,6 +372,24 @@ test('Stop and activation use the same live issue, not stale local State; unavai
   await writeFile(path.join(root,'PROJECT_STATE.md'),'stale copy');
   assert.equal((await foregroundState(root,{...options,url})).lastObservedStop,null);
   await assert.rejects(foregroundState(root,{...options,url:url+'0'}),/conflict/);
+  // A delegated owner turn has no UserPromptSubmit. Only a real, scoped metadata
+  // callback may establish the baseline; it does not admit the native operation.
+  const meta={hook_event_name:'PreToolUse',tool_name:'mcp__codex_app__read_thread',cwd:root,session_id:session,
+    turn_id:'delegated',tool_input:{threadId:session,includeTurns:false}};
+  const fireMeta=(delta={})=>portableGuard(root,{...options,event:{...meta,...delta}});
+  const gate=()=>portableGuard(root,{...options,receipt:'r',bindingOnly:true,checkNativeWait:true});
+  assert.equal((await gate()).status,'LIMITED');
+  for(const input of [{threadId:'other',includeTurns:false},{threadId:session,includeTurns:true}]){
+    assert.equal((await fireMeta({tool_input:input})).status,'LIMITED');
+  }
+  phase='WAITING';assert.equal((await fireMeta()).status,'LIMITED');phase='READY';
+  assert.equal((await fireMeta()).status,'OWNER_BOUND');assert.equal((await gate()).status,'OWNER_BOUND');
+  for(const name of ['collaborationfollowup_task','collaborationwait_agent']){
+    assert.equal((await fireMeta({tool_name:name,tool_input:{}})).status,'LIMITED');
+  }
+  assert.equal((await fireMeta({turn_id:'other'})).status,'LIMITED');
+  await portableGuard(root,{...options,event:{hook_event_name:'Stop',turn_id:'delegated',stop_hook_active:false}});
+  assert.equal((await fireMeta()).status,'LIMITED');assert.equal((await gate()).status,'LIMITED');
   const fire=(kind,extra={})=>portableGuard(root,{...options,event:{hook_event_name:kind,turn_id:'turn',stop_hook_active:false},...extra});
   await fire('UserPromptSubmit');id='next';const n=reads;
   await fire('Stop',{session:'unrelated'});assert.equal(reads,n);

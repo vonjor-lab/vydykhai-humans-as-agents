@@ -126,8 +126,14 @@ export function compactWaitView(view){
   return Object.fromEntries(fields.map(k=>[k,view[k]]));
 }
 const toolMatcher='^(?:(?:collaboration|multi_agent_v1)(?:__|[.:/])?)?(?:followup_task|wait_agent)$';
+const selfReadName='mcp__codex_app__read_thread';
+const entryMatcher=toolMatcher+'|^'+selfReadName+'$';
+export const ownerMetadataRead=e=>e?.hook_event_name==='PreToolUse' && e.tool_name===selfReadName &&
+  sessionId(e.session_id) && validTurn(e.turn_id) && e.tool_input?.threadId===e.session_id &&
+  e.tool_input.includeTurns===false && (e.tool_input.hostId===undefined || e.tool_input.hostId==='local');
 export const guardedNativeTool=name=>typeof name==='string' && new RegExp(toolMatcher).test(name);
 const digestText=value=>createHash('sha256').update(value).digest('hex');
+const fingerprint=s=>digestText(s.trim().replace(/\s+/g,' ').toLowerCase());
 const validTurn=turn=>typeof turn==='string' && /^[\w:-]{1,180}$/.test(turn);
 const limited=reason=>({status:'LIMITED',reason});
 function stopHistory(state){
@@ -206,6 +212,9 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
         (localReturn.source!==undefined && typeof localReturn.source!=='string') ||
         event || nativeGrant || checkNativeWait || decision))return limited('invalid local Return binding');
     const opened=state.ownerTurn;
+    const selfRead=ownerMetadataRead(event) && event.session_id===session && await realpath(event.cwd)===project;
+    if(event?.tool_name===selfReadName && !selfRead)return limited('not an owner metadata read');
+    if(selfRead && opened)return limited('existing owner turn retained');
     // Retire the old turn before fallible IO. A repeated Stop must not replay after a failed read.
     if(opened && opened.session===session && (event?.hook_event_name==='UserPromptSubmit' ||
         (event?.hook_event_name==='Stop' && opened.turn===event.turn_id))){
@@ -216,7 +225,7 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     if(locator && (!binding || !sessionId(binding.generation) || !sessionId(binding.session) || !issuePath(binding.url)))throw Error('invalid State locator');
     if(stop && binding && binding.session===session && rememberStop(state,session,event.turn_id))await writeAtomic(file,state);
     const before=JSON.stringify(state);
-    if(event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
+    if(!selfRead && event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
       const resume=event.tool_name.endsWith('followup_task'), pending=opened?.[resume?'resume':'wait'];
       if(opened?.turn!==event.turn_id || !pending || pending.used)return {status:'LIMITED',
         reason:resume?'Prepare the accepted worker resume first':'No outstanding wait; do not poll'};
@@ -228,6 +237,21 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     const {native,owner}=routeOwner(route);
     if(binding && binding.session===session && native!==session)return {status:'LIMITED',reason:'bound State no longer identifies the native owner'};
     state.paused=effectivePause(route,state.paused);
+    if(selfRead){
+      // Observe the host turn, never grant a tool or replace an existing turn.
+      const marker=JSON.parse(await localText(project,stopMarkerFile)||'null');
+      const current=readContinuation?.(route);
+      if(!binding || native!==session)return limited('metadata read has no bound State owner');
+      if(state.paused){if(JSON.stringify(state)!==before)await writeAtomic(file,state);return {status:'PAUSED'};}
+      if(!current?.key ||
+          current.orchestrator!=='codex://threads/'+session || current.value.state!=='READY' ||
+          route.match(/^Human attention:.*$/gm)?.length!==1 || !/^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route) ||
+          state.lastOwnerStop?.turn===event.turn_id || stopHistory(state).recent.some(([s,t])=>s===session && t===event.turn_id) ||
+          marker?.turn===event.turn_id)return limited('no new live owner binding');
+      state.ownerTurn={session,turn:event.turn_id,source,generation,work:current.value.work,prior:current.value.id,
+        step:fingerprint(current.value.action),basis:fingerprint(current.value.evidence)};
+      await writeAtomic(file,state);return {status:'OWNER_BOUND'};
+    }
     if(opened && (state.paused || (binding?.session ?? owner)!==opened.session)){
       delete opened.resume;delete opened.wait;
     }
@@ -276,10 +300,12 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       if(state.paused)return {status:'PAUSED'};
       if(!owner || owner!==session)return {status:'LIMITED',reason:'wait owner is not bound'};
       const enrolled=event || JSON.parse(await localText(project,'.codex/hooks.json') || '{}')
-        .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher);
+        .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher || entry.matcher===entryMatcher);
       if(enrolled){
         if(opened?.session!==session || !opened.turn || opened.source!==source || opened.generation!==(binding?.generation??null))
-          return {status:'LIMITED',reason:'No open owner turn bound to the current State for this native operation'};
+          return limited('No open owner turn bound to the current State; read your own chat once with read_thread(includeTurns:false), then retry preparation only if bound');
+        const marker=JSON.parse(await localText(project,stopMarkerFile)||'null');
+        if(marker?.session===session && marker.turn===opened.turn)return limited('Owner turn interrupted by Stop');
         if(checkNativeWait && opened.wait && !opened.wait.used && opened.wait.deadline>Date.now())
           return {status:'LIMITED',reason:'Outstanding native wait: receive its Return before transferring more work'};
         if(nativeGrant?.op==='resume' && !/^[0-9a-f]{64}$/.test(nativeGrant.messageSha256 ?? ''))
@@ -300,7 +326,6 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       const turn=event.turn_id, current=readContinuation(route);
       const valid=!state.paused && current.key && current.orchestrator==='codex://threads/'+session;
       const noAttention=route.match(/^Human attention:.*$/gm)?.length===1 && /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route);
-      const fingerprint=s=>createHash('sha256').update(s.trim().replace(/\s+/g,' ').toLowerCase()).digest('hex');
       if(event.hook_event_name==='UserPromptSubmit'){
         if(valid && noAttention)ownerRoute=current.ownerRoute;
         // Baseline only. A fresh prompt (including a pause) cannot inherit an old continuation.
@@ -388,13 +413,13 @@ function hookConfigs(project){
   const group=[{hooks:[{type:'command',command:'node '+quoted}]}];
   const legacy={hooks:{SessionStart:group,UserPromptSubmit:group}};
   const prior={hooks:{...legacy.hooks,Stop:group}};
-  const expected={hooks:{...prior.hooks,PreToolUse:[{matcher:toolMatcher,hooks:group[0].hooks}]}};
-  return {legacy,prior,expected};
+  const native=matcher=>({hooks:{...prior.hooks,PreToolUse:[{matcher,hooks:group[0].hooks}]}});
+  return {legacy,prior,previous:native(toolMatcher),expected:native(entryMatcher)};
 }
 export async function installOpenHook(project){
   const dir=path.join(project,'.codex');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)return 'LIMITED (redirected hook directory)';
-  const {legacy,prior,expected}=hookConfigs(project);
+  const {legacy,prior,previous,expected}=hookConfigs(project);
   const file=path.join(dir,'hooks.json');
   try{await writeFile(file,JSON.stringify(expected,null,2)+'\n',{flag:'wx',mode:0o600});}
   catch(e){
@@ -404,7 +429,7 @@ export async function installOpenHook(project){
       try{
         const current=JSON.stringify(JSON.parse(await localText(project,'.codex/hooks.json')));
         same=current===JSON.stringify(expected);
-        if([legacy,prior].some(v=>current===JSON.stringify(v))){await writeAtomic(file,expected);same=true;}
+        if([legacy,prior,previous].some(v=>current===JSON.stringify(v))){await writeAtomic(file,expected);same=true;}
       }
       catch{/* A malformed or redirected custom hook remains owned by the project. */}
     }

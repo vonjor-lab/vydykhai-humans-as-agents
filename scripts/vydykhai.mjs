@@ -3047,7 +3047,8 @@ async function reportGuardSetup(target,result,flags){
     if(flags.guardDecision==='DECLINED')await backgroundGrant(target,'DECLINED');
     const local=await portableGuard(target,{decision:flags.guardDecision});
     const allowed=local.background==='APPROVED' && await backgroundGrant(target,flags.guardDecision);
-    const hook=await installOpenHook(target);
+    const hook=local.status==='PAUSED' && existsSync(path.join(target,'.codex/hooks.json'))
+      ? 'UNCHANGED (paused project)' : await installOpenHook(target);
     const status=local.status==='PAUSED'?'PAUSED':allowed && local.background==='APPROVED'?
       await setupProjectGuard(target,result.fresh):'FOREGROUND (independent background unverified or not authorized)';
     console.log('Project Guard: '+status+'; project-local foreground '+(local.status==='PAUSED'?'paused':'available')+'; opening hook: '+hook);

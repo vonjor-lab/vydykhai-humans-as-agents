@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.50 - 2026-11-29
+
+A delegated turn can establish its missing owner baseline through the existing PreToolUse callback on a metadata-only read of its own chat. Only the bound workspace, live owner, READY work and no human hold qualify. This is not a dispatch grant. No additional hook; the managed matcher changes and host trust may need renewal.
+
 ## 2.1.49 - 2026-11-29
 
 Select one owner per outcome. The existing launcher can use host delivery evidence with the State-selected assignment; resume can return the exact accepted message and target together. A delivery gap stays with the owner and never grants execution. No new hook or trust change.

@@ -1,7 +1,7 @@
 import {realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {portableGuard,guardedNativeTool} from './project-guard-open.mjs';
+import {portableGuard,guardedNativeTool,ownerMetadataRead} from './project-guard-open.mjs';
 import {parseDurableOutboxComment as parse,readProductionContinuation} from './vydykhai.mjs';
 if(process.argv[1] && await realpath(process.argv[1]).catch(()=>null)===fileURLToPath(import.meta.url)){
   let kind;
@@ -9,7 +9,10 @@ if(process.argv[1] && await realpath(process.argv[1]).catch(()=>null)===fileURLT
     let raw='';for await(const b of process.stdin){raw+=b;if(Buffer.byteLength(raw)>2*1024*1024)throw Error('oversize hook event');}
     const e=JSON.parse(raw);const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
     kind=e.hook_event_name;
-    if(e.hook_event_name==='PreToolUse' && guardedNativeTool(e.tool_name)){
+    if(ownerMetadataRead(e) && await realpath(e.cwd)===project){
+      kind='owner metadata read';
+      await portableGuard(project,{session:e.session_id,event:e,readContinuation:readProductionContinuation});
+    }else if(e.hook_event_name==='PreToolUse' && guardedNativeTool(e.tool_name)){
       const r=await portableGuard(project,{session:e.session_id,event:e});
       if(r.status==='ADMITTED' && r.updatedInput)console.log(JSON.stringify({hookSpecificOutput:{
         hookEventName:'PreToolUse',permissionDecision:'allow',updatedInput:r.updatedInput}}));
