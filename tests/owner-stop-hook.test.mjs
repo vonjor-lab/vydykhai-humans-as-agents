@@ -326,7 +326,7 @@ test('fresh hook and exact previous kit config include Stop; custom hooks are pr
   assert.equal(await readFile(file,'utf8'),custom);
 });
 
-test('enrolled owner consumes only current native follow-up and one remaining wait; no raw polling',async t=>{
+test('enrolled owner rejects retired sends (including prior-release grants) but admits one bounded wait',async t=>{
   const root=await project(t),file=path.join(root,'PROJECT_STATE.md');
   await installOpenHook(root);
   const state='Guard foreground owner: '+session+'\nProject Guard: RESUME\n';
@@ -342,16 +342,13 @@ test('enrolled owner consumes only current native follow-up and one remaining wa
   assert.ok(guardedNativeTool(follow) && guardedNativeTool(wait));
   assert.ok(!guardedNativeTool('collaborationsend_message'));
   assert.equal((await check(follow,args)).status,'LIMITED');
-  assert.equal((await issue(grant)).status,'OWNER_BOUND');
-  for(const [d,reason] of [[{target:'other'},'Follow-up target does not match the admitted worker'],
-    [{message:'opaque-test-envelope'},'Follow-up message bytes do not match the accepted brief'],
-    [{message:{}},'Follow-up argument shape does not match the accepted call'],
-    [{model:'override'},'Follow-up argument shape does not match the accepted call']])
-    assert.deepEqual(await check(follow,{...args,...d}),{status:'LIMITED',reason});
-  assert.equal((await check(follow,args,{turn_id:'old'})).status,'LIMITED');
-  assert.equal((await check(follow,args)).status,'ADMITTED');
   assert.equal((await issue(grant)).status,'LIMITED');
-  assert.equal((await check(follow,args)).status,'LIMITED');
+  const guardFile=path.join(root,'.vydykhai/guard-foreground.json');
+  const legacy=JSON.parse(await readFile(guardFile,'utf8'));
+  legacy.ownerTurn.resume={...grant,basis:createHash('sha256').update(state).digest('hex')};
+  await writeFile(guardFile,JSON.stringify(legacy));
+  for(const input of [args,{...args,message:'opaque'},{...args,target:'other'}])
+    assert.equal((await check(follow,input)).status,'LIMITED');
   const waitArgs={timeout_ms:60000},w={op:'wait',identity:'r',args:waitArgs,deadline:Date.now()+59900};
   assert.equal((await check(wait,waitArgs)).status,'LIMITED');
   assert.equal((await issue(w)).status,'OWNER_BOUND');
@@ -360,14 +357,14 @@ test('enrolled owner consumes only current native follow-up and one remaining wa
   const allowed=await check(wait,waitArgs);
   assert.equal(allowed.status,'ADMITTED');assert.ok(allowed.updatedInput.timeout_ms<60000);
   assert.equal((await check(wait,waitArgs)).status,'LIMITED');
-  assert.equal((await issue({...grant,identity:'new'})).status,'OWNER_BOUND');
+  const fresh={...w,identity:'other'};
+  assert.equal((await issue(fresh)).status,'OWNER_BOUND');
   await writeFile(file,state.replace('RESUME','PAUSED'));
-  assert.equal((await check(follow,args)).status,'PAUSED');
+  assert.equal((await check(wait,waitArgs)).status,'PAUSED');
   await writeFile(file,state);
-  assert.equal((await check(follow,args)).status,'LIMITED','a cleared pause cannot revive a grant');
+  assert.equal((await check(wait,waitArgs)).status,'LIMITED','a cleared pause cannot revive a wait');
   await fire('UserPromptSubmit',{turn_id:'t2'});
-  assert.equal((await issue(grant)).status,'LIMITED','a new owner turn cannot replay the prior worker turn');
-  assert.equal((await issue({...grant,identity:'another'})).status,'OWNER_BOUND');
+  assert.equal((await issue(grant)).status,'LIMITED');
   await writeFile(file,'Guard foreground owner: replacement\n');
   assert.equal((await check(follow,args,{turn_id:'t2'})).status,'LIMITED','retired owner does not become a bypass');
   assert.equal((await portableGuard(root,{session:'unrelated',event:{hook_event_name:'PreToolUse',tool_name:follow}})).status,'OTHER_OWNER');

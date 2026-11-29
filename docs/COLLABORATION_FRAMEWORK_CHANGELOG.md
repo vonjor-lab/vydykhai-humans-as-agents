@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.52 - 2026-11-29
+
+Managed Codex no longer issues a dispatch for an unverifiable follow-up. The compatibility command returns a local disposition without opening a permission, sending a message or changing owners. Reconcile the last Return and distinguish independent review of a delivered candidate from a new assignment. The first-turn packet, bounded wait, hook registration and acceptance gates are unchanged.
+
 ## 2.1.51 - 2026-11-29
 
 State-selected fresh launches now carry the accepted task on the worker's first turn. Existing receipts use their pinned routing fields; a full brief may include the task's memory references and checks. No extra dispatch, hook, change to trust or change to acceptance.

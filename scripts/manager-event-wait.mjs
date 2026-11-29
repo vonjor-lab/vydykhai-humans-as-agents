@@ -4,7 +4,7 @@ import {readFile,writeFile,lstat,realpath,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {portableGuard,waitClaimName,compactWaitView,ownerStopMarkerName} from './project-guard-open.mjs';
+import {portableGuard,waitClaimName,compactWaitView,ownerStopMarkerName,nativeResumeUnavailable} from './project-guard-open.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error(message);};
 const idPattern=/^[a-zA-Z0-9_.:-]{1,180}$/;
@@ -108,8 +108,10 @@ function claimRecord({owner,receipt,deadline,outerBudgetMs,view}){
   return {owner,receipt,deadline,outerBudgetMs,view};
 }
 
+export const retiredWorkerResume=()=>({status:'LIMITED',reason:nativeResumeUnavailable,ownerNext:'RECONCILE_LAST_RETURN',executionProven:false,replayAuthorized:false});
 // Preflight never consumes the one-shot claim; binding rechecks after dispatch.
 export async function preflightDispatch(project,session,r,binding) {
+  if(r.resumeArgs)return retiredWorkerResume();
   if (!r.afterDispatch) return r;
   const h=r.afterDispatch, owner=h.dispatch?.owner ?? h.owner, receipt=h.dispatch?.observation.receipt ?? h.receipt;
   const local=h.status==='AWAIT_LOCAL_RETURN';
@@ -122,22 +124,15 @@ export async function preflightDispatch(project,session,r,binding) {
     if(local)await localPlan(dir,h.dispatch);
     if(h.dispatch)need(usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs),
       'Return deadline no longer usable');
-    const a=binding?.acceptedAssignment;
-    const nativeGrant=r.resumeArgs && a ? {op:'resume',identity:a.previousTurnId,actor:a.actor,
-      messageSha256:a.messageSha256,deadline:Math.min(Date.parse(binding.workerActivity.observedAt)+300000,
-        h.dispatch?Date.parse(h.dispatch.observation.deadline)-10000:Infinity)}:undefined;
     const guardOptions={session,receipt,bindingOnly:true,expectedStateSha256:binding?.expectedStateSha256};
     const g=await portableGuard(project,{...guardOptions,...(local?{parse:binding?.parse,localReturn:{fresh:true}}:
-      {checkNativeWait:h.status==='BIND_NATIVE_WAIT',nativeGrant})});
+      {checkNativeWait:h.status==='BIND_NATIVE_WAIT'})});
     if(g.status!=='OWNER_BOUND') reason=g.status==='PAUSED'?'PAUSED':g.reason || 'owner not bound';
     else if(local){
       need(nonempty(g.ownerFence),'Local Return owner fence unavailable');
       need(usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs),
         'Return deadline no longer usable');
-      // Local observation does not replace the native admission for a follow-up send.
-      const resume=nativeGrant && await portableGuard(project,{...guardOptions,nativeGrant});
-      if(resume && resume.status!=='OWNER_BOUND')reason=resume.status==='PAUSED'?'PAUSED':resume.reason || 'owner not bound';
-      else return {...r,afterDispatch:{...h,ownerFence:g.ownerFence,
+      return {...r,afterDispatch:{...h,ownerFence:g.ownerFence,
         dispatchKey:localDispatchKey(h.dispatch,g.ownerFence),args:localArgs(receipt)}};
     }
   } catch(e) { reason=e.code?'Return state unavailable':e.message; }

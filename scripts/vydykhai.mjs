@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import {versionParts,compareVersions} from "./framework-version.mjs";
-import {waitForReturn,prepareNativeWait,preflightDispatch} from "./manager-event-wait.mjs";
+import {waitForReturn,prepareNativeWait,preflightDispatch,retiredWorkerResume} from "./manager-event-wait.mjs";
 import {portableGuard,installOpenHook,foregroundState} from "./project-guard-open.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -66,7 +66,6 @@ Usage:
   node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--receipt <transition-export.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
   node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>] [--activity <host-evidence.json>]   (format: --worker-spawn --help)
-  node scripts/vydykhai.mjs action-receipt --worker-resume --input <work-routing.json> --receipt <accepted-assignment.json> --activity <worker-profile.json>
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
   node scripts/vydykhai.mjs context-run --native-wait --dispatch   (host binding JSON on stdin)
   node scripts/vydykhai.mjs action-receipt --input <return-application.json> --receipt <current-authority.json> --state <state.md> --graph <graph.md> --outbox <outbox.md> [--candidate <new-file> | --expect-state-sha <candidate-sha>]
@@ -3072,12 +3071,12 @@ FILE is a projection of the current accepted assignment, NOT a proposed route. E
 {"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"observation":{"receipt":"RETURN_ID","deadline":"ACCEPTED_UTC_DEADLINE","outerBudgetMs":"ACCEPTED_INTEGER_MS"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
 Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
 Only PASS supplies native spawnArgs. Put the complete assignment in the State-pinned receipt's brief field: its exact text becomes spawnArgs.message. Send it on the first turn, never a preliminary READY followed by the real assignment. fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
-Spawn and resume require an accepted observation. Use {receipt,deadline,outerBudgetMs} on a host with bounded wait, from existing authority, never a made-up allowance. Pass receipt to the worker for durable Return (also verdict.id for review). LIMITED grants no dispatch: recover the route from existing authority or retain the scoped gap.
+A fresh launch requires an accepted observation. Use {receipt,deadline,outerBudgetMs} on a host with bounded wait, from existing authority, never a made-up allowance. Pass receipt to the worker for durable Return (also verdict.id for review). LIMITED grants no dispatch: recover the route from existing authority or retain the scoped gap.
 For a local Return Sync, add delivery:"local-outbox" to that observation and match the existing manager-wait-plan.json to the owner, receipt, work, revision, actor and bounds. Give the worker its work, revision, actor and receipt; in its Return the taskContextArtifact field is JSON.stringify([work,revision,actor,workerThreadId]), with the substantive answer or pointer in artifactDisposition. On AWAIT_LOCAL_RETURN run afterDispatch.args once with {handoff:afterDispatch,binding:{dispatchKey,actor,handle,workerThreadId,ownerTurnId}} on stdin. Bind actual host identities after dispatch, not guessed ids. Read the matching Return and record the owner's decision; delivery is not acceptance.
-Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence} (also previousTurnId on resume). Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
-For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch or follow-up handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
+Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence}. Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
+For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
 Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
-For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker use --worker-resume with current native activity. Supply the original followupMessage in ROUTE to obtain complete resumeArgs after checking the accepted messageSha256 (SHA-256 of the exact UTF-8 text). Use those args unchanged; the enrolled Guard still verifies target and text before execution. Raw follow-ups and short status waits receive no admission. Registration alone does not prove hook trust or execution.`);
+For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another brief to an idle worker through managed followup_task. Read the last Return: keep active or uncertain work with its owner; send a delivered candidate directly to independent review, or put separately authorized unstarted work in its own first-turn packet. A denied send is not a transfer of ownership.`);
     return;
   }
   if (rest.some(v=>["--worker-spawn","--worker-resume"].includes(v)) && command !== "action-receipt") throw new Error("worker selection requires action-receipt");
@@ -3193,6 +3192,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
   }
 
   if (command === "action-receipt") {
+    if(flags.workerResume){console.log(JSON.stringify(retiredWorkerResume()));process.exitCode=2;return;}
     if (flags.codexSpawn && !flags.input) {
       const fromState = !flags.receipt && rest.includes("--worker-spawn") &&
         (rest.length===1 || (rest.length===3 && rest.includes("--activity") && !!flags.activity));
@@ -3229,7 +3229,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
     }
     if (!flags.input) throw new Error("action-receipt requires --input");
     const input = JSON.parse(await readFile(path.resolve(flags.input), "utf8"));
-    if ((flags.codexSpawn || flags.workerResume) && (input?.boundary !== "work-routing" || (flags.codexSpawn && flags.workerResume))) throw new Error("select one worker route for work-routing");
+    if (flags.codexSpawn && input?.boundary !== "work-routing") throw new Error("select one worker route for work-routing");
     if (input?.boundary === "active-work") {
       if (flags.host) throw new Error("active-work is native State publication, not host dispatch");
       console.log(JSON.stringify(await manualActiveWork(input, flags), null, 2));
@@ -3248,10 +3248,10 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
       return;
     }
     if (flags.host || flags.candidate) throw new Error("--host and --candidate require boundary return-application");
-    const acceptedAssignment = (flags.codexSpawn || flags.workerResume) && flags.receipt
+    const acceptedAssignment = flags.codexSpawn && flags.receipt
       ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : null;
-    const workerActivity = (flags.workerResume || flags.codexSpawn) && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
-    const result = input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,compileResume:flags.workerResume,acceptedAssignment,workerActivity})
+    const workerActivity = flags.codexSpawn && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
+    const result = input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
       : input?.boundary === "task-disposition" ? evaluateTaskDisposition(input) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;

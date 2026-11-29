@@ -160,38 +160,24 @@ function cursorHas(cursor,receipt){
   return cursor?.reports?.some(([id])=>id===receipt) || cursor?.pending?.some(([id])=>id===receipt) ||
     cursor?.routed?.includes(receipt) || cursor?.bound?.includes(receipt);
 }
-async function admitNative(dir,opened,grant,event,route){
-  if(!opened)return limited('No current owner turn; restore the accepted assignment before transfer');
-  const op=grant?.op ?? (event.tool_name.endsWith('followup_task')?'resume':'wait');
-  const live=opened[op], now=Date.now(), basis=digestText(route);
-  const resumeFile=g=>path.join(dir,'worker-resume-'+digestText(JSON.stringify([g.actor,g.identity]))+'.json');
+export const nativeResumeUnavailable='Managed Codex follow-up cannot verify this handoff. Keep the current owner and reconcile the last Return. Review a delivered candidate, or launch only separately authorized unstarted work; never replay or replace an active worker.';
+function admitWait(opened,grant,event,route){
+  const live=opened.wait, now=Date.now(), basis=digestText(route);
   if(grant){
+    if(grant.op!=='wait')return limited(nativeResumeUnavailable);
     if(!Number.isFinite(grant.deadline) || grant.deadline<=now)return limited('Admission deadline exhausted');
-    if((live?.used && live.identity===grant.identity) || (op==='resume' &&
-        await lstat(resumeFile(grant)).catch(e=>{if(e.code==='ENOENT')return null;throw e;})))
-      return limited('Already used; reconcile the Return without replay');
+    if(live?.used && live.identity===grant.identity)return limited('Already used; reconcile the Return without replay');
     if(live && !live.used && live.deadline>now && live.identity!==grant.identity)return limited('Use the outstanding admission first');
-    opened[op]={...grant,basis};return {status:'OWNER_BOUND'};
+    opened.wait={...grant,basis};return {status:'OWNER_BOUND'};
   }
   if(opened.turn!==event.turn_id || !live || live.used || live.basis!==basis || live.deadline<=now)
-    return limited(op==='resume'?'Use the current accepted --worker-resume before follow-up':'No live wait admission; use the bound Return, not status polling');
+    return limited('No live wait admission; use the bound Return, not status polling');
   const input=event.tool_input ?? {};
-  if(op==='resume'){
-    if(!Object.keys(input).every(k=>['target','message'].includes(k)) || typeof input.message!=='string')
-      return limited('Follow-up argument shape does not match the accepted call');
-    if(!(input.target===live.actor || (typeof input.target==='string' && '/root/'+input.target===live.actor)))
-      return limited('Follow-up target does not match the admitted worker');
-    if(digestText(input.message)!==live.messageSha256)
-      return limited('Follow-up message bytes do not match the accepted brief');
-    try{await writeFile(resumeFile(live),JSON.stringify({actor:live.actor,previousTurnId:live.identity,ownerTurn:opened.turn}),
-      {flag:'wx',mode:0o600});}catch(e){if(e.code==='EEXIST')return limited('Already used; reconcile without replay');throw e;}
-  }else{
-    if(input.timeout_ms!==live.args.timeout_ms || JSON.stringify(input.targets)!==JSON.stringify(live.args.targets) ||
-        !Object.keys(input).every(k=>Object.hasOwn(live.args,k)) || live.deadline-now<10000)
-      return limited('Use the single admitted waitArgs for the intended worker and remaining deadline');
-  }
+  if(input.timeout_ms!==live.args.timeout_ms || JSON.stringify(input.targets)!==JSON.stringify(live.args.targets) ||
+      !Object.keys(input).every(k=>Object.hasOwn(live.args,k)) || live.deadline-now<10000)
+    return limited('Use the single admitted waitArgs for the intended worker and remaining deadline');
   live.used=true;
-  return {status:'ADMITTED',...(op==='wait'?{updatedInput:{...input,timeout_ms:Math.min(input.timeout_ms,live.deadline-now)}}:{})};
+  return {status:'ADMITTED',updatedInput:{...input,timeout_ms:Math.min(input.timeout_ms,live.deadline-now)}};
 }
 export async function portableGuard(project,{parse,session,decision,receipt,bindingOnly=false,event,nativeGrant,checkNativeWait=false,readContinuation,fetchState=githubState,expectedStateSha256,localReturn}={}){
   project=await realpath(project);
@@ -229,9 +215,8 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     if(stop && binding && binding.session===session && rememberStop(state,session,event.turn_id))await writeAtomic(file,state);
     const before=JSON.stringify(state);
     if(!selfRead && event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
-      const resume=event.tool_name.endsWith('followup_task'), pending=opened?.[resume?'resume':'wait'];
-      if(opened?.turn!==event.turn_id || !pending || pending.used)return {status:'LIMITED',
-        reason:resume?'Prepare the accepted worker resume first':'No outstanding wait; do not poll'};
+      if(event.tool_name.endsWith('followup_task'))return limited(nativeResumeUnavailable);
+      if(opened?.turn!==event.turn_id || !opened?.wait || opened.wait.used)return limited('No outstanding wait; do not poll');
     }
     const route=binding?(session===binding.session?await fetchState(project,binding):''):await localText(project,'PROJECT_STATE.md');
     if(expectedStateSha256 && digestText(route)!==expectedStateSha256)return {status:'LIMITED',reason:'State changed since launch selection; reread current assignment'};
@@ -302,6 +287,7 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
         return state.nativeOwners?.includes(session)?{status:'LIMITED',reason:'former owner; admission revoked'}:{status:'OTHER_OWNER'};
       if(state.paused)return {status:'PAUSED'};
       if(!owner || owner!==session)return {status:'LIMITED',reason:'wait owner is not bound'};
+      if(nativeGrant?.op==='resume' || event?.tool_name?.endsWith('followup_task'))return limited(nativeResumeUnavailable);
       const enrolled=event || JSON.parse(await localText(project,'.codex/hooks.json') || '{}')
         .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher || entry.matcher===entryMatcher);
       if(enrolled){
@@ -311,11 +297,9 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
         if(marker?.session===session && marker.turn===opened.turn)return limited('Owner turn interrupted by Stop');
         if(checkNativeWait && opened.wait && !opened.wait.used && opened.wait.deadline>Date.now())
           return {status:'LIMITED',reason:'Outstanding native wait: receive its Return before transferring more work'};
-        if(nativeGrant?.op==='resume' && !/^[0-9a-f]{64}$/.test(nativeGrant.messageSha256 ?? ''))
-          return {status:'LIMITED',reason:'Exact accepted follow-up message digest required'};
         // Preflight only: the real handle and one-shot wait admission come after spawn.
         if(checkNativeWait && !nativeGrant)return {status:'OWNER_BOUND'};
-        const r=await admitNative(dir,opened,nativeGrant,event,route);
+        const r=admitWait(opened,nativeGrant,event,route);
         if(r.status==='OWNER_BOUND' && !state.nativeOwners?.includes(session))(state.nativeOwners??=[]).push(session);
         if(JSON.stringify(state)!==before)await writeAtomic(file,state);
         return r;

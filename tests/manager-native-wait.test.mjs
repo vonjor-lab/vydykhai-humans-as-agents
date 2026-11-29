@@ -404,7 +404,7 @@ test('installed CLI binds a logical handle from stdin and reconciles only the ma
         evidence:'native turn',observedAt:new Date().toISOString()})]:['--worker-spawn'];
     const refused=run(['action-receipt',...args,'--receipt',assignment]);
     assert.equal(refused.status,2,refused.stderr);
-    assert.match(JSON.parse(refused.stdout).reason,/already claimed/);
+    assert.match(JSON.parse(refused.stdout).reason,resume?/cannot verify/:/already claimed/);
     assert.doesNotMatch(refused.stdout,/spawnArgs|resumeArgs/);
   }
   const outbox=path.join(x.project,'.vydykhai','guard-outbox.md');
