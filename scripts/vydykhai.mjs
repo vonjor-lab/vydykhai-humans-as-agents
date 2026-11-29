@@ -627,10 +627,11 @@ async function installFrom(sourceRoot, targetRoot, { force = false, approveTrans
   return { manifest, lock, files, conflicts, staleFiles, fresh: !installed };
 }
 
-function printAdoption(plan) {
+function printAdoption(plan, details = false) {
   console.log(`Activation: ${plan.activeUse}; adoption plan ${plan.id}`);
   console.log(`Release review: ${plan.reviewFromVersion || "fresh/unknown baseline"} -> ${plan.target.version}; ${plan.releases.map(r => r.version).join(", ") || plan.releaseCoverage}`);
-  for (const requirement of plan.requirements) console.log(`- ${requirement.id}: ${requirement.action}`);
+  if (details) for (const requirement of plan.requirements) console.log(`- ${requirement.id}: ${requirement.action}`);
+  else console.log(`Adoption requirements (retained): ${plan.requirements.map(r => r.id).join(", ")}`);
   console.log(plan.next);
   console.log("Retrieve/resume: node scripts/vydykhai.mjs adoption-plan --json (in the installed workspace). Progress and bounded repair attempts remain in Project State; installation is not activation.");
 }
@@ -3261,7 +3262,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
     if (flags.receipt && plan.updateAcceptance.status !== "DOCUMENTED_COMPLETE" && !process.exitCode) process.exitCode = 2;
     if (flags.json) console.log(JSON.stringify(plan, null, 2));
     else {
-      printAdoption(plan);
+      printAdoption(plan, true);
       console.log(`Update acceptance: ${plan.updateAcceptance.status}; evidence export only.`);
       if (plan.workerCheck) console.log(`Worker kit: ${plan.workerCheck.status} (${plan.workerCheck.reason}); instruction readback is separate.`);
       if (plan.capabilityReadiness) {

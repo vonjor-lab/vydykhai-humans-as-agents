@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.47 - 2026-11-29
+
+Routine maintenance shows the upgrade and its outstanding adoption items without printing the entire handbook. An existing authorized maintainer can update the kit independently of product task delivery; live adoption is verified separately.
+
 ## 2.1.46 - 2026-11-29
 
 A ready coordinator is not the technical executor. The existing turn entry shows the prepared worker from State before inspection. The shorter orchestrator instructions keep one assignment through final independent review; no new hook, polling or permission.
