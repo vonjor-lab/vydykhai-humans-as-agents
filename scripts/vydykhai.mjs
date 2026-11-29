@@ -34,11 +34,11 @@ export { checkpointNoticeStillDue } from "./checkpoint-review.mjs";
 
 const SCRIPT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LOCK_FILE = ".vydykhai-lock.json";
-async function compileWorker(v,binding) {
+export async function compileWorker(v,binding,project=SCRIPT_ROOT) {
   const r=evaluateWorkRouting(v,binding);
   if(!r.afterDispatch)return r;
-  if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))return {status:"LIMITED",reason:"Dispatch requires the installed project",executionProven:false,replayAuthorized:false};
-  return preflightDispatch(SCRIPT_ROOT,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r,binding);
+  if(!existsSync(path.join(project,LOCK_FILE)))return {status:"LIMITED",reason:"Dispatch requires the installed project",executionProven:false,replayAuthorized:false};
+  return preflightDispatch(project,process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID,r,{...binding,parse:parseDurableOutboxComment});
 }
 const AGENTS_START = "<!-- vydykhai:managed:start -->";
 const AGENTS_END = "<!-- vydykhai:managed:end -->";
@@ -65,7 +65,7 @@ Usage:
   node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>]
   node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--receipt <transition-export.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
-  node scripts/vydykhai.mjs action-receipt --worker-spawn --receipt <accepted-launch.json>   (format: --worker-spawn --help)
+  node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>]   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs action-receipt --worker-resume --input <work-routing.json> --receipt <accepted-assignment.json> --activity <worker-profile.json>
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
   node scripts/vydykhai.mjs context-run --native-wait --dispatch   (host binding JSON on stdin)
@@ -92,7 +92,7 @@ Usage:
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
   node scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request <ordinary-request>
   node scripts/vydykhai.mjs context-run --input <context-request.json>
-  node scripts/vydykhai.mjs context-run --wait-for <expected-return-id>
+  node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo>] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
   node scripts/vydykhai.mjs context-prepare <plan|confirm|read|ack|bind> --output <task-local-dir> ...
   node scripts/vydykhai.mjs context-prepare estimate --input <cost-estimate.json>
@@ -1442,6 +1442,7 @@ export function readProductionContinuation(content) {
   };
   return {
     value: record,
+    ...(value.launchReceipt === undefined ? {} : {launchReceipt:value.launchReceipt}),
     // READY identifies the coordinator, not the executor. This is a view of
     // the existing lease, never a second assignment or permission to spawn.
     ...(!issues.length && value.work.length <= 180 && lease &&
@@ -3064,12 +3065,14 @@ async function reportGuardSetup(target,result,flags){
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "action-receipt" && rest.length === 2 && rest.includes("--worker-spawn") && rest.includes("--help")) {
-    console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn --receipt FILE
+    console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt FILE]
+Without FILE, read the current authoritative State. Its READY action must have a PREPARED worker lease and an action-scoped launchReceipt {actionId,file,sha256}; file is the basename of the already accepted JSON receipt in .vydykhai/. The pointer expires with the action. No selection from WAITING, older comments, coordinator aliases or defaults.
 FILE is a projection of the current accepted assignment, NOT a proposed route. Example shape:
 {"work":"WORK_ID","revision":"ACCEPTED_REV","actor":"WORKER","spawnProfile":{"source":"ACCEPTED_PROFILE_REF","model":"MODEL_ID","effort":"ACCEPTED_EFFORT"},"observation":{"receipt":"RETURN_ID","deadline":"ACCEPTED_UTC_DEADLINE","outerBudgetMs":"ACCEPTED_INTEGER_MS"},"routing":{"orchestrator":"ROOT_ID","operation":"verify","evidenceNeed":"investigation","purpose":"Outcome to deliver","source":"Evidence locator","expectedOutput":"Result required"}}
 Fill model AND effort from the accepted project choice; the example is not policy. Do not invent acceptance.
 Only PASS supplies native spawnArgs. Send the brief separately; fork_context:false means no inherited conversation (fork_turns:none on that adapter). Bind the actual worker and first-turn profile to the same lease. This command does not launch anything.
 Spawn and resume require an accepted observation. Use {receipt,deadline,outerBudgetMs} on a host with bounded wait, from existing authority, never a made-up allowance. Pass receipt to the worker for durable Return (also verdict.id for review). LIMITED grants no dispatch: recover the route from existing authority or retain the scoped gap.
+For a local Return Sync, add delivery:"local-outbox" to that observation and match the existing manager-wait-plan.json to the owner, receipt, work, revision, actor and bounds. Give the worker its work, revision, actor and receipt; in its Return the taskContextArtifact field is JSON.stringify([work,revision,actor,workerThreadId]), with the substantive answer or pointer in artifactDisposition. On AWAIT_LOCAL_RETURN run afterDispatch.args once with {handoff:afterDispatch,binding:{dispatchKey,actor,handle,workerThreadId,ownerTurnId}} on stdin. Bind actual host identities after dispatch, not guessed ids. Read the matching Return and record the owner's decision; delivery is not acceptance.
 Alternatively use {receipt,delivery:"host-event"} with --activity FILE from the current host: eventDelivery:{work,revision,owner,actor,receipt,resultEvidence,earlyStopEvidence} (also previousTurnId on resume). Evidence locators must establish delivery to this owner even on early termination. ON_HOST_EVENT means apply the matching Return on arrival; no wait or status lookup. The adapter authenticates evidence; CLI validation is not proof of background wake.
 For BIND_NATIVE_WAIT after successful dispatch, use afterDispatch.args with host-supplied JSON on stdin: {handoff, binding:{dispatchKey, actor, handle, selector}}. Copy afterDispatch unchanged as handoff. The host must authenticate the current accepted dispatch, current owner and the accepted actor's mapping to the actual launch or follow-up handle; a matching dispatchKey is not proof of authenticity. An exact /root/name actor must match the handle. Use selector "named" for exact targets or "any" only for an actual ANY-event adapter; unavailable selectors grant no wait.
 Only native-wait PASS grants one immediate host wait with waitArgs unchanged. On progress or foreign wake, follow onUnmatchedEvent: retain the original handle when supported, otherwise retain its owned durable Return trigger. Only on a matching terminal event or timeout use onSettled once to check durable Return without re-arming. Use reviewDispatch as task-disposition review.dispatch when independent review is required. Only a scoped terminal Return verified by the current owner through the existing Return and review rules is applicable; a native event is not a verdict or application.
@@ -3109,28 +3112,30 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
     return;
   }
   if (command === "context-run") {
+    const dispatchInput=async()=>{
+      const chunks=[];let bytes=0;
+      for await(const chunk of process.stdin){
+        bytes+=chunk.length;if(bytes>65536)throw Error("Dispatch binding is oversized");chunks.push(chunk);
+      }
+      const data=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if(!data || typeof data!=="object" || Array.isArray(data))throw Error("Dispatch binding object required");
+      return data;
+    };
     if(rest[0]==="--native-wait"){
       if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))throw Error("Wait requires an installed project");
       const owner=process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID;
       let reply;
       if(rest[1]==="--dispatch"){
         if(rest.length!==2)throw Error("Native dispatch wait accepts only host binding JSON on stdin");
-        let input="",bytes=0;
-        process.stdin.setEncoding("utf8");
-        for await(const chunk of process.stdin){
-          bytes+=Buffer.byteLength(chunk);
-          if(bytes>65536)throw Error("Native dispatch binding is oversized");
-          input+=chunk;
-        }
-        reply=await prepareNativeWait(SCRIPT_ROOT,undefined,owner,undefined,JSON.parse(input));
+        reply=await prepareNativeWait(SCRIPT_ROOT,undefined,owner,undefined,await dispatchInput());
       }else reply=await prepareNativeWait(SCRIPT_ROOT,rest[1],owner,rest.slice(2));
       console.log(JSON.stringify(reply));if(reply.status!=="PASS")process.exitCode=2;
       return;
     }
-    if(rest.length===2 && rest[0]==='--wait-for'){
+    if(rest[0]==='--wait-for' && (rest.length===2 || (rest.length===3 && rest[2]==='--dispatch'))){
       if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))throw Error('Wait requires an installed project');
       const owner=process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID;
-      const reply=await waitForReturn(SCRIPT_ROOT,rest[1],owner,parseDurableOutboxComment)
+      const reply=await waitForReturn(SCRIPT_ROOT,rest[1],owner,parseDurableOutboxComment,rest.length===3?await dispatchInput():undefined)
         .catch(e=>({status:'LIMITED',owner:owner||null,receipt:rest[1],reason:e.message,durableWait:'unverified'}));
       console.log(JSON.stringify(reply));if(reply.status==='LIMITED')process.exitCode=2;
       return;
@@ -3188,15 +3193,26 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. For an idle worker 
 
   if (command === "action-receipt") {
     if (flags.codexSpawn && !flags.input) {
-      if (rest.length !== (flags.activity ? 5 : 3) || !flags.receipt || !rest.includes("--receipt") || (flags.activity && !rest.includes("--activity"))) throw Error("Fresh launch: action-receipt --worker-spawn --receipt FILE; format: --worker-spawn --help");
-      const {routing,...acceptedAssignment} = JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
+      const fromState = rest.length===1 && rest[0]==="--worker-spawn";
+      if (!fromState && (rest.length !== (flags.activity ? 5 : 3) || !flags.receipt || !rest.includes("--receipt") || (flags.activity && !rest.includes("--activity")))) throw Error("Fresh launch: action-receipt --worker-spawn [--receipt FILE]; format: --worker-spawn --help");
+      let selected;
+      if(fromState){
+        try{
+          selected=await foregroundState(SCRIPT_ROOT,{session:process.env.CODEX_THREAD_ID,readContinuation:readProductionContinuation,launchInput:true});
+        }catch(error){
+          console.log(JSON.stringify({status:"LIMITED",reason:error.message,executionProven:false,replayAuthorized:false}));
+          process.exitCode=2;return;
+        }
+      }
+      const {routing,...acceptedAssignment} = fromState?selected.receipt:JSON.parse(await readFile(path.resolve(flags.receipt),"utf8"));
       if (!routing || typeof routing !== "object" || Array.isArray(routing) ||
           Object.keys(routing).some(k=>!["orchestrator","operation","evidenceNeed","purpose","source","expectedOutput","question","stopWhen"].includes(k))) {
         throw Error("Invalid accepted launch routing; see action-receipt --worker-spawn --help");
       }
       const {work,revision,actor,spawnProfile}=acceptedAssignment;
       const workerActivity=flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
-      const result=await compileWorker({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment,workerActivity});
+      const result=await compileWorker({...routing,boundary:"work-routing",work,revision,actor,spawnProfile},{focusedLaunch:true,compileSpawn:true,acceptedAssignment,workerActivity,
+        ...(fromState?{expectedStateSha256:selected.sourceSha256}:{})});
       console.log(JSON.stringify(result,null,2));
       if(result.status!=="PASS") process.exitCode=2;
       return;

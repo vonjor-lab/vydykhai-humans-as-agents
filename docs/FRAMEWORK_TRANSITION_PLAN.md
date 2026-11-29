@@ -2,6 +2,8 @@
 
 Candidate: use the existing prepared lease at turn entry; keep final review with its independent owner. Verify the first technical command and cost through accepted DOD on an ordinary assignment. Local evidence is not live adoption.
 
+Local Return milestone (2.1.48): one scoped assignment reached an explicit owner decision with one bounded outbox wait and no reminder. The route was selected in advance; automatic selection, lower total cost and independent review of an ordinary product outcome remain unproven. Reuse the existing receipt; do not repeat the assignment for adoption.
+
 ## Dispatch through review - 2.1.43 through 2.1.45
 
 At the next safe assignment, distinguish configured from trusted native pre-call coverage; observe the actual resume/wait, application of the independent verdict on the final owner Return and complete usage through DOD (adoption separately). Isolated hook coverage is not project adoption. Do not manufacture a task or restart for measurement.

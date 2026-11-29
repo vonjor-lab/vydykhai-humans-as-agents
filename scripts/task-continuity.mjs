@@ -140,13 +140,16 @@ export function evaluateWorkRouting(v, binding = {}) {
     return {...decision,...args,afterDispatch:{status:"ON_HOST_EVENT",owner:waitOwner,actor:a.actor,
       work:a.work,revision:a.revision,receipt:o.receipt}};
   }
-  if (!keys(o,["receipt","deadline","outerBudgetMs"]) || !text(o.deadline) ||
+  const local=o.delivery==="local-outbox";
+  if (!keys(o,["receipt","deadline","outerBudgetMs",...(local?["delivery"]:[])]) || !text(o.deadline) ||
       !Number.isFinite(Date.parse(o.deadline)) || !Number.isSafeInteger(o.outerBudgetMs) || o.outerBudgetMs<=0)
     return result("UNVERIFIED","invalid accepted observation metadata");
   if (!usableNativeWait(Date.parse(o.deadline)-(binding.now ?? Date.now()),o.outerBudgetMs)) return limited();
   const dispatch = {work:a.work,revision:a.revision,actor:a.actor,owner:waitOwner,
     ...(resume?{previousTurnId:a.previousTurnId}:{}),
     spawnProfile:{...p},observation:{...o}};
+  if(local)return {...decision,...args,afterDispatch:{status:"AWAIT_LOCAL_RETURN",dispatch,
+    args:["context-run","--wait-for",o.receipt]}};
   const dispatchKey = createHash("sha256").update(JSON.stringify(dispatch)).digest("hex");
   return {...decision,...args,afterDispatch:{status:"BIND_NATIVE_WAIT",dispatch,dispatchKey,
     args:["context-run","--native-wait","--dispatch"],

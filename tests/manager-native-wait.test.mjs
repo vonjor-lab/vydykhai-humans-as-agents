@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,realpath,rm,cp} from 'node:fs/promises';
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import {prepareNativeWait,waitForReturn} from '../scripts/manager-event-wait.mjs';
-import {waitClaimName} from '../scripts/project-guard-open.mjs';
+import {prepareNativeWait,waitForReturn,preflightDispatch} from '../scripts/manager-event-wait.mjs';
+import {portableGuard,waitClaimName,ownerStopMarkerName} from '../scripts/project-guard-open.mjs';
 import {evaluateWorkRouting} from '../scripts/task-continuity.mjs';
+import {createReturnSync,parseDurableOutboxComment} from '../scripts/vydykhai.mjs';
 
 const now=Date.UTC(2026,0,1);
 const owner='manager',receipt='RETURN-1',targets=['worker-a','worker-b'];
@@ -26,6 +29,184 @@ async function fixture(t,overrides={}){
   return {project,state,plan,publish,claim:path.join(dir,waitClaimName(owner,receipt)),
     prepare:(ids=targets)=>prepareNativeWait(project,receipt,owner,ids)};
 }
+
+async function localFixture(t){
+  const work='read',revision='r1',actor='worker-a',delivery='local-outbox';
+  const x=await fixture(t,{work,revision,actor,delivery,deadline:new Date(Date.now()+120000).toISOString()});
+  const {deadline,outerBudgetMs}=x.plan;
+  const spawnProfile={model:'selected-model',effort:'low',source:'accepted'},observation={receipt,delivery,deadline,outerBudgetMs};
+  const a={work,revision,actor,spawnProfile,observation};
+  const routing={orchestrator:owner,operation:'investigate',evidenceNeed:'investigation',purpose:'Check',source:'contract',expectedOutput:'evidence'};
+  const b={compileSpawn:true,acceptedAssignment:a,parse:parseDurableOutboxComment};
+  const r=evaluateWorkRouting({...a,...routing,boundary:'work-routing'},b);
+  const preflight=()=>preflightDispatch(x.project,owner,r,b);
+  const dir=path.join(x.project,'.vydykhai'), ownerTurnId='live-turn',workerThreadId='actual-worker-thread';
+  const fire=(name,turn=ownerTurnId)=>portableGuard(x.project,{session:owner,readContinuation:()=>({}),
+    event:{hook_event_name:name,turn_id:turn,stop_hook_active:false}});
+  await fire('UserPromptSubmit');
+  await cp(fileURLToPath(new URL('../scripts',import.meta.url)),path.join(x.project,'scripts'),{recursive:true});
+  await writeFile(path.join(x.project,'.vydykhai-lock.json'),'{}');
+  const file=path.join(x.project,'assignment.json'), script=path.join(x.project,'scripts','vydykhai.mjs');
+  await writeFile(file,JSON.stringify({...a,routing}));
+  const options={encoding:'utf8',env:{...process.env,VYDYKHAI_SESSION_ID:owner},timeout:5000};
+  const cli=(args,input)=>{
+    const result=spawnSync(process.execPath,[script,...args],{...options,input:input===undefined?undefined:JSON.stringify(input)});
+    assert.ifError(result.error);
+    assert.ok(result.stdout,result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const launch=()=>cli(['action-receipt','--worker-spawn','--receipt',file]);
+  const packet=()=>{
+    const result=launch();assert.equal(result.status,'PASS',result.reason);
+    const handoff=result.afterDispatch;
+    return {handoff,binding:{dispatchKey:handoff.dispatchKey,actor,handle:'/root/worker-a',workerThreadId,ownerTurnId}};
+  };
+  const outbox=path.join(dir,'guard-outbox.md');
+  const returned=(taskContextArtifact=JSON.stringify([work,revision,actor,workerThreadId]),id=receipt)=>writeFile(outbox,
+    createReturnSync({returnReceiptId:id,status:'CHECKPOINT_READY',taskContextArtifact,
+      memoryCandidates:'none',artifactDisposition:'retained',recommendedNextAction:'accept evidence'}));
+  return {...x,preflight,cli,launch,packet,returned,fire,script,options,dir};
+}
+
+const localKey=({dispatch,ownerFence})=>createHash('sha256').update(JSON.stringify([dispatch,ownerFence])).digest('hex');
+
+test('local CLI binds the original assignment and actual worker before its immutable claim',async t=>{
+  const x=await localFixture(t);
+  const ok=await x.preflight();assert.equal(ok.status,'PASS');assert.equal(ok.afterDispatch.status,'AWAIT_LOCAL_RETURN');
+  assert.deepEqual(ok.afterDispatch.args,['context-run','--wait-for',receipt,'--dispatch']);assert.equal(ok.waitArgs,undefined);
+  assert.ok(ok.afterDispatch.ownerFence);
+  assert.equal(ok.afterDispatch.dispatchKey,localKey(ok.afterDispatch));
+  await assert.rejects(readFile(x.claim),{code:'ENOENT'});
+  for(const field of ['owner','work','revision','actor','receipt','delivery','deadline','outerBudgetMs']){
+    const saved=x.plan[field];x.plan[field]='wrong';await x.publish();const refused=await x.preflight();
+    assert.equal(refused.status,'LIMITED',field);assert.equal(refused.spawnArgs,undefined,field);x.plan[field]=saved;
+  }
+  await x.publish();
+  const input=x.packet(), {handoff,binding}=input, args=handoff.args;
+  assert.deepEqual(handoff,ok.afterDispatch);
+  assert.match(x.cli(args.slice(0,-1)).reason,/authenticated dispatch/);
+  assert.match(x.cli(['context-run','--native-wait',receipt,...targets]).reason,/authenticated dispatch/);
+  assert.match(x.cli(['context-run','--wait-for','OLD-RETURN','--dispatch'],input).reason,/receipt mismatch/);
+  assert.match(x.cli(args,{handoff,binding:{...binding,actor:'other-worker'}}).reason,/actor mismatch/);
+  assert.match(x.cli(args,{handoff,binding:{...binding,ownerTurnId:'foreign-turn'}}).reason,/turn/i);
+  const different=structuredClone(input);
+  different.handoff.dispatch.observation.outerBudgetMs++;
+  assert.match(x.cli(args,different).reason,/handoff mismatch/);
+  different.binding.dispatchKey=different.handoff.dispatchKey=localKey(different.handoff);
+  assert.match(x.cli(args,different).reason,/plan differs/);
+  x.plan.deadline=new Date(Date.parse(x.plan.deadline)+1000).toISOString();
+  await x.publish();
+  assert.match(x.cli(args,input).reason,/plan differs/);
+  x.plan.deadline=handoff.dispatch.observation.deadline;
+  await x.publish();
+  await assert.rejects(readFile(x.claim),{code:'ENOENT'});
+
+  await x.returned();
+  const observed=x.cli(args,input);
+  assert.equal(observed.status,'RETURN',observed.reason);
+  assert.deepEqual(observed.changed,[[receipt,'CHECKPOINT_READY']]);
+  assert.equal(observed.replayAuthorized,false);
+  const stored=await readFile(x.claim,'utf8');
+  assert.deepEqual(JSON.parse(stored),{owner,receipt,deadline:x.plan.deadline,outerBudgetMs:x.plan.outerBudgetMs,
+    view:x.plan.view,delivery:'local-outbox',handoff,binding});
+  assert.match(x.cli(args.slice(0,-1)).reason,/authenticated dispatch/);
+  assert.match(x.cli(args,{handoff,binding:{...binding,workerThreadId:'other-thread'}}).reason,/another dispatch or binding/);
+  x.plan.outerBudgetMs++;
+  await x.publish();
+  assert.equal(x.cli(args,input).status,'APPLICATION_PENDING');
+  assert.equal(await readFile(x.claim,'utf8'),stored);
+  assert.match(x.launch().reason,/already claimed/);
+});
+
+test('local preflight rejects an old receipt and paused, expired or stopped dispatches leave no claim',async t=>{
+  const x=await localFixture(t);
+  const input=x.packet(), args=input.handoff.args;
+  const foreground=path.join(x.dir,'guard-foreground.json'), initial=await readFile(foreground,'utf8');
+  await x.returned();
+  const stale=x.launch();
+  assert.equal(stale.status,'LIMITED');assert.match(stale.reason,/receipt already exists/);
+  assert.equal(stale.spawnArgs,undefined);assert.equal(stale.afterDispatch,undefined);
+  assert.equal(await readFile(foreground,'utf8'),initial,'preflight must not acknowledge existing evidence');
+  await rm(path.join(x.dir,'guard-outbox.md'));
+
+  await x.state('PAUSED');
+  assert.equal(x.launch().status,'PAUSED');
+  assert.equal(x.cli(args,input).status,'PAUSED');
+  await assert.rejects(readFile(x.claim),{code:'ENOENT'});
+  await x.state('RESUME');
+  const clock=t.mock.method(Date,'now',()=>Date.parse(x.plan.deadline));
+  assert.match((await waitForReturn(x.project,receipt,owner,parseDurableOutboxComment,input)).reason,/original bounds/);
+  clock.mock.restore();
+  await assert.rejects(readFile(x.claim),{code:'ENOENT'});
+  await x.fire('Stop');
+  const retired=x.cli(args,input);
+  assert.equal(retired.status,'LIMITED');assert.match(retired.reason,/stopped|fence/i);
+  await assert.rejects(readFile(x.claim),{code:'ENOENT'});
+});
+
+test('local CLI does not observe a Return from a different actual worker',async t=>{
+  const x=await localFixture(t), input=x.packet();
+  await x.returned(JSON.stringify([x.plan.work,x.plan.revision,x.plan.actor,'foreign-thread']));
+  const refused=x.cli(input.handoff.args,input);
+  assert.equal(refused.status,'LIMITED');assert.match(refused.reason,/source does not match/);
+  const state=JSON.parse(await readFile(path.join(x.dir,'guard-foreground.json'),'utf8'));
+  assert.deepEqual(state.seen,[]);
+});
+
+async function liveLocalWait(t,x,input){
+  const args=input.handoff.args;
+  const child=spawn(process.execPath,[x.script,...args],{...x.options,stdio:['pipe','pipe','pipe']});
+  t.after(()=>child.kill());
+  child.stdin.end(JSON.stringify(input));
+  let stdout='',stderr='';
+  child.stdout.on('data',data=>{stdout+=data;});child.stderr.on('data',data=>{stderr+=data;});
+  const closed=new Promise(resolve=>child.once('close',resolve));
+  let stored;
+  for(let i=0;i<100 && !stored;i++){
+    stored=await readFile(x.claim,'utf8').catch(e=>{if(e.code!=='ENOENT')throw e;});
+    if(!stored)await sleep(20);
+  }
+  assert.ok(stored,stderr||stdout||'observer did not claim');
+  await sleep(30);
+  assert.equal(child.exitCode,null);
+  return {stored,limited:async()=>{
+    assert.equal(await closed,2,stderr||stdout);
+    const result=JSON.parse(stdout);
+    assert.equal(result.status,'LIMITED');
+    return result;
+  }};
+}
+
+test('Stop wakes a live local observer without re-arming or transferring its claim',async t=>{
+  const x=await localFixture(t), input=x.packet(), args=input.handoff.args;
+  const {stored,limited}=await liveLocalWait(t,x,input);
+  assert.notEqual((await x.fire('Stop')).status,'LIMITED');
+  await limited();
+  await x.fire('UserPromptSubmit','new-owner-turn');
+  await x.returned();
+  assert.equal(x.cli(args,input).status,'LIMITED');
+  assert.equal(x.cli(args.slice(0,-1)).status,'LIMITED');
+  assert.equal(await readFile(x.claim,'utf8'),stored);
+  const state=JSON.parse(await readFile(path.join(x.dir,'guard-foreground.json'),'utf8'));
+  assert.deepEqual(state.seen,[]);
+});
+
+test('the Stop marker wakes a live local observer while the foreground Guard is busy',async t=>{
+  const x=await localFixture(t), input=x.packet();
+  const {stored,limited}=await liveLocalWait(t,x,input);
+  const foreground=path.join(x.dir,'guard-foreground.json'), before=await readFile(foreground,'utf8');
+  const lock=path.join(x.dir,'guard-foreground.lock');
+  await mkdir(lock);
+  await x.fire('Stop');
+  assert.ok(await readFile(path.join(x.dir,ownerStopMarkerName),'utf8'));
+  assert.equal(await readFile(foreground,'utf8'),before,'Stop must wake the observer without a foreground checkpoint write');
+  assert.match((await limited()).reason,/busy|interrupt|stopped|fence/i);
+  await rm(lock,{recursive:true});
+  await x.returned();
+  assert.equal(x.cli(input.handoff.args,input).status,'LIMITED');
+  assert.equal(await readFile(x.claim,'utf8'),stored);
+  assert.deepEqual(JSON.parse(await readFile(foreground,'utf8')).seen,[]);
+});
 
 test('uses the live deadline and honors the outer reserve and maximum',async t=>{
   const clock=t.mock.method(Date,'now',()=>now);

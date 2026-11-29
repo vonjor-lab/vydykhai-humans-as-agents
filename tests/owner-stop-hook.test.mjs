@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,readFile,realpath,rm,writeFile,copyFile,symlink} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,realpath,rm,writeFile,copyFile,symlink,cp} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {installOpenHook,foregroundState,portableGuard} from '../scripts/project-guard-open.mjs';
-import {readProductionContinuation as readContinuation} from '../scripts/vydykhai.mjs';
+import {installOpenHook,foregroundState,ownerStopMarkerName,portableGuard} from '../scripts/project-guard-open.mjs';
+import {createReturnRoute,createReturnSync,parseDurableOutboxComment as parse,readProductionContinuation as readContinuation} from '../scripts/vydykhai.mjs';
 import {guardedNativeTool} from '../scripts/project-guard-open.mjs';
+import {prepareNativeWait} from '../scripts/manager-event-wait.mjs';
 
 const session='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',owner='codex://threads/'+session;
 async function project(t){
@@ -16,6 +17,210 @@ async function project(t){
   t.after(()=>rm(root,{recursive:true,force:true}));
   return root;
 }
+test('state-selected launch consumes the pinned receipt, never the separate waiting lease',async t=>{
+  const root=await project(t), dir=path.join(root,'.vydykhai');
+  await mkdir(dir);await installOpenHook(root);
+  await cp(fileURLToPath(new URL('../scripts',import.meta.url)),path.join(root,'scripts'),{recursive:true});
+  await writeFile(path.join(root,'.vydykhai-lock.json'),'{}');
+  const receipt={work:'B',actor:'executor',revision:'brief',spawnProfile:{model:'worker-model',effort:'low',source:'selected'},
+    observation:{receipt:'result-B',deadline:new Date(Date.now()+120000).toISOString(),outerBudgetMs:121000},
+    routing:{orchestrator:owner,operation:'implement',evidenceNeed:'investigation',purpose:'new outcome',source:'brief',expectedOutput:'result'}};
+  const raw=JSON.stringify(receipt), ref={actionId:'next-B',file:'launch-B.json',sha256:createHash('sha256').update(raw).digest('hex')};
+  const next={schemaVersion:1,id:'next-B',work:'B',owner,state:'READY',action:'dispatch B',evidence:'accepted assignment',launchReceipt:ref};
+  const render=(nba,lease='PREPARED')=>['Orchestrator health: HEALTHY | Context: '+owner+' | Profile: selected','Human attention: NONE',
+    '## Execution Leases','| Work | State | Owner / context |','| A | WAITING | other |','| B | '+lease+' | executor |',
+    '## Pending Return Inbox','## Next-Best-Action','```json',JSON.stringify(nba),'```','<!-- vydykhai:project-state:end -->'].join('\n');
+  const file=path.join(root,'PROJECT_STATE.md'), body=render(next);
+  await writeFile(path.join(dir,ref.file),raw);await writeFile(file,body);
+  const run=()=>spawnSync(process.execPath,[path.join(root,'scripts/vydykhai.mjs'),'action-receipt','--worker-spawn'],{
+    encoding:'utf8',env:{...process.env,CODEX_THREAD_ID:session,VYDYKHAI_SESSION_ID:session}});
+  const fire=name=>portableGuard(root,{session,readContinuation,event:{hook_event_name:name,turn_id:'live-turn',stop_hook_active:false}});
+  const denied=run();assert.equal(denied.status,2,denied.stderr||denied.stdout);
+  const unavailable=JSON.parse(denied.stdout);assert.match(unavailable.reason,/No open owner turn/);
+  assert.equal(unavailable.spawnArgs,undefined);assert.equal(unavailable.afterDispatch,undefined);
+  await fire('UserPromptSubmit');
+  const r=run();assert.equal(r.status,0,r.stderr||r.stdout);const plan=JSON.parse(r.stdout);
+  assert.deepEqual(plan.spawnArgs,{model:'worker-model',reasoning_effort:'low',fork_context:false});
+  assert.equal(plan.afterDispatch.dispatch.observation.receipt,'result-B');
+  assert.equal(await readFile(file,'utf8'),body);assert.equal(plan.executionProven,false);
+  const handoff=plan.afterDispatch, packet={handoff,binding:{dispatchKey:handoff.dispatchKey,actor:'executor',handle:'/root/executor',selector:'named'}};
+  const opened=JSON.parse(await readFile(path.join(dir,'guard-foreground.json'))).ownerTurn;
+  assert.equal(opened.wait,undefined,'preflight must not spend the wait admission');
+  assert.equal((await prepareNativeWait(root,undefined,session,undefined,packet)).status,'PASS');
+  const other=await portableGuard(root,{session,receipt:'other',checkNativeWait:true,bindingOnly:true});
+  assert.equal(other.status,'LIMITED');assert.match(other.reason,/Outstanding native wait/);
+  await fire('Stop');
+  assert.equal((await portableGuard(root,{session,receipt:'other',checkNativeWait:true,bindingOnly:true})).status,'LIMITED');
+  for(const bad of [render({...next,launchReceipt:undefined}),render({...next,launchReceipt:{...ref,actionId:'old'}}),
+    render({...next,launchReceipt:{...ref,file:'../old.json'}}),render({...next,launchReceipt:{...ref,sha256:'0'.repeat(64)}}),
+    render(next,'WORKING'),body.replace('Human attention: NONE','Human attention: WAIT'),body.replace('| executor |','| someone |')]){
+    await writeFile(file,bad);const refused=run();assert.equal(refused.status,2,refused.stderr||refused.stdout);
+    assert.equal(JSON.parse(refused.stdout).spawnArgs,undefined);assert.equal(await readFile(file,'utf8'),bad);
+  }
+  const drift=await portableGuard(root,{session,receipt:'result-B',bindingOnly:true,expectedStateSha256:createHash('sha256').update(body).digest('hex')});
+  assert.equal(drift.status,'LIMITED');assert.match(drift.reason,/changed/);
+  const opts={session,readContinuation,launchInput:true};
+  await foregroundState(root,{...opts,launchInput:false,url:'https://github.com/example/project/issues/9',fetchState:async()=>body});
+  const selected=await foregroundState(root,{...opts,fetchState:async()=>body});
+  assert.deepEqual(selected.receipt,receipt);
+  const withGuard=flag=>async()=>body+'\n'+flag;
+  const pause=withGuard('Project Guard: PAUSED');
+  assert.equal((await portableGuard(root,{session,receipt:'result-B',bindingOnly:true,fetchState:pause})).status,'PAUSED');
+  for(const fetchState of [pause,async()=>body,withGuard('Project Guard: RESUME\nProject Guard: PAUSED')])
+    await assert.rejects(foregroundState(root,{...opts,fetchState}),/pause\/attention/);
+  const resume=withGuard('Project Guard: RESUME');
+  assert.deepEqual((await foregroundState(root,{...opts,fetchState:resume})).receipt,receipt);
+  assert.equal((await portableGuard(root,{session,receipt:'result-B',bindingOnly:true,localReturn:{},fetchState:resume})).status,'OWNER_BOUND');
+  await writeFile(file,body);
+  await assert.rejects(foregroundState(root,{...opts,fetchState:async()=>render({...next,launchReceipt:undefined})+'\nProject Guard: RESUME'}),/Bind the accepted/);
+  await assert.rejects(foregroundState(root,{...opts,fetchState:async()=>{throw Error('offline');}}),/offline/);
+});
+
+function localReport(receipt,source='work / executor / candidate'){
+  return createReturnSync({status:'NEEDS_FIXES',returnReceiptId:receipt,taskContextArtifact:source,
+    memoryCandidates:'keep decision sources',artifactDisposition:'retain findings',recommendedNextAction:'review findings'});
+}
+
+test('local Return preflight rejects current and historical receipts without consuming other reports',async t=>{
+  const root=await project(t),dir=path.join(root,'.vydykhai'),receipt='target';
+  await mkdir(dir);
+  await writeFile(path.join(root,'PROJECT_STATE.md'),'Guard foreground owner: '+session+'\n');
+  const outbox=path.join(dir,'guard-outbox.md'),stateFile=path.join(dir,'guard-foreground.json');
+  const target=localReport(receipt),other=localReport('other');
+  const route=createReturnRoute({returnReceiptId:receipt,consumer:session,routedNextAction:'review fixes',evidence:'owner decision'});
+  const preflight=(extra={})=>portableGuard(root,{session,receipt,bindingOnly:true,parse,localReturn:{fresh:true},...extra});
+  await writeFile(outbox,other);
+  const bound=await preflight();
+  assert.equal(bound.status,'OWNER_BOUND');assert.match(bound.ownerFence,/^[a-f0-9]{64}$/);
+  assert.equal((await preflight({session:'stranger'})).status,'LIMITED');
+  assert.equal((await preflight({parse:undefined})).status,'LIMITED');
+  await assert.rejects(readFile(stateFile),{code:'ENOENT'});
+
+  for(const body of [target,other+'\n'+target+'\n'+route]){
+    await writeFile(outbox,body);
+    assert.match((await preflight()).reason,/already exists/);
+    await assert.rejects(readFile(stateFile),{code:'ENOENT'});
+  }
+  // A routed report in the old cursor is not in seen, but still bars receipt reuse.
+  assert.equal((await portableGuard(root,{session,parse,receipt})).status,'APPLICATION_PENDING');
+  const saved=await readFile(stateFile,'utf8');
+  assert.deepEqual(JSON.parse(saved).seen,[]);
+  await writeFile(outbox,other);
+  assert.match((await preflight()).reason,/already exists/);
+  assert.equal(await readFile(stateFile,'utf8'),saved);
+  assert.deepEqual((await portableGuard(root,{session,parse})).changed,[['other','NEEDS_FIXES']]);
+  await writeFile(outbox,'');
+  await portableGuard(root,{session,parse});
+  assert.match((await preflight({receipt:'other'})).reason,/already exists/);
+  await writeFile(outbox,target+'\n'+route);
+  assert.equal((await portableGuard(root,{session,parse,receipt,localReturn:{}})).status,'APPLICATION_PENDING');
+  await writeFile(outbox,'');
+  assert.match((await preflight()).reason,/already exists/,'a scoped observation must retain routed target history');
+});
+
+test('local Return observation validates fence and exact target source before acknowledging',async t=>{
+  const root=await project(t),dir=path.join(root,'.vydykhai'),receipt='target';
+  await mkdir(dir);
+  const stateFile=path.join(dir,'guard-foreground.json'),outbox=path.join(dir,'guard-outbox.md');
+  await writeFile(path.join(root,'PROJECT_STATE.md'),'Guard foreground owner: '+session+'\n');
+  const source='work / executor / candidate',other=localReport('other',source);
+  const call=(localReturn,extra={})=>portableGuard(root,{session,receipt,parse,localReturn,...extra});
+  // Dispatch preflight may have no host turn; the actual enclosing wait can supply it.
+  const preflight=await call({fresh:true},{bindingOnly:true});
+  assert.equal(preflight.status,'OWNER_BOUND');
+  const fence=preflight.ownerFence,turn='actual-foreground-wait';
+  await writeFile(outbox,other+'\n'+localReport(receipt,'work / another / candidate'));
+  const unexpectedParse=()=>assert.fail('invalid fence must fail before parsing the outbox');
+  assert.match((await call({fence:'0'.repeat(64),turn,source},{parse:unexpectedParse})).reason,/fence/);
+  assert.match((await call({fence,turn,source})).reason,/source/);
+  await assert.rejects(readFile(stateFile),{code:'ENOENT'});
+
+  await writeFile(outbox,other);
+  assert.equal((await call({fence,turn,source})).status,'QUIET');
+  const waiting=JSON.parse(await readFile(stateFile,'utf8'));
+  assert.deepEqual(waiting.seen,[]);assert.equal(waiting.ownerTurn,undefined);
+  await writeFile(outbox,other+'\n'+localReport(receipt,source));
+  const observed=await call({fence,turn,source});
+  assert.deepEqual(observed,{status:'RETURN',changed:[[receipt,'NEEDS_FIXES']],application:'PENDING'});
+  assert.equal((await call({fence,turn,source})).status,'APPLICATION_PENDING');
+  await writeFile(outbox,other+'\n'+localReport(receipt,'work / executor / different'));
+  assert.match((await call({fence,turn,source})).reason,/source/);
+  assert.deepEqual((await call({fence,turn,source},{receipt:'other'})).changed,[['other','NEEDS_FIXES']]);
+});
+
+test('local Return fences follow host turns, Stop and authoritative source generation',async t=>{
+  const root=await project(t),dir=path.join(root,'.vydykhai'),receipt='target';
+  await mkdir(dir);
+  const locator=path.join(dir,'guard-state-source.json'),url='https://github.com/example/project/issues/9';
+  const generation='11111111-2222-3333-4444-555555555555';
+  await writeFile(locator,JSON.stringify({session,url,generation}));
+  const route='Orchestrator health: HEALTHY | Context: '+owner+' | Profile: selected\n';
+  let offline=false;
+  const fetchState=async()=>{if(offline)throw Error('offline');return route;};
+  const options={session,fetchState,readContinuation};
+  const fire=(hook_event_name,turn_id)=>portableGuard(root,{...options,event:{hook_event_name,turn_id}});
+  const bind=localReturn=>portableGuard(root,{...options,receipt,bindingOnly:true,localReturn});
+  const noHook=await bind({turn:'host-one'});
+  assert.equal(noHook.status,'OWNER_BOUND');
+  assert.deepEqual(await bind({fence:noHook.ownerFence}),noHook);
+  await fire('UserPromptSubmit','host-one');
+  const open=await bind({turn:'host-one'});
+  assert.equal(open.status,'OWNER_BOUND');assert.notEqual(open.ownerFence,noHook.ownerFence);
+  assert.match((await bind({turn:'host-two'})).reason,/open owner turn/);
+  offline=true;await assert.rejects(fire('Stop','host-one'),/offline/);offline=false;
+  assert.match((await bind({turn:'host-one'})).reason,/already stopped/);
+  assert.match((await bind({fence:open.ownerFence})).reason,/fence/);
+  const enclosing=await bind({turn:'host-two'});
+  assert.equal(enclosing.status,'OWNER_BOUND');
+  await fire('Stop','host-two');
+  assert.match((await bind({turn:'host-two',fence:enclosing.ownerFence})).reason,/already stopped/);
+  assert.match((await bind({turn:'host-three',fence:enclosing.ownerFence})).reason,/fence/);
+  assert.match((await bind({turn:'host-one'})).reason,/already stopped/);
+  const prior=await bind({});
+  assert.equal(prior.status,'OWNER_BOUND');
+  await writeFile(locator,JSON.stringify({session,url,generation:'22222222-2222-3333-4444-555555555555'}));
+  assert.match((await bind({fence:prior.ownerFence})).reason,/fence/);
+  const renewed=await bind({});
+  assert.equal(renewed.status,'OWNER_BOUND');
+  await writeFile(locator,JSON.stringify({session,url:url+'0',generation:'22222222-2222-3333-4444-555555555555'}));
+  assert.match((await bind({fence:renewed.ownerFence})).reason,/fence/);
+  const beforeEviction=await bind({});
+  for(let i=0;i<32;i++)await fire('Stop','later-'+i);
+  const history=JSON.parse(await readFile(path.join(dir,'guard-foreground.json'),'utf8')).ownerStopHistory;
+  assert.equal(history.recent.length,16);
+  assert.equal(history.epoch,34);
+  assert.equal(history.recent.some(([,turn])=>turn==='host-two'),false);
+  await fire('Stop','host-two');
+  assert.match((await bind({fence:beforeEviction.ownerFence})).reason,/fence/,'a repeated last Stop ID cannot revive an old fence');
+});
+
+test('owner Stop under lock contention interrupts an in-flight local Return without a prompt callback',async t=>{
+  const root=await project(t),dir=path.join(root,'.vydykhai'),receipt='target',turn='enclosing-turn';
+  await mkdir(dir);
+  await writeFile(path.join(root,'PROJECT_STATE.md'),'Guard foreground owner: '+session+'\n');
+  const call=(localReturn,extra={})=>portableGuard(root,{session,receipt,parse,localReturn,...extra});
+  const preflight=await call({fresh:true},{bindingOnly:true});
+  assert.equal(preflight.status,'OWNER_BOUND');
+  await writeFile(path.join(dir,'guard-outbox.md'),localReport(receipt));
+  const moduleUrl=new URL('../scripts/project-guard-open.mjs',import.meta.url).href;
+  const fireStopDuringParse=text=>{
+    const stopped=spawnSync(process.execPath,['--input-type=module','-e',
+      `import {portableGuard} from ${JSON.stringify(moduleUrl)};
+       const [project,session,turn]=process.argv.slice(1);
+       const result=await portableGuard(project,{session,event:{hook_event_name:'Stop',turn_id:turn}});
+       console.log(JSON.stringify(result));`,root,session,turn],{encoding:'utf8',timeout:5000});
+    assert.equal(stopped.status,0,stopped.stderr);
+    assert.match(JSON.parse(stopped.stdout).reason,/busy or interrupted/);
+    return parse(text);
+  };
+  const observed=await call({turn,fence:preflight.ownerFence},{parse:fireStopDuringParse});
+  assert.equal(observed.status,'LIMITED');assert.match(observed.reason,/interrupted by owner Stop/);
+  await assert.rejects(readFile(path.join(dir,'guard-foreground.json')),{code:'ENOENT'});
+  const marker=JSON.parse(await readFile(path.join(dir,ownerStopMarkerName),'utf8'));
+  assert.equal(marker.session,session);assert.equal(marker.turn,turn);
+  assert.match((await call({turn},{bindingOnly:true})).reason,/already stopped/);
+  assert.match((await call({turn:'next',fence:preflight.ownerFence},{bindingOnly:true})).reason,/fence/);
+});
 test('installed callback uses fresh owner progress once, without granting authority or consuming Returns',async t=>{
   const root=await project(t),dir=path.join(root,'scripts'),hook=path.join(dir,'project-guard-hook.mjs');
   await mkdir(dir);

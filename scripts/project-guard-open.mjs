@@ -5,7 +5,10 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import path from 'node:path';
 const run=promisify(execFile), sourceFile='.vydykhai/guard-state-source.json';
+export const ownerStopMarkerName='guard-owner-stop.json';
+const stopMarkerFile='.vydykhai/'+ownerStopMarkerName;
 const sessionId=s=>typeof s==='string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s);
+const ownerId=s=>typeof s==='string' && /^[A-Za-z0-9_.:-]{1,180}$/.test(s);
 const issuePath=url=>typeof url==='string' && /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)$/.exec(url);
 
 async function githubState(project,binding){
@@ -32,7 +35,13 @@ function routeOwner(route){
       (health.includes('codex://threads/') && !sessionId(native)) || (declared && native && declared!==native))return {};
   return {native,owner:declared||native};
 }
-export async function foregroundState(project,{session,url,readContinuation,fetchState=githubState}){
+function effectivePause(route,paused){
+  const flags=route.match(/^Project Guard:.*$/gm)||[];
+  if(flags.some(line=>/^Project Guard: PAUSED\b/.test(line)))return true;
+  if(flags.length===1 && /^Project Guard: RESUME[ \t]*$/.test(flags[0]))return false;
+  return Boolean(paused);
+}
+export async function foregroundState(project,{session,url,readContinuation,fetchState=githubState,launchInput=false}){
   project=await realpath(project);
   if(!sessionId(session))throw Error('actual owner session required');
   const raw=await localText(project,sourceFile), prior=raw?JSON.parse(raw):null;
@@ -50,6 +59,21 @@ export async function foregroundState(project,{session,url,readContinuation,fetc
   if(url && !prior)await writeFile(path.join(project,sourceFile),JSON.stringify(binding)+'\n',{flag:'wx',mode:0o600});
   const state=JSON.parse(await localText(project,'.vydykhai/guard-foreground.json')||'{}');
   const source=binding?.url||'PROJECT_STATE.md',sourceSha256=createHash('sha256').update(route).digest('hex');
+  if(launchInput){
+    if(effectivePause(route,state.paused) || route.match(/^Human attention:.*$/gm)?.length!==1 ||
+       !/^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route))throw Error('Current pause/attention does not admit a fresh launch');
+    const p=current.launchReceipt, lane=current.ownerRoute;
+    if(current.value.state!=='READY' || lane?.next!=='action-receipt' || !p || p.actionId!==current.value.id ||
+        typeof p.file!=='string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,125}\.json$/.test(p.file) ||
+        typeof p.sha256!=='string' || !/^[a-f0-9]{64}$/.test(p.sha256))
+      throw Error('Bind the accepted receipt and its separate PREPARED worker to the current READY action; do not start from history');
+    const raw=await localText(project,'.vydykhai/'+p.file);
+    if(!raw || createHash('sha256').update(raw).digest('hex')!==p.sha256)throw Error('Accepted launch receipt missing or changed');
+    const receipt=JSON.parse(raw);
+    if(receipt.work!==current.value.work || receipt.actor!==lane.worker || receipt.routing?.orchestrator!==current.orchestrator)
+      throw Error('Accepted launch receipt does not match current work, worker or coordinator');
+    return {receipt,sourceSha256};
+  }
   const last=state.lastOwnerStop?.session===session && state.lastOwnerStop.source===source &&
     state.lastOwnerStop.generation===(binding?.generation||null)?state.lastOwnerStop:null;
   return {status:'CONFIGURED_STATE_BOUND',source,session,work:current.value.work,actionId:current.value.id,state:current.value.state,
@@ -65,7 +89,7 @@ async function localText(project,relative){
     return await readFile(file,'utf8');
   }catch(e){if(e.code==='ENOENT')return '';throw e;}
 }
-export async function changedReturns(project,previous,parse){
+export async function changedReturns(project,previous,parse,scopedReceipt){
   const relative='.vydykhai/guard-outbox.md',file=path.join(project,relative);
   let stamp='absent';
   try{
@@ -73,7 +97,8 @@ export async function changedReturns(project,previous,parse){
     const s=await stat(file,{bigint:true});if(!s.isFile() || s.size>2097152n)throw Error('invalid outbox');
     stamp=[s.dev,s.ino,s.size,s.ctimeNs,s.mtimeNs].join(':');
   }catch(e){if(e.code!=='ENOENT')throw e;}
-  if(previous?.stamp===stamp && Array.isArray(previous.routed) && Array.isArray(previous.reports) && Array.isArray(previous.bound))return previous;
+  if(scopedReceipt===undefined && previous?.stamp===stamp && Array.isArray(previous.routed) &&
+      Array.isArray(previous.reports) && Array.isArray(previous.bound))return previous;
   const result=parse(await localText(project,relative));
   if(!result.issues.every(x=>/^Durable outbox: return .* requires routing$/.test(x)))throw Error('invalid outbox; existing evidence retained');
   const rows=new Map(result.returns.map(r=>[r.id,r.fields]));
@@ -83,7 +108,9 @@ export async function changedReturns(project,previous,parse){
   });
   const reports=result.returns.map(r=>[r.id,createHash('sha256').update(JSON.stringify(r.fields)).digest('hex')]);
   const bound=result.routes.filter(row=>row.valid && row.application).map(row=>row.id);
-  return {stamp,pending,routed:result.routedReturnIds,bound,reports};
+  const row=rows.get(scopedReceipt);
+  const target=row?{source:row['Task / context / PR / commit / artifact'],status:row.Status}:undefined;
+  return {stamp,pending,routed:result.routedReturnIds,bound,reports,...(target?{target}:{})};
 }
 async function writeAtomic(file,data){
   const tmp=file+'.'+randomUUID();try{
@@ -101,8 +128,33 @@ export function compactWaitView(view){
 const toolMatcher='^(?:(?:collaboration|multi_agent_v1)(?:__|[.:/])?)?(?:followup_task|wait_agent)$';
 export const guardedNativeTool=name=>typeof name==='string' && new RegExp(toolMatcher).test(name);
 const digestText=value=>createHash('sha256').update(value).digest('hex');
+const validTurn=turn=>typeof turn==='string' && /^[\w:-]{1,180}$/.test(turn);
+const limited=reason=>({status:'LIMITED',reason});
+function stopHistory(state){
+  return state.ownerStopHistory??{epoch:0,recent:[]};
+}
+function rememberStop(state,session,turn){
+  const {epoch,recent}=stopHistory(state);
+  if(recent.some(([owner,id])=>owner===session && id===turn))return false;
+  if(!Number.isSafeInteger(epoch+1))throw Error('invalid owner Stop epoch');
+  const {session:priorOwner,turn:prior}=state.lastOwnerStop??{};
+  const legacy=epoch===0 && ownerId(priorOwner) && validTurn(prior) &&
+    (priorOwner!==session || prior!==turn)?[[priorOwner,prior]]:[];
+  state.ownerStopHistory={epoch:epoch+1,recent:[...legacy,...recent,[session,turn]].slice(-16)};
+  return true;
+}
+async function interruptContendedStop(project,session,turn){
+  const locator=await localText(project,sourceFile);
+  const owner=locator?JSON.parse(locator)?.session:routeOwner(await localText(project,'PROJECT_STATE.md')).owner;
+  if(owner!==session)return;
+  // Independent of the Guard lock. A new revision invalidates prior fences even if an older turn ID recurs.
+  await writeAtomic(path.join(project,stopMarkerFile),{session,turn,revision:randomUUID()});
+}
+function cursorHas(cursor,receipt){
+  return cursor?.reports?.some(([id])=>id===receipt) || cursor?.pending?.some(([id])=>id===receipt) ||
+    cursor?.routed?.includes(receipt) || cursor?.bound?.includes(receipt);
+}
 async function admitNative(dir,opened,grant,event,route){
-  const limited=reason=>({status:'LIMITED',reason});
   if(!opened)return limited('No current owner turn; restore the accepted assignment before transfer');
   const op=grant?.op ?? (event.tool_name.endsWith('followup_task')?'resume':'wait');
   const live=opened[op], now=Date.now(), basis=digestText(route);
@@ -132,51 +184,108 @@ async function admitNative(dir,opened,grant,event,route){
   live.used=true;
   return {status:'ADMITTED',...(op==='wait'?{updatedInput:{...input,timeout_ms:Math.min(input.timeout_ms,live.deadline-now)}}:{})};
 }
-export async function portableGuard(project,{parse,session,decision,receipt,bindingOnly=false,event,nativeGrant,readContinuation,fetchState=githubState}={}){
+export async function portableGuard(project,{parse,session,decision,receipt,bindingOnly=false,event,nativeGrant,checkNativeWait=false,readContinuation,fetchState=githubState,expectedStateSha256,localReturn}={}){
   project=await realpath(project);
   const dir=path.join(project,'.vydykhai');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)throw Error('redirected project state');
   const lock=path.join(dir,'guard-foreground.lock'),file=path.join(dir,'guard-foreground.json');
-  try{await mkdir(lock);}catch(e){if(e.code==='EEXIST')return {status:'LIMITED',reason:'foreground state busy or interrupted'};throw e;}
+  const stop=event?.hook_event_name==='Stop' && ownerId(session) && validTurn(event.turn_id);
+  try{await mkdir(lock);}catch(e){
+    if(e.code!=='EEXIST')throw e;
+    if(stop)await interruptContendedStop(project,session,event.turn_id);
+    return limited('foreground state busy or interrupted');
+  }
   try{
     let state;const previous=await localText(project,'.vydykhai/guard-foreground.json');
     state=previous?JSON.parse(previous):{schema:1,background:'UNSET',paused:false,seen:[]};
     if(state.schema!==1 || !Array.isArray(state.seen) || !['UNSET','DECLINED','APPROVED'].includes(state.background))throw Error('invalid Guard state');
+    if(localReturn!==undefined && (!localReturn || typeof localReturn!=='object' || Array.isArray(localReturn) ||
+        !ownerId(receipt) ||
+        (localReturn.fresh!==undefined && typeof localReturn.fresh!=='boolean') ||
+        (localReturn.turn!==undefined && !validTurn(localReturn.turn)) ||
+        (localReturn.source!==undefined && typeof localReturn.source!=='string') ||
+        event || nativeGrant || checkNativeWait || decision))return limited('invalid local Return binding');
     const opened=state.ownerTurn;
     // Retire the old turn before fallible IO. A repeated Stop must not replay after a failed read.
     if(opened && opened.session===session && (event?.hook_event_name==='UserPromptSubmit' ||
         (event?.hook_event_name==='Stop' && opened.turn===event.turn_id))){
+      if(stop)rememberStop(state,session,event.turn_id);
       delete state.ownerTurn;await writeAtomic(file,state);
     }
-    const before=JSON.stringify(state);
     const locator=await localText(project,sourceFile), binding=locator?JSON.parse(locator):null;
     if(locator && (!binding || !sessionId(binding.generation) || !sessionId(binding.session) || !issuePath(binding.url)))throw Error('invalid State locator');
+    if(stop && binding && binding.session===session && rememberStop(state,session,event.turn_id))await writeAtomic(file,state);
+    const before=JSON.stringify(state);
     if(event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
       const resume=event.tool_name.endsWith('followup_task'), pending=opened?.[resume?'resume':'wait'];
       if(opened?.turn!==event.turn_id || !pending || pending.used)return {status:'LIMITED',
         reason:resume?'Prepare the accepted worker resume first':'No outstanding wait; do not poll'};
     }
     const route=binding?(session===binding.session?await fetchState(project,binding):''):await localText(project,'PROJECT_STATE.md');
+    if(expectedStateSha256 && digestText(route)!==expectedStateSha256)return {status:'LIMITED',reason:'State changed since launch selection; reread current assignment'};
     const source=binding?.url||'PROJECT_STATE.md';
+    const generation=binding?.generation??null;
     const {native,owner}=routeOwner(route);
     if(binding && binding.session===session && native!==session)return {status:'LIMITED',reason:'bound State no longer identifies the native owner'};
-    const flag=/^Project Guard: (PAUSED|RESUME)\b/m.exec(route)?.[1];
-    if(flag==='PAUSED')state.paused=true;
-    if(flag==='RESUME')state.paused=false;
+    state.paused=effectivePause(route,state.paused);
     if(opened && (state.paused || (binding?.session ?? owner)!==opened.session)){
       delete opened.resume;delete opened.wait;
     }
-    if(nativeGrant || event?.hook_event_name==='PreToolUse'){
+    let scopedCursor,interrupted;
+    if(localReturn){
+      if(state.paused){
+        if(owner===session && !bindingOnly && !localReturn.fresh && JSON.stringify(state)!==before)await writeAtomic(file,state);
+        return {status:'PAUSED'};
+      }
+      if(!owner || owner!==session)return limited('local Return owner is not bound');
+      const marker=await localText(project,stopMarkerFile), interrupt=marker?JSON.parse(marker):null;
+      if(marker && (!ownerId(interrupt?.session) || !validTurn(interrupt.turn) || !sessionId(interrupt.revision)))
+        throw Error('invalid owner Stop marker');
+      interrupted=async()=>await localText(project,stopMarkerFile)!==marker;
+      const {epoch,recent}=stopHistory(state), lastStop=recent.findLast(([owner])=>owner===session)?.[1];
+      const legacyStop=state.lastOwnerStop?.session===session?state.lastOwnerStop.turn:null;
+      const interruptedTurn=interrupt?.session===session?interrupt.turn:null;
+      const stopped=turn=>turn===legacyStop || turn===interruptedTurn || recent.some(([owner,id])=>owner===session && id===turn);
+      const open=opened?.session===session && validTurn(opened.turn)?opened:null;
+      if(localReturn.turn!==undefined && (stopped(localReturn.turn) || (open && open.turn!==localReturn.turn)))
+        return limited('host turn already stopped or contradicts the open owner turn');
+      if(open && (open.source!==source || open.generation!==generation || stopped(open.turn)))
+        return limited('open owner turn is not live for the current State source');
+      // Host turn is checked separately: preflight need not have it when the enclosing call does.
+      const lifetime=open?['open',open.turn]:['last-stop',lastStop??legacyStop];
+      const ownerFence=digestText(JSON.stringify([session,source,generation,lifetime,epoch,interrupt?.revision??null]));
+      if(localReturn.fence!==undefined && localReturn.fence!==ownerFence)
+        return limited('local Return owner fence no longer matches');
+      if(localReturn.fresh || !bindingOnly){
+        if(typeof parse!=='function')return limited('current outbox evidence unavailable');
+        scopedCursor=await changedReturns(project,state.cursor,parse,localReturn.fresh?undefined:receipt);
+        if(localReturn.fresh && (cursorHas(scopedCursor,receipt) || cursorHas(state.cursor,receipt) ||
+            state.seen.some(([id])=>id===receipt)))return limited('local Return receipt already exists; reconcile without replay');
+        if(!localReturn.fresh && localReturn.source!==undefined && cursorHas(scopedCursor,receipt) &&
+            scopedCursor.target?.source!==localReturn.source)return limited('local Return source does not match the accepted assignment');
+      }
+      // Preflight must not advance even the shared cursor. The enclosing foreground call owns the observer.
+      if(bindingOnly || localReturn.fresh)
+        return await interrupted()?limited('local Return interrupted by owner Stop'):{status:'OWNER_BOUND',ownerFence};
+    }
+    if(stop && owner && owner===session)rememberStop(state,session,event.turn_id);
+    if(nativeGrant || checkNativeWait || event?.hook_event_name==='PreToolUse'){
       if(JSON.stringify(state)!==before)await writeAtomic(file,state);
-      if(!nativeGrant && ((binding && binding.session!==session) || (owner && owner!==session)))
+      if(event?.hook_event_name==='PreToolUse' && ((binding && binding.session!==session) || (owner && owner!==session)))
         return state.nativeOwners?.includes(session)?{status:'LIMITED',reason:'former owner; admission revoked'}:{status:'OTHER_OWNER'};
       if(state.paused)return {status:'PAUSED'};
       if(!owner || owner!==session)return {status:'LIMITED',reason:'wait owner is not bound'};
       const enrolled=event || JSON.parse(await localText(project,'.codex/hooks.json') || '{}')
         .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher);
       if(enrolled){
-        if(opened?.session!==session || (nativeGrant?.op==='resume' && !/^[0-9a-f]{64}$/.test(nativeGrant.messageSha256 ?? '')))
-          return {status:'LIMITED',reason:'current owner turn and exact accepted follow-up message digest required'};
+        if(opened?.session!==session || !opened.turn || opened.source!==source || opened.generation!==(binding?.generation??null))
+          return {status:'LIMITED',reason:'No open owner turn bound to the current State for this native operation'};
+        if(checkNativeWait && opened.wait && !opened.wait.used && opened.wait.deadline>Date.now())
+          return {status:'LIMITED',reason:'Outstanding native wait: receive its Return before transferring more work'};
+        if(nativeGrant?.op==='resume' && !/^[0-9a-f]{64}$/.test(nativeGrant.messageSha256 ?? ''))
+          return {status:'LIMITED',reason:'Exact accepted follow-up message digest required'};
+        // Preflight only: the real handle and one-shot wait admission come after spawn.
+        if(checkNativeWait && !nativeGrant)return {status:'OWNER_BOUND'};
         const r=await admitNative(dir,opened,nativeGrant,event,route);
         if(r.status==='OWNER_BOUND' && !state.nativeOwners?.includes(session))(state.nativeOwners??=[]).push(session);
         if(JSON.stringify(state)!==before)await writeAtomic(file,state);
@@ -187,7 +296,7 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     // An unbound or foreign session must not acknowledge the owner's notices.
     let continueOwner=false,ownerRoute;
     if(owner && owner===session && event && typeof readContinuation==='function' &&
-        typeof event.turn_id==='string' && /^[\w:-]{1,180}$/.test(event.turn_id)){
+        validTurn(event.turn_id)){
       const turn=event.turn_id, current=readContinuation(route);
       const valid=!state.paused && current.key && current.orchestrator==='codex://threads/'+session;
       const noAttention=route.match(/^Human attention:.*$/gm)?.length===1 && /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route);
@@ -213,13 +322,17 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       }
     }
     const changed=[];
+    let cursor=state.cursor;
     if(parse && !state.paused && owner && owner===session){
-      state.cursor=await changedReturns(project,state.cursor,parse);
+      cursor=scopedCursor??await changedReturns(project,state.cursor,parse);
+      if(!localReturn)state.cursor=cursor;
       const seen=new Map(state.seen.map(r=>[r[0],r]));
-      for(const [id,hash] of state.cursor.reports){
+      for(const [id,hash] of cursor.reports){
+        if(localReturn && id!==receipt)continue;
         if(seen.has(id) && seen.get(id)[2]!==hash)throw Error('conflicting immutable return; reconcile without replay');
+        if(localReturn && !seen.has(id) && cursor.routed.includes(id))state.seen.push([id,cursor.target.status,hash]);
       }
-      for(const item of state.cursor.pending){
+      for(const item of cursor.pending){
         if(receipt && receipt!==item[0])continue;
         const previous=seen.get(item[0]);
         if(previous && previous[2]!==item[2])throw Error('conflicting immutable return; reconcile without replay');
@@ -237,20 +350,30 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
         break;
       }
     }
-    if(JSON.stringify(state)!==before || !previous)await writeAtomic(file,state);
+    if(interrupted && await interrupted())return limited('local Return interrupted by owner Stop');
+    const wrote=JSON.stringify(state)!==before || !previous;
+    if(wrote)await writeAtomic(file,state);
+    if(interrupted && await interrupted()){
+      // The contended Stop uses a separate file. Undo only this observation, never its interruption.
+      if(wrote){
+        if(previous)await writeAtomic(file,JSON.parse(previous));
+        else await rm(file,{force:true});
+      }
+      return limited('local Return interrupted by owner Stop');
+    }
     if(receipt){
       if(state.paused)return {status:'PAUSED'};
       if(!owner || owner!==session)return {status:'LIMITED',reason:'wait owner is not bound'};
       if(bindingOnly)return {status:'OWNER_BOUND'};
       if(typeof parse!=='function')return {status:'LIMITED',reason:'current outbox evidence unavailable'};
-      if(state.cursor?.routed?.includes(receipt)){
+      if(cursor?.routed?.includes(receipt)){
         // A legacy route closes notification, not the owner's application obligation.
-        if(!state.cursor.bound.includes(receipt))return {status:'APPLICATION_PENDING',application:'RECONCILE_CURRENT_STATE_WITHOUT_REPLAY'};
+        if(!cursor.bound.includes(receipt))return {status:'APPLICATION_PENDING',application:'RECONCILE_CURRENT_STATE_WITHOUT_REPLAY'};
         return {status:'ALREADY_RECONCILED',application:'RECORDED_NOT_EXECUTION_PROOF',assurance:'DECLARED_ROUTE_NOT_TASK_ACCEPTANCE'};
       }
       if(changed.length)return {status:'RETURN',changed,application:'PENDING'};
       // Observation deduplicates notification, not the owner's obligation to apply.
-      if(state.cursor?.pending?.some(([id])=>id===receipt))return {status:'APPLICATION_PENDING',receipt};
+      if(cursor?.pending?.some(([id])=>id===receipt))return {status:'APPLICATION_PENDING',receipt};
       if(state.seen.some(([id])=>id===receipt))return {status:'LIMITED',reason:'observed return missing from current outbox; reconcile retained evidence'};
     }
     return {status:state.paused?'PAUSED':continueOwner?'OWNER_STEP_READY':changed.length?'CHANGED':'QUIET',background:state.background,changed,...(managerView?{managerView}:{}),

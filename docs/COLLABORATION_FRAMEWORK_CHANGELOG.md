@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.48 - 2026-11-29
+
+The owner checks the return path before sending work. For a shared local outbox it waits once for the assigned worker's answer and records its decision without a reminder. A completion notification alone does not close the task. No new hooks or change to trust.
+
 ## 2.1.47 - 2026-11-29
 
 Routine maintenance shows the upgrade and its outstanding adoption items without printing the entire handbook. An existing authorized maintainer can update the kit independently of product task delivery; live adoption is verified separately.

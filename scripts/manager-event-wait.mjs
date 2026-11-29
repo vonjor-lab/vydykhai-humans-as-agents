@@ -3,7 +3,8 @@ import {watch} from 'node:fs';
 import {readFile,writeFile,lstat,realpath,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {portableGuard,waitClaimName,compactWaitView} from './project-guard-open.mjs';
+import {isDeepStrictEqual} from 'node:util';
+import {portableGuard,waitClaimName,compactWaitView,ownerStopMarkerName} from './project-guard-open.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error(message);};
 const idPattern=/^[a-zA-Z0-9_.:-]{1,180}$/;
@@ -12,16 +13,18 @@ const validHandle=value=>validId(value) || (typeof value==='string' && value.len
   /^\/root(?:\/[a-zA-Z0-9_-][a-zA-Z0-9_.:-]*)+$/.test(value));
 const withinBounds=(remaining,budget)=>remaining>0 && remaining<=900000 && remaining+500<=budget;
 export const usableNativeWait=(remaining,budget)=>remaining>=10000 && withinBounds(remaining,budget);
+const checkpointMaxBytes=16384;
 async function smallJson(file){
   const info=await lstat(file);
-  need(info.isFile() && info.size<=16384 && await realpath(file)===file,'unsafe or oversized wait checkpoint');
+  need(info.isFile() && info.size<=checkpointMaxBytes && await realpath(file)===file,'unsafe or oversized wait checkpoint');
   return JSON.parse(await readFile(file,'utf8'));
 }
 // Link a complete immutable record into place; a crash cannot publish partial JSON.
-async function once(file,data){
+async function once(file,data,beforePublish){
   const tmp=file+'.'+randomUUID();
   try{
     await writeFile(tmp,JSON.stringify(data)+'\n',{flag:'wx',mode:0o600});
+    beforePublish?.();
     try{await link(tmp,file);return true;}catch(e){if(e.code==='EEXIST')return false;throw e;}
   }finally{await unlink(tmp).catch(e=>{if(e.code!=='ENOENT')throw e;});}
 }
@@ -39,6 +42,40 @@ async function readPlan(dir,receipt,owner){
 }
 const validBounds=plan=>Number.isSafeInteger(plan?.outerBudgetMs) && plan.outerBudgetMs>0 &&
   typeof plan.deadline==='string' && Number.isFinite(Date.parse(plan.deadline));
+const localDelivery='local-outbox';
+const localArgs=receipt=>['context-run','--wait-for',receipt,'--dispatch'];
+const localDispatchKey=(dispatch,fence)=>createHash('sha256').update(JSON.stringify([dispatch,fence])).digest('hex');
+const nonempty=value=>typeof value==='string' && value.trim().length>0;
+
+async function localPlan(dir,dispatch){
+  const {owner,work,revision,actor,observation}=dispatch;
+  const plan=await readPlan(dir,observation.receipt,owner);
+  need(observation.delivery===localDelivery && plan.delivery===localDelivery &&
+    nonempty(work) && nonempty(revision) && nonempty(actor) &&
+    plan.work===work && plan.revision===revision && plan.actor===actor &&
+    plan.deadline===observation.deadline && plan.outerBudgetMs===observation.outerBudgetMs,
+    'Local Return plan differs from the accepted assignment');
+  return plan;
+}
+
+function localBinding(owner,receipt,input){
+  const {handoff,binding}=input ?? {};
+  const dispatch=handoff?.dispatch, observation=dispatch?.observation, profile=dispatch?.spawnProfile;
+  const fence=handoff?.ownerFence, turn=binding?.ownerTurnId;
+  need(handoff?.status==='AWAIT_LOCAL_RETURN' && nonempty(fence) && dispatch?.owner===owner &&
+    observation?.receipt===receipt && validBounds(observation) && observation.delivery===localDelivery &&
+    isDeepStrictEqual(handoff.args,localArgs(receipt)), 'invalid Local Return dispatch or owner/receipt mismatch');
+  need([dispatch.work,dispatch.revision,dispatch.actor,profile?.source,profile?.model,profile?.effort].every(nonempty) &&
+    (!Object.hasOwn(dispatch,'previousTurnId') || nonempty(dispatch.previousTurnId)), 'incomplete Local Return assignment');
+  // As with native dispatch, the host authenticates the spawn mapping. The key only correlates it.
+  const key=localDispatchKey(dispatch,fence);
+  need(key===handoff.dispatchKey && key===binding?.dispatchKey,'Local Return dispatch handoff mismatch');
+  need(binding.actor===dispatch.actor && validHandle(binding.handle) && binding.handle!==owner &&
+    validId(binding.workerThreadId) && binding.workerThreadId!==owner && validId(turn) &&
+    (!dispatch.actor?.startsWith('/root/') || binding.handle===dispatch.actor), 'invalid Local Return worker binding or actor mismatch');
+  const source=JSON.stringify([dispatch.work,dispatch.revision,dispatch.actor,binding.workerThreadId]);
+  return {fence,turn,source};
+}
 
 // These checks correlate host readbacks; a digest is not authentication.
 function dispatchProjection(owner,{handoff,binding}){
@@ -71,25 +108,38 @@ function claimRecord({owner,receipt,deadline,outerBudgetMs,view}){
   return {owner,receipt,deadline,outerBudgetMs,view};
 }
 
-// plan.targets binds an exact, nonempty set. PASS grants one immediate wait_agent
 // Preflight never consumes the one-shot claim; binding rechecks after dispatch.
 export async function preflightDispatch(project,session,r,binding) {
   if (!r.afterDispatch) return r;
   const h=r.afterDispatch, owner=h.dispatch?.owner ?? h.owner, receipt=h.dispatch?.observation.receipt ?? h.receipt;
+  const local=h.status==='AWAIT_LOCAL_RETURN';
   let reason;
   try {
     need(owner===session,'current host owner differs from accepted Return owner');
-    const {claim}=await waitPaths(project,receipt,owner);
+    const {dir,claim}=await waitPaths(project,receipt,owner);
     const existing=await lstat(claim).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     need(!existing,'Return already claimed; reconcile it before assigning distinct remaining work');
+    if(local)await localPlan(dir,h.dispatch);
+    if(h.dispatch)need(usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs),
+      'Return deadline no longer usable');
     const a=binding?.acceptedAssignment;
     const nativeGrant=r.resumeArgs && a ? {op:'resume',identity:a.previousTurnId,actor:a.actor,
       messageSha256:a.messageSha256,deadline:Math.min(Date.parse(binding.workerActivity.observedAt)+300000,
         h.dispatch?Date.parse(h.dispatch.observation.deadline)-10000:Infinity)}:undefined;
-    const g=await portableGuard(project,{session,receipt,bindingOnly:true,nativeGrant});
+    const guardOptions={session,receipt,bindingOnly:true,expectedStateSha256:binding?.expectedStateSha256};
+    const g=await portableGuard(project,{...guardOptions,...(local?{parse:binding?.parse,localReturn:{fresh:true}}:
+      {checkNativeWait:h.status==='BIND_NATIVE_WAIT',nativeGrant})});
     if(g.status!=='OWNER_BOUND') reason=g.status==='PAUSED'?'PAUSED':g.reason || 'owner not bound';
-    if(!reason && h.dispatch && !usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs))
-      reason='Return deadline no longer usable';
+    else if(local){
+      need(nonempty(g.ownerFence),'Local Return owner fence unavailable');
+      need(usableNativeWait(Date.parse(h.dispatch.observation.deadline)-Date.now(),h.dispatch.observation.outerBudgetMs),
+        'Return deadline no longer usable');
+      // Local observation does not replace the native admission for a follow-up send.
+      const resume=nativeGrant && await portableGuard(project,{...guardOptions,nativeGrant});
+      if(resume && resume.status!=='OWNER_BOUND')reason=resume.status==='PAUSED'?'PAUSED':resume.reason || 'owner not bound';
+      else return {...r,afterDispatch:{...h,ownerFence:g.ownerFence,
+        dispatchKey:localDispatchKey(h.dispatch,g.ownerFence),args:localArgs(receipt)}};
+    }
   } catch(e) { reason=e.code?'Return state unavailable':e.message; }
   if(!reason)return r;
   const {spawnArgs,resumeArgs,afterDispatch,...rest}=r;
@@ -116,6 +166,7 @@ export async function prepareNativeWait(project,receipt,owner,targets,dispatch){
     if(bound)targets=bound.targets;
     const requested=Array.isArray(targets)?new Set(targets):new Set();
     const plan=bound ?? await readPlan(dir,receipt,owner);
+    need(plan.delivery!==localDelivery,'Local Return requires the authenticated dispatch handoff');
     const intended=plan.targets;
     if(!Array.isArray(targets) || !Array.isArray(intended) || !intended.length || !intended.every(validHandle) ||
       new Set(intended).size!==intended.length || requested.size!==targets.length ||
@@ -143,18 +194,49 @@ export async function prepareNativeWait(project,receipt,owner,targets,dispatch){
   }
 }
 
-export async function waitForReturn(project,receipt,owner,parse){
+export async function waitForReturn(project,receipt,owner,parse,input){
+  const packet=input===undefined?undefined:structuredClone(input);
   const {dir,claim}=await waitPaths(project,receipt,owner);
   let plan=await smallJson(claim).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-  let first=false;
-  if(!plan){
-    // The dispatch packet is project-local. The first agreed deadline wins.
-    plan=claimRecord(await readPlan(dir,receipt,owner));
+  let first=false,localReturn;
+  const refused=(reason,status='LIMITED')=>({status,owner,receipt,reason,replayAuthorized:false});
+  if(packet!==undefined || plan?.delivery===localDelivery){
+    try{
+      need(packet!==undefined,'Local Return requires the authenticated dispatch handoff');
+      need(typeof parse==='function','Local Return outbox parser unavailable');
+      localReturn=localBinding(owner,receipt,packet);
+      const {handoff,binding}=packet;
+      if(!plan){
+        const original=await localPlan(dir,handoff.dispatch);
+        const requireTime=()=>need(withinBounds(Date.parse(original.deadline)-Date.now(),original.outerBudgetMs),
+          'Local Return deadline outside original bounds');
+        requireTime();
+        const {fence,turn}=localReturn;
+        const guard=await portableGuard(project,{session:owner,receipt,parse,bindingOnly:true,localReturn:{fence,turn}});
+        if(guard.status!=='OWNER_BOUND')return refused(guard.reason || 'Local Return owner turn not bound',
+          guard.status==='PAUSED'?'PAUSED':'LIMITED');
+        need(guard.ownerFence===fence,'Local Return owner fence not confirmed');
+        await localPlan(dir,handoff.dispatch);
+        const record={...claimRecord(original),delivery:localDelivery,handoff,binding};
+        need(Buffer.byteLength(JSON.stringify(record)+'\n')<=checkpointMaxBytes,'Local Return claim exceeds checkpoint limit');
+        first=await once(claim,record,requireTime);
+        plan=first?record:await smallJson(claim);
+      }
+      need(plan.delivery===localDelivery && isDeepStrictEqual(plan.handoff,handoff) &&
+        isDeepStrictEqual(plan.binding,binding) && plan.deadline===handoff.dispatch.observation.deadline &&
+        plan.outerBudgetMs===handoff.dispatch.observation.outerBudgetMs,'Local Return claim belongs to another dispatch or binding');
+    }catch(e){return refused(e.code?'Local Return state unavailable':e.message);}
+  }else if(!plan){
+    // Preserve the legacy file wait only for plans not enrolled in local dispatch.
+    const original=await readPlan(dir,receipt,owner);
+    if(original.delivery===localDelivery)return refused('Local Return requires the authenticated dispatch handoff');
+    plan=claimRecord(original);
     first=await once(claim,plan);
     if(!first)plan=await smallJson(claim);
+    if(plan.delivery===localDelivery)return refused('Local Return requires the authenticated dispatch handoff');
   }
   need(plan.owner===owner && plan.receipt===receipt,'wait claim identity mismatch');
-  const check=()=>portableGuard(project,{session:owner,receipt,parse});
+  const check=()=>portableGuard(project,{session:owner,receipt,parse,...(localReturn?{localReturn}:{})});
   const result=(status,extra={})=>({status,owner,receipt,deadline:plan.deadline,...boundReturn(plan),...extra});
   const limited=async reason=>{
     await once(claim+'.limited', {at:new Date().toISOString(),reason,owner,receipt});
@@ -174,7 +256,7 @@ export async function waitForReturn(project,receipt,owner,parse){
   if(!first || !withinBounds(remaining,plan.outerBudgetMs)){
     let observed;
     try{observed=await terminal(await check());}
-    catch(e){if(!plan.reviewDispatch)throw e;return limited(e.message);}
+    catch(e){if(!plan.reviewDispatch && !localReturn)throw e;return limited(e.message);}
     if(observed)return observed;
     const earlier=await smallJson(claim+'.limited').catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     if(earlier)return result('LIMITED',{reason:earlier.reason,view:plan.view,obligation:path.basename(claim)});
@@ -186,8 +268,10 @@ export async function waitForReturn(project,receipt,owner,parse){
   const watchers=[];
   try{
     // Subscribe before first read. Watch the directory to cover atomic replacement.
-    for(const [root,name] of [[dir,'guard-outbox.md'],[project,'PROJECT_STATE.md']]){
-      const watcher=watch(root,(_,file)=>{if(!file || file===name)signal();});
+    const guardFiles=localReturn?['guard-outbox.md','guard-foreground.json',ownerStopMarkerName]:['guard-outbox.md'];
+    // Guard writes only on a state delta; a QUIET read after its own write does not trigger another wake.
+    for(const [root,names] of [[dir,guardFiles],[project,['PROJECT_STATE.md']]]){
+      const watcher=watch(root,(_,file)=>{if(!file || names.includes(file))signal();});
       watcher.on('error',e=>{error=e;signal();});watchers.push(watcher);
     }
     timer=setTimeout(()=>{expired=true;signal();},remaining);
