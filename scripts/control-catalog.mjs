@@ -51,8 +51,8 @@ const definitions = [
     "Resume uses current assignment and checkpoint rather than historical instructions"]],
   ["C12", "Custody", "workflows/accept-work.md", [
     "Inventory includes unowned and local-only artifacts, not just active tasks",
-    "Unique work is preserved before authorized cleanup",
-    "Remaining branches and worktrees have custody and a finite review condition",
+    "Unique work is preserved; current ref consumers and authority are checked before removal",
+    "Remaining branches and worktrees have a plan outcome, owner and finite review condition; retention does not authorize work from an obsolete base",
     "Temporary runtimes and monitors are stopped or explicitly retained"]],
   ["C13", "Code structure", "workflows/module-delivery.md", [
     "Changed code respects responsibility and dependency boundaries",

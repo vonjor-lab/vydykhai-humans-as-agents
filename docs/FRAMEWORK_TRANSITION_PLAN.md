@@ -1,5 +1,7 @@
 # Framework Efficiency Transition
 
+Branch custody: on the next natural overlapping assignment, observe retrieval of the earlier experiment before the first change, the actual baseline decision, unaffected independent work and a resulting accepted or explicitly parked artifact. Reuse retained demo evidence unless the affected path changed. Report staff reminders, independent acceptance and total cost separately; neither ancestry nor an isolated doctor check proves adoption or economy.
+
 State-pinned local delivery removes a duplicate wait plan, not the need for actual authority or independent acceptance. Isolated delivery is not proof of lower cost: use the next ordinary accepted outcome, with adoption cost counted separately.
 
 Fresh first-turn dispatch: in isolation a Low worker completed a three-part packet in one turn and the owner received the exact result without a follow-up or status poll. On the tested opaque resume transport the existing exact-text Guard correctly refused delivery; do not replay it or create a duplicate worker. Field gate: independent final verdict, owner application and full-task cost on the next naturally authorized outcome.

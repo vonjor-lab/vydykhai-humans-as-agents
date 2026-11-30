@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {mkdtemp, realpath, rm, writeFile, symlink, readFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 import {observeRepositoryHealth} from "../scripts/control-repo-observation.mjs";
+import {observeBranchBase} from "../scripts/vydykhai.mjs";
 
 function git(cwd, ...args) {
   return execFileSync("git", args, {cwd, encoding: "utf8", timeout: 2000,
@@ -62,6 +64,109 @@ test("counts unique dirty entries across real linked worktrees, including rename
   assert.equal(result.worktrees.find(w => w.path === linked).branch, "refs/heads/task");
   assert.equal(JSON.stringify(result).includes("private file content"), false);
   assert.equal(result.digest, (await observeRepositoryHealth(root)).digest);
+});
+
+test("compares local heads to the explicitly selected shared snapshot, not a local base or upstream guess", async t => {
+  const root = await fixture(t), initial = git(root, "rev-parse", "HEAD"), linked = `${root}-linked`;
+  t.after(() => rm(linked, {recursive: true, force: true}));
+  git(root, "branch", "retained");
+  git(root, "worktree", "add", "-qb", "checked-out", linked);
+  git(root, "checkout", "-q", "--detach");
+  git(root, "commit", "--allow-empty", "-qm", "shared change");
+  const base = git(root, "rev-parse", "HEAD");
+  git(root, "update-ref", "refs/remotes/origin/main", base);
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  git(root, "remote", "add", "origin", "invalid://unavailable");
+  git(root, "checkout", "-q", "main");
+  git(root, "commit", "--allow-empty", "-qm", "different local main change");
+  git(root, "branch", "retained-unmerged");
+  const index = await readFile(path.join(root, ".git", "index"));
+  const refs = git(root, "show-ref");
+  const ordinary = await observeBranchBase(root);
+  assert.deepEqual(ordinary.refCounts, {localHeads:4, cachedRemoteHeads:1, symbolicRefs:1, liveRemoteHeads:null});
+  assert.deepEqual(ordinary.checkoutCounts, {listedAsCheckedOut:2, notListedAsCheckedOut:2});
+  assert.equal(ordinary.comparison.reason, "NO_ACCEPTED_BASE");
+  const observed = await observeBranchBase(root, "refs/remotes/origin/main");
+  assert.deepEqual(observed.acceptedBase, {selector:"refs/remotes/origin/main", sha:base});
+  assert.deepEqual(observed.comparison, {status:"COMPARED", reason:null,
+    containsBase:0, missingBaseRefs:["refs/heads/checked-out","refs/heads/main","refs/heads/retained","refs/heads/retained-unmerged"],
+    localHeads:{merged:2, notMerged:2, mergedNotListedAsCheckedOut:1, notMergedNotListedAsCheckedOut:1}});
+  assert.deepEqual(observed.current, {branch:"refs/heads/main", sha:git(root, "rev-parse", "HEAD"),
+    status:"DIVERGED", ahead:1, behind:1});
+  const merged = await observeBranchBase(linked, base);
+  assert.deepEqual(merged.current, {branch:"refs/heads/checked-out", sha:initial, status:"MERGED", ahead:0, behind:1});
+  const original = await observeBranchBase(root, initial);
+  assert.equal(original.current.status, "AHEAD");
+  assert.equal(original.comparison.containsBase, 4);
+  assert.deepEqual(original.comparison.missingBaseRefs, []);
+  assert.equal(git(root, "show-ref"), refs);
+  assert.deepEqual(await readFile(path.join(root, ".git", "index")), index);
+});
+
+test("does not infer ancestry for missing bases, shorthand, detached branches or shallow history", async t => {
+  const root = await fixture(t), base = git(root, "rev-parse", "HEAD");
+  git(root, "tag", "-am", "Accepted", "accepted");
+  assert.equal((await observeBranchBase(root, "refs/tags/accepted")).acceptedBase.sha, base);
+  assert.equal((await observeBranchBase(root, "refs/heads/missing")).comparison.reason, "ACCEPTED_BASE_UNRESOLVED");
+  for (const selector of ["main", "HEAD", base.slice(0, 12), "refs/heads/main~0"]) {
+    assert.equal((await observeBranchBase(root, selector)).comparison.reason, "EXACT_ACCEPTED_BASE_REQUIRED");
+  }
+  git(root, "checkout", "-q", "--detach");
+  const detached = await observeBranchBase(root, base);
+  assert.equal(detached.comparison.status, "COMPARED");
+  assert.equal(detached.current.status, "UNKNOWN");
+  assert.equal(detached.current.reason, "DETACHED_HEAD");
+  const shallow = `${root}-shallow`;
+  t.after(() => rm(shallow, {recursive:true, force:true}));
+  git(root, "clone", "-q", "--depth=1", `file://${root}`, shallow);
+  const limited = await observeBranchBase(shallow, base);
+  assert.equal(limited.comparison.reason, "SHALLOW_HISTORY");
+  assert.equal(limited.current.ahead, null);
+  assert.equal(limited.refCounts.localHeads, 1);
+  const unborn = await fixture(t, false);
+  assert.equal((await observeBranchBase(unborn)).current.sha, null);
+});
+
+test("checkout drift with unchanged refs never certifies the old current branch", {skip:process.platform==="win32"}, async t => {
+  const root = await fixture(t), base = git(root,"rev-parse","HEAD");
+  git(root,"checkout","-qb","other"); git(root,"commit","--allow-empty","-qm","ahead"); git(root,"checkout","-q","main");
+  const bin = await mkdtemp(path.join(tmpdir(),"base-drift-"));
+  t.after(()=>rm(bin,{recursive:true,force:true}));
+  const real = execFileSync("which",["git"],{encoding:"utf8"}).trim();
+  await writeFile(path.join(bin,"git"), '#!/bin/sh\ncase " $* " in *" rev-list "*) "'+real+'" -c advice.graftFileDeprecated=false checkout -q other 2>/dev/null || exit 1;; esac\nexec "'+real+'" "$@"\n',{mode:0o700});
+  const cli = new URL("../scripts/vydykhai.mjs",import.meta.url).href;
+  const code = `import {observeBranchBase} from ${JSON.stringify(cli)}; console.log(JSON.stringify(await observeBranchBase(process.cwd(),process.argv[1])))`;
+  const result = JSON.parse(execFileSync(process.execPath,["--input-type=module","-e",code,base],
+    {cwd:root,env:{...process.env,PATH:bin+path.delimiter+process.env.PATH},encoding:"utf8"}));
+  assert.equal(git(root,"branch","--show-current"),"other");
+  assert.equal(result.comparison.reason,"WORKSPACE_CHANGED");
+  assert.equal(result.current.status,"UNKNOWN");
+  assert.equal(result.checkoutCounts,null);
+});
+
+test("doctor CLI keeps branch evidence separate from kit integrity and renders compact output", async t => {
+  const root = await fixture(t), base = git(root, "rev-parse", "HEAD");
+  const cli = fileURLToPath(new URL("../scripts/vydykhai.mjs", import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], {cwd:root, encoding:"utf8", timeout:10000});
+  const installed = run("install", root, "--offline");
+  assert.equal(installed.status, 0, installed.stderr);
+  const ordinary = run("doctor", root, "--offline");
+  assert.equal(ordinary.status, 0, ordinary.stderr);
+  assert.match(ordinary.stdout, /cached remote-tracking refs, .*live remote not checked/);
+  assert.match(ordinary.stdout, /UNKNOWN \(no base selected/);
+  const installedCli = path.join(root, "scripts", "vydykhai.mjs");
+  const selected = spawnSync(process.execPath, [installedCli, "doctor", "--offline", "--accepted-base", base, "--json"],
+    {cwd:root, encoding:"utf8", timeout:10000});
+  assert.equal(selected.status, 0, selected.stderr);
+  const report = JSON.parse(selected.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.branchBase.current.status, "MERGED");
+  assert.equal(report.branchBase.current.ahead, 0);
+  assert.equal(report.branchBase.refCounts.liveRemoteHeads, null);
+  const unknown = run("doctor", root, "--offline", "--accepted-base", "refs/heads/missing", "--json");
+  assert.equal(unknown.status, 0, unknown.stderr);
+  assert.equal(JSON.parse(unknown.stdout).branchBase.comparison.status, "UNKNOWN");
+  assert.notEqual(run("adoption-plan", root, "--accepted-base", base).status, 0);
 });
 
 test("handles unborn and detached HEAD without inventing a committed head", async t => {

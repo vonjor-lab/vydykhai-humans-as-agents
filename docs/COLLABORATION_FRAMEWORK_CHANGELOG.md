@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.54 - 2026-11-30
+
+Keeping an experiment no longer implies reusing it as the base of a delivery. At admission, match the outcome and contract to retained work; at acceptance, separate content preservation from removal of its name or runtime. Doctor reports local inventory separately from kit integrity. Supply `--accepted-base <commit-id|refs/...>` for local ancestry evidence. Unknown team state, compatibility and live remote consumers are never certified by this observation.
+
 ## 2.1.53 - 2026-11-29
 
 An explicit full launch packet must match the current State pin byte for byte. A pinned local Return uses the same assignment and deadline without maintaining a second wait plan. One bounded observer delivers the matching worker result; a superseded assignment cannot acknowledge it. No new hook, permission or acceptance rule.

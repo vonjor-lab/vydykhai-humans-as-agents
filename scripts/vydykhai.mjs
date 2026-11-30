@@ -4,7 +4,8 @@ import {versionParts,compareVersions} from "./framework-version.mjs";
 import {waitForReturn,prepareNativeWait,preflightDispatch,retiredWorkerResume} from "./manager-event-wait.mjs";
 import {portableGuard,installOpenHook,foregroundState} from "./project-guard-open.mjs";
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync } from "node:fs";
 import {
   copyFile,
@@ -63,7 +64,7 @@ function usage() {
 
 Usage:
   node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>]
-  node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--receipt <transition-export.json>] [--json]
+  node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--accepted-base <commit-id|refs/...>] [--receipt <transition-export.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
   node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>] [--activity <host-evidence.json>]   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
@@ -126,6 +127,7 @@ function parseArgs(argv) {
     candidate: null,
     envelope: null,
     receipt: null,
+    acceptedBase: null,
     worker: null,
     mode: null,
     uncertainIncident: null,
@@ -142,6 +144,12 @@ function parseArgs(argv) {
     } else if (value === "--force") flags.force = true;
     else if (value === "--offline") flags.offline = true;
     else if (value === "--json") flags.json = true;
+    else if (value === "--accepted-base") {
+      if (flags.acceptedBase !== null) throw new Error("Duplicate --accepted-base");
+      const selector = argv[++i];
+      if (!selector || selector.startsWith("-")) throw new Error("--accepted-base requires a commit ID or full ref");
+      flags.acceptedBase = selector;
+    }
     else if (value === "--approve-transition") {
       if (flags.approveTransition !== null) throw new Error("Duplicate --approve-transition");
       const pair = argv[++i]?.split(":");
@@ -647,7 +655,139 @@ async function fetchUpstreamManifest(manifest) {
   return upstream;
 }
 
-async function doctor(targetRoot, { offline = false } = {}) {
+const shaPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const failure = reason => Object.assign(new Error(reason), {reason});
+const execBranchGit = promisify(execFile);
+async function branchGit(cwd, args, allowed = [0]) {
+  const env = {PATH: process.env.PATH, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0",
+    GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1", GIT_GRAFT_FILE: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null"};
+  if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+  try {
+    const {stdout, stderr} = await execBranchGit("git", ["--no-replace-objects", "-c", "advice.graftFileDeprecated=false", ...args],
+      {cwd, env, encoding:"utf8", timeout:2000, killSignal:"SIGKILL", maxBuffer:512 * 1024});
+    return {code:0, output:stdout, errors:stderr};
+  } catch (error) {
+    if (allowed.includes(error.code)) return {code:error.code, output:error.stdout, errors:error.stderr};
+    throw failure(error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "OUTPUT_LIMIT" :
+      error.killed ? "COMMAND_TIMEOUT" : error.code === "ENOENT" ? "GIT_UNAVAILABLE" : "GIT_COMMAND_FAILED");
+  }
+}
+const refFormat = "--format=%(refname)%00%(objectname)%00%(symref)%00";
+function parseRefs(output) {
+  return output ? output.trimEnd().split("\n").map(line => {
+    const [name, sha, target, end, extra] = line.split("\0");
+    if (!/^refs\/(heads|remotes)\/.+/.test(name) || !shaPattern.test(sha) || end !== "" || extra !== undefined)
+      throw failure("INVALID_GIT_OUTPUT");
+    return {name, sha, target};
+  }) : [];
+}
+function countRefs(refs) {
+  const counts = {localHeads:0, cachedRemoteHeads:0, symbolicRefs:0, liveRemoteHeads:null};
+  for (const {name, target} of refs) {
+    if (target) counts.symbolicRefs++;
+    else if (name.startsWith("refs/heads/")) counts.localHeads++;
+    else counts.cachedRemoteHeads++;
+  }
+  return counts;
+}
+
+export async function observeBranchBase(cwd, selector = null) {
+  const run = (args, allowed) => branchGit(cwd, args, allowed);
+  const result = {
+    refCounts: null, checkoutCounts: null,
+    acceptedBase: {selector, sha: null},
+    comparison: {status: "UNKNOWN", reason: selector === null ? "NO_ACCEPTED_BASE" : "NOT_COMPARED", localHeads: null},
+    current: {branch: null, sha: null, status: "UNKNOWN", ahead: null, behind: null},
+  };
+  try {
+    const inside = await run(["rev-parse", "--is-inside-work-tree"], [0, 128]);
+    if (inside.code !== 0 || inside.output.trim() !== "true") throw failure("NOT_A_WORKTREE");
+    const listArgs = ["for-each-ref", refFormat, "refs/heads/", "refs/remotes/"];
+    const listedRefs = await run(listArgs);
+    if (listedRefs.errors) throw failure("REF_INVENTORY_INCOMPLETE");
+    const inventory = listedRefs.output;
+    const refs = parseRefs(inventory);
+    result.refCounts = countRefs(refs);
+    const locals = refs.filter(row => !row.target && row.name.startsWith("refs/heads/"));
+    const readHead = () => run(["symbolic-ref", "--quiet", "HEAD"], [0, 1]);
+    const symbolic = await readHead();
+    result.current.branch = symbolic.code === 0 ? symbolic.output.trim() : null;
+    result.current.sha = locals.find(row => row.name === result.current.branch)?.sha ?? null;
+    const readTrees = async () => (await run(["worktree", "list", "--porcelain", "-z"])).output;
+    const worktrees = await readTrees();
+    const checkedOut = new Set(worktrees.split("\0").filter(field => field.startsWith("branch ")).map(field => field.slice(7)));
+    const checkedOutCount = locals.filter(row => checkedOut.has(row.name)).length;
+    result.checkoutCounts = {listedAsCheckedOut: checkedOutCount, notListedAsCheckedOut: locals.length - checkedOutCount};
+    const verifySnapshot = async () => {
+      const recheck = await run(listArgs), head = await readHead();
+      if (recheck.errors || recheck.output !== inventory || head.code !== symbolic.code ||
+          head.output !== symbolic.output || await readTrees() !== worktrees) throw failure("WORKSPACE_CHANGED");
+    };
+    if (selector === null) { await verifySnapshot(); return result; }
+
+    let object = selector;
+    if (!shaPattern.test(selector)) {
+      if (!selector.startsWith("refs/") || (await run(["check-ref-format", selector], [0, 1])).code !== 0)
+        throw failure("EXACT_ACCEPTED_BASE_REQUIRED");
+      const ref = await run(["show-ref", "--verify", "--hash", selector], [0, 1, 128]);
+      if (ref.code !== 0) throw failure("ACCEPTED_BASE_UNRESOLVED");
+      object = ref.output.trim();
+    }
+    if (!shaPattern.test(object)) throw failure("INVALID_GIT_OUTPUT");
+    const commit = await run(["rev-parse", "--verify", "--quiet", "--end-of-options", `${object}^{commit}`], [0, 1]);
+    const base = commit.output.trim();
+    if (commit.code !== 0 || !shaPattern.test(base) || (object === selector && base !== object))
+      throw failure("ACCEPTED_BASE_NOT_A_COMMIT");
+    result.acceptedBase.sha = base;
+    if ((await run(["rev-parse", "--is-shallow-repository"])).output.trim() !== "false")
+      throw failure("SHALLOW_HISTORY");
+
+    // Inclusion in the base and incorporation of the base are opposite questions.
+    const reachable = await run(["for-each-ref", refFormat, `--merged=${base}`, "refs/heads/"]);
+    if (reachable.errors) throw failure("REACHABILITY_INCOMPLETE");
+    const merged = new Map(parseRefs(reachable.output)
+      .filter(row => !row.target).map(row => [row.name, row.sha]));
+    const containing = await run(["for-each-ref", refFormat, `--contains=${base}`, "refs/heads/"]);
+    if (containing.errors) throw failure("REACHABILITY_INCOMPLETE");
+    const based = new Map(parseRefs(containing.output).filter(row => !row.target).map(row => [row.name, row.sha]));
+    const missingBaseRefs = locals.filter(row => based.get(row.name) !== row.sha).map(row => row.name);
+    const counts = {merged: 0, notMerged: 0, mergedNotListedAsCheckedOut: 0, notMergedNotListedAsCheckedOut: 0};
+    for (const row of locals) {
+      if (merged.get(row.name) === row.sha) {
+        counts.merged++;
+        if (!checkedOut.has(row.name)) counts.mergedNotListedAsCheckedOut++;
+      } else {
+        counts.notMerged++;
+        if (!checkedOut.has(row.name)) counts.notMergedNotListedAsCheckedOut++;
+      }
+    }
+    result.comparison = {status: "COMPARED", reason: null, localHeads: counts,
+      containsBase: locals.length - missingBaseRefs.length, missingBaseRefs};
+    if (result.current.sha) {
+      const range = `${base}...${result.current.sha}`;
+      const divergence = await run(["rev-list", "--left-right", "--count", range]);
+      if (divergence.errors) throw failure("REACHABILITY_INCOMPLETE");
+      const values = divergence.output.trim();
+      if (!/^\d+\t\d+$/.test(values)) throw failure("INVALID_GIT_OUTPUT");
+      const [behind, ahead] = values.split("\t").map(Number);
+      if (![behind, ahead].every(Number.isSafeInteger)) throw failure("INVALID_GIT_OUTPUT");
+      Object.assign(result.current, {ahead, behind,
+        status: ahead === 0 ? "MERGED" : behind === 0 ? "AHEAD" : "DIVERGED"});
+    } else {
+      result.current.reason = result.current.branch ? "NO_LOCAL_BRANCH_TIP" : "DETACHED_HEAD";
+    }
+    await verifySnapshot();
+  } catch (error) {
+    const reason = error.reason ?? "OBSERVATION_FAILED";
+    result.comparison = {status:"UNKNOWN", reason, localHeads:null};
+    result.current = {branch:null, sha:null, status:"UNKNOWN", ahead:null, behind:null, reason};
+    if (reason === "WORKSPACE_CHANGED") { result.checkoutCounts = null; result.refCounts = null; }
+  }
+  return result;
+}
+
+async function doctor(targetRoot, { offline = false, acceptedBase = null } = {}) {
   const manifest = await loadManifest(targetRoot);
   const lock = await loadLock(targetRoot);
   const sourceMode = path.resolve(targetRoot) === path.resolve(SCRIPT_ROOT) && !existsSync(path.join(targetRoot, LOCK_FILE));
@@ -698,6 +838,7 @@ async function doctor(targetRoot, { offline = false } = {}) {
     upstreamVersion,
     updateAvailable: Boolean(upstreamVersion && compareVersions(upstreamVersion, installedVersion) > 0),
     sourceRevision: lock?.sourceRevision || (await sourceRevision(targetRoot)),
+    branchBase: await observeBranchBase(targetRoot, acceptedBase),
     agentProfilePolicy: manifest.defaultAgentProfile,
     agentRoutingPolicy: manifest.agentRoutingPolicy,
     orchestratorAdvisoryPolicy: manifest.orchestratorAdvisoryPolicy,
@@ -729,7 +870,24 @@ function printDoctor(result, asJson) {
   }
   console.log(`Vydykhai ${result.installedVersion} (${result.mode})`);
   console.log(`Integrity: ${result.ok ? "OK" : "FAILED"}`);
-  console.log(`Update acceptance: ${result.updateAcceptance.status}; declared evidence, not automatic project-health verification.`);
+  const {refCounts, checkoutCounts, acceptedBase, comparison, current} = result.branchBase;
+  const refs = refCounts ? `${refCounts.localHeads} local heads, ${refCounts.cachedRemoteHeads} cached remote-tracking refs, ${refCounts.symbolicRefs} symbolic refs` : "ref counts unknown";
+  console.log(`Branch inventory: ${refs}; live remote not checked.`);
+  if (comparison.status === "COMPARED") {
+    const {merged, notMerged, mergedNotListedAsCheckedOut, notMergedNotListedAsCheckedOut} = comparison.localHeads;
+    console.log(`Accepted base ${acceptedBase.sha}: ${merged} local heads merged by ancestry, ${notMerged} not merged. Not listed as checked out: ${mergedNotListedAsCheckedOut} merged, ${notMergedNotListedAsCheckedOut} not merged.`);
+    const missing = comparison.missingBaseRefs;
+    console.log(`Contain selected base: ${comparison.containsBase}/${refCounts.localHeads} local heads. Missing base: ${missing.length}${missing.length ? " (e.g. " + missing.slice(0,3).join(", ") + ")" : ""}. Match to active tasks before treating as debt.`);
+    const detail = current.status === "UNKNOWN" ? current.reason : `ahead ${current.ahead}, behind ${current.behind}`;
+    console.log(`Current branch ${current.branch ?? "(none)"}: ${current.status} (${detail}).`);
+    console.log("Checkout presence does not establish active work; ancestry is not merge/delete authorization or a project health verdict.");
+  } else {
+    const detail = comparison.reason === "NO_ACCEPTED_BASE" ? "no base selected; use --accepted-base" :
+      `${comparison.reason}${acceptedBase.sha ? ` vs ${acceptedBase.sha}` : ""}`;
+    const checkedOut = checkoutCounts ? `; ${checkoutCounts.listedAsCheckedOut} local heads listed as checked out` : "";
+    console.log(`Current branch ${current.branch ?? "(none)"}: UNKNOWN (${detail}${checkedOut}).`);
+  }
+  console.log(`Update acceptance: ${result.updateAcceptance.status}; declared evidence. Branch disposition and demo recovery: see Work Hygiene Check, not kit integrity.`);
   for (const row of result.updateAcceptance.checks) console.log(`  ${row.id}: ${row.status}`);
   const routing = result.agentRoutingPolicy;
   console.log(`Agent routing: ${routing.selectionPolicy || routing.modelPolicy} / ${routing.policy}`);
@@ -3165,6 +3323,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     throw new Error("--approve-transition is only supported by install/update");
   }
   if (flags.worker && command !== "adoption-plan") throw new Error("--worker is only supported by adoption-plan");
+  if (flags.acceptedBase !== null && command !== "doctor") throw new Error("--accepted-base is only supported by doctor");
   if ((flags.mode || flags.uncertainIncident || flags.noticeAt) && command !== "guard-check") throw new Error("checkpoint options are only supported by guard-check");
 
   if (command === "install") {
