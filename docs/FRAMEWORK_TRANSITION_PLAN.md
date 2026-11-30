@@ -1,5 +1,19 @@
 # Framework Efficiency Transition
 
+## 2.1.55: distillation against 2.1.54 (field adoption unproven)
+
+Compare the operating core and orchestrator entry with v1.34.1's accepted-result cycle and the current Constitution. Keep the rule at the decision it governs; move detail off ordinary continuation only when its trigger still leads to an existing procedure. This is a maintainer comparison, not a task checklist.
+
+| Meaning that must survive | Existing decision and evidence |
+| --- | --- |
+| Product purpose, not inventory or the latest detour, orders work. | Course Review connects actor outcome, public capability, verified state and gap to the approved task map and tracker. State and board project that plan. A pause scopes work; it does not erase commitments. |
+| Preparation retrieves just enough without forgetting. | Memory recall returns obligations and sources; the module map locates owners. A missed decision requires a scoped repair and retrieval/application proof, not a history reload. |
+| One owner, autonomous execution, economical routing. | Select before the first technical action, reuse a suitable worker, verify actual profile, deliver the packet once. A report is not a finish; a single Return is applied to the current assignment. Unknown effects must not be replayed. |
+| Independent acceptance and a recoverable shared base. | Review originals at the required gate for the exact final revision. An assisted demo does not establish autonomous use. On overlap determine base and retained work before change; local observations do not certify colleagues' copies. |
+| Maintenance produces an effect, not just a label. | Activation reads back the operating copy and affected participants; Health Review acts on due obligations. Installation, a title change or a test count does not establish adoption. |
+
+Use the next naturally completed assignment for any field comparison: same DOD and acceptance scope, actual reminders and all role usage to acceptance, including coordination and recovery; count adoption separately. No manufactured run or repeated review of unchanged work. Fewer instruction bytes alone demonstrate no savings.
+
 Branch custody: on the next natural overlapping assignment, observe retrieval of the earlier experiment before the first change, the actual baseline decision, unaffected independent work and a resulting accepted or explicitly parked artifact. Reuse retained demo evidence unless the affected path changed. Report staff reminders, independent acceptance and total cost separately; neither ancestry nor an isolated doctor check proves adoption or economy.
 
 State-pinned local delivery removes a duplicate wait plan, not the need for actual authority or independent acceptance. Isolated delivery is not proof of lower cost: use the next ordinary accepted outcome, with adoption cost counted separately.

@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.55 - 2026-11-30
+
+Distilled the managed core and orchestrator entry against the same outcome, authority, ownership, memory and independent evidence requirements. Detailed procedures stay on their triggering events. No new role, hook, permission or default profile.
+
 ## 2.1.54 - 2026-11-30
 
 Keeping an experiment no longer implies reusing it as the base of a delivery. At admission, match the outcome and contract to retained work; at acceptance, separate content preservation from removal of its name or runtime. Doctor reports local inventory separately from kit integrity. Supply `--accepted-base <commit-id|refs/...>` for local ancestry evidence. Unknown team state, compatibility and live remote consumers are never certified by this observation.
