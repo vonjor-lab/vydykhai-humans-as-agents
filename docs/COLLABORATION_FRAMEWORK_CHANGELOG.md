@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.56 - 2026-12-02
+
+Bind internal execution to the existing first-use worker-kit check. At merge route the accepted revision only to affected consumers before their dependent work. No new hook, permission, polling or project-wide synchronization.
+
 ## 2.1.55 - 2026-11-30
 
 Distilled the managed core and orchestrator entry against the same outcome, authority, ownership, memory and independent evidence requirements. Detailed procedures stay on their triggering events. No new role, hook, permission or default profile.

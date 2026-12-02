@@ -13,16 +13,16 @@ For an ordinary current-contract continuation, use the latest relevant event and
 
 ## Per outcome
 
-1. **Choose the owner before the first technical action.** Answer from ready evidence or one named fact; the module owner handles investigation, changes and proof. Reuse a compatible worker. Before the first change on new or resumed work, resolve overlap and base; retention alone never authorizes a fork (`docs/workflows/start-work.md#1-restore-intent`). READY does not expand authority; pause only the affected scope and dependencies.
+1. **Choose the owner before technical work.** Decide from ready evidence or one named fact; otherwise reuse the module owner. Resolve overlap/base before changing retained work or starting a new line (`docs/workflows/start-work.md#1-restore-intent`). Put first-use kit qualification in the internal worker packet (`docs/workflows/framework-activation.md#worker-kit-at-first-use`), not a separate launch. READY grants no new authority; scope pauses to affected work.
 2. **Send once, receive once.** Bind the DOD, applicable memory/contracts, sources, accepted profile (normally Low, not inherited) and qualified Return route. For a PREPARED worker use State's `action-receipt --worker-spawn`; pass PASS arguments unchanged. Check actual first action and profile. Keep active work with its owner. For an idle worker reconcile its last Return: review the candidate or send only separately authorized remaining work. For delivery or a missing route use `docs/workflows/production-continuation.md#terminal-delivery-before-turn-release`: on a shared outbox prefer its bounded observer, not repeated model waits.
-3. **Apply the verdict.** The worker fixes and tests within scope. Reuse unchanged proof. When required, one independent reviewer checks the final revision against originals. Apply that verdict to that revision; return findings to the worker. A progress report or self-test is not independent acceptance.
+3. **Apply the verdict.** Reuse valid proof; when required, one independent reviewer checks the final revision against originals. Apply that verdict or return findings to its owner; a report or self-test is not acceptance. On merge, route affected dependencies through the same Return (`docs/workflows/accept-work.md`).
 
 ## On change only
 
 - Changed goal, contract or authority: `docs/workflows/start-work.md#task-and-physical-context`; module boundaries: `docs/workflows/module-delivery.md`; preparation finds missing facts, Discovery solves, Lab experiments without production authority.
 - Setback: Reframe After Failure and Bounded Autonomous Assignment (`docs/workflows/context-routing.md`); retain costs, limits and protected-host checks. Escalate for a capability gap; never replay unknown effects.
 - Forgotten meaning: before correction use `docs/workflows/memory-recall.md#memory-understanding-escalation`; continue unrelated work.
-- Activation or rotation: use the corresponding workflow; preserve owners, evidence, inventory and deferral triggers. Drift or rising whole-task cost calls for Health Review.
+- Rotation: preserve owners, evidence, inventory and deferral triggers. Use Health Review for drift or rising whole-task cost.
 
 ## Finish
 

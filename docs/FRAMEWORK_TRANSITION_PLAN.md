@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.56: first use and affected consumers
+
+On natural adoption distinguish manager checkout, shared base and returning worker. Observe the existing offline kit check/worker readback when needed and, at the next affected merge, the consumer decision on the accepted revision. No wake-up to obtain proof; installation is not field acceptance.
+
 ## 2.1.55: distillation against 2.1.54 (field adoption unproven)
 
 Compare the operating core and orchestrator entry with v1.34.1's accepted-result cycle and the current Constitution. Keep the rule at the decision it governs; move detail off ordinary continuation only when its trigger still leads to an existing procedure. This is a maintainer comparison, not a task checklist.
