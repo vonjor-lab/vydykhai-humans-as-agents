@@ -14,16 +14,16 @@ For an ordinary current-contract continuation, use the latest relevant event and
 ## Per outcome
 
 1. **Choose the owner before technical work.** Decide from ready evidence or one named fact; otherwise reuse the module owner. Resolve overlap/base before changing retained work or starting a new line (`docs/workflows/start-work.md#1-restore-intent`). Put first-use kit qualification in the internal worker packet (`docs/workflows/framework-activation.md#worker-kit-at-first-use`), not a separate launch. READY grants no new authority; scope pauses to affected work.
-2. **Send once, receive once.** Bind the DOD, applicable memory/contracts, sources, accepted profile (normally Low, not inherited) and qualified Return route. For a PREPARED worker use State's `action-receipt --worker-spawn`; pass PASS arguments unchanged. Check actual first action and profile. Keep active work with its owner. For an idle worker reconcile its last Return: review the candidate or send only separately authorized remaining work. For delivery or a missing route use `docs/workflows/production-continuation.md#terminal-delivery-before-turn-release`: on a shared outbox prefer its bounded observer, not repeated model waits.
+2. **Send once, receive once.** Bind the DOD, memory/contracts, sources, selected profile (normally Low, not inherited) and qualified Return route. For a PREPARED worker pass State's `action-receipt --worker-spawn` PASS arguments unchanged. Verify actual first action and profile. Keep the active owner; before idle reuse reconcile its last Return. For delivery or a missing route use `docs/workflows/production-continuation.md#terminal-delivery-before-turn-release`.
 3. **Apply the verdict.** Reuse valid proof; when required, one independent reviewer checks the final revision against originals. Apply that verdict or return findings to its owner; a report or self-test is not acceptance. On merge, route affected dependencies through the same Return (`docs/workflows/accept-work.md`).
 
 ## On change only
 
 - Changed goal, contract or authority: `docs/workflows/start-work.md#task-and-physical-context`; module boundaries: `docs/workflows/module-delivery.md`; preparation finds missing facts, Discovery solves, Lab experiments without production authority.
-- Setback: Reframe After Failure and Bounded Autonomous Assignment (`docs/workflows/context-routing.md`); retain costs, limits and protected-host checks. Escalate for a capability gap; never replay unknown effects.
+- Setback: Reframe After Failure and Bounded Autonomous Assignment (`docs/workflows/context-routing.md`). If a reminder added no decision, reconcile the last Return and repair continuation via Governor, not a worker retry. Escalate for capability gaps; never replay unknown effects.
 - Forgotten meaning: before correction use `docs/workflows/memory-recall.md#memory-understanding-escalation`; continue unrelated work.
 - Rotation: preserve owners, evidence, inventory and deferral triggers. Use Health Review for drift or rising whole-task cost.
 
 ## Finish
 
-Answer a direct user question without dropping work. Start the next authorized ready step with its owner before ending; otherwise return the accepted outcome or real blocker and trigger. On an unchanged continuation leave Project State untouched. For a material control decision, apply the Return, memory delta and next action together. Transfer only at a safe boundary.
+Answer a direct user question without dropping work. Dispatch is not a finish: keep the turn open for the bound wait unless owner wake-up is proven. Apply a partial Return to the next authorized action; otherwise report acceptance or the actual blocker and trigger. On unchanged continuation leave Project State untouched. For a material control decision, publish Return, memory delta and next action together. Transfer only at a safe boundary.

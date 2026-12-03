@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.57 - 2026-12-03
+
+Dispatch does not release a dependent owner turn. Host-event qualification now requires the existing adapter to supply evidence of owner wake-up after turn exit; old event records alone grant no dispatch. Keep the existing bounded route where wake-up is unavailable. Reconcile a missed Return before retrying work. No new hook or observer.
+
 ## 2.1.56 - 2026-12-02
 
 Bind internal execution to the existing first-use worker-kit check. At merge route the accepted revision only to affected consumers before their dependent work. No new hook, permission, polling or project-wide synchronization.

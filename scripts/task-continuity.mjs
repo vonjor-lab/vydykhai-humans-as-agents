@@ -140,7 +140,7 @@ export function evaluateWorkRouting(v, binding = {}) {
     const e=binding.workerActivity?.eventDelivery;
     if (!e || e.owner!==waitOwner || e.work!==a.work || e.revision!==a.revision ||
         e.actor!==a.actor || e.receipt!==o.receipt || e.previousTurnId!==a.previousTurnId ||
-        !text(e.resultEvidence) || !text(e.earlyStopEvidence)) return limited("Supply current host result and early-stop delivery evidence for this assignment, or bind an authorized local outbox or bounded wait before dispatch");
+        !text(e.resultEvidence) || !text(e.earlyStopEvidence) || !text(e.ownerWakeEvidence)) return limited("Host-event requires evidence that a worker result or stop reaches the owner after its turn ends; otherwise bind a local outbox or bounded wait and keep the owner turn open");
     return {...decision,...args,afterDispatch:{status:"ON_HOST_EVENT",owner:waitOwner,actor:a.actor,
       work:a.work,revision:a.revision,receipt:o.receipt}};
   }

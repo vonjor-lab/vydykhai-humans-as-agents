@@ -85,7 +85,11 @@ test("resume verifies selected profile before follow-up; a previous High is not 
   assert.equal(run(activity).resumeArgs,undefined);
   binding.acceptedAssignment.observation={receipt:"return-1",delivery:"host-event"};
   const eventDelivery={work:r.work,revision:r.revision,actor:r.actor,owner:r.orchestrator,receipt:"return-1",
-    previousTurnId:"previous",resultEvidence:"host result locator",earlyStopEvidence:"host stop locator"};
+    previousTurnId:"previous",resultEvidence:"host result locator",earlyStopEvidence:"host stop locator",ownerWakeEvidence:"host resumed owner after turn exit"};
+  const {ownerWakeEvidence, ...workerOnly}=eventDelivery;
+  const held=run({...activity,eventDelivery:workerOnly});
+  assert.equal(held.status,"LIMITED");assert.equal(held.ownerNext,"BIND_RETURN_ROUTE");
+  assert.equal(held.resumeArgs,undefined);assert.equal(held.afterDispatch,undefined);
   const event=run({...activity,eventDelivery});
   assert.deepEqual(event.resumeArgs,{target:"worker"});
   assert.equal(event.afterDispatch.status,"ON_HOST_EVENT");
@@ -232,7 +236,7 @@ test("both worker spawn forms carry only accepted observation bounds into the sa
   assert.equal(JSON.parse(missing.stdout).spawnArgs,undefined);
   const activity=path.join(dir,"activity.json");
   const eventDelivery={work,revision,actor,owner:routing.orchestrator,receipt:observation.receipt,
-    resultEvidence:"host result locator",earlyStopEvidence:"host early stop locator"};
+    resultEvidence:"host result locator",earlyStopEvidence:"host early stop locator",ownerWakeEvidence:"host resumed owner after turn exit"};
   await writeFile(activity,JSON.stringify({eventDelivery}));
   for (const compact of [true,false]) {
     await writeFile(receipt,JSON.stringify({...a,...(compact?{routing}:{}),observation:{receipt:observation.receipt,delivery:"host-event"}}));

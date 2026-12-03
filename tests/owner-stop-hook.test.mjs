@@ -45,7 +45,13 @@ test('state-selected launch consumes the pinned receipt, never the separate wait
   const eventBody=render({...next,launchReceipt:{...ref,sha256:createHash('sha256').update(eventRaw).digest('hex')}});
   await writeFile(path.join(dir,ref.file),eventRaw);await writeFile(file,eventBody);
   const delivery={work:'B',revision:'brief',actor:'executor',owner:session,receipt:'result-B',
-    resultEvidence:'host result locator',earlyStopEvidence:'host stop locator'};
+    resultEvidence:'host result locator',earlyStopEvidence:'host stop locator',ownerWakeEvidence:'owner resumed on terminal event'};
+  const {ownerWakeEvidence,...workerOnly}=delivery;
+  await writeFile(eventFile,JSON.stringify({eventDelivery:workerOnly}));
+  const noWake=run('--activity',eventFile), held=JSON.parse(noWake.stdout);
+  assert.equal(noWake.status,2);assert.equal(held.status,'LIMITED');
+  assert.equal(held.ownerNext,'BIND_RETURN_ROUTE');assert.equal(held.spawnArgs,undefined);
+  assert.equal(held.afterDispatch,undefined);
   for(const work of ['A','B']){
     await writeFile(eventFile,JSON.stringify({eventDelivery:{...delivery,work}}));
     const cmd=run('--activity',eventFile), out=JSON.parse(cmd.stdout);

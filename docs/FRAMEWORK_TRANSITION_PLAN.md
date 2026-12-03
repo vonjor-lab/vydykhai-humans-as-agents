@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.57: dependent turn release (field acceptance pending)
+
+At the next ordinary handoff on the updated working copy, trace the selected owner/profile, route, actual partial or terminal Return, and resulting owner action. Passing means no status polls or human continuation prompt: a partial result advances the authorized work or surfaces a real decision; only independent acceptance of the final result closes the parent when required. Reuse receipts; report cost to DOD separately from adoption. A LIMITED host is not an autonomous pass.
+
 ## 2.1.56: first use and affected consumers
 
 On natural adoption distinguish manager checkout, shared base and returning worker. Observe the existing offline kit check/worker readback when needed and, at the next affected merge, the consumer decision on the accepted revision. No wake-up to obtain proof; installation is not field acceptance.
