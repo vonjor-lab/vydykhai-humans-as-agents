@@ -24,9 +24,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { canonicalJson, compileExecutableBrief, validateApplicationReceipt } from "./memory-brief.mjs";
 import { runContextFile } from "./context-run.mjs";
+import { checkWriteCapacity } from "./resource-capacity.mjs";
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
-import { classifyCheckpointReviews } from "./checkpoint-review.mjs";
+import { classifyCheckpointReviews, validResourceScope } from "./checkpoint-review.mjs";
 import { evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
@@ -1239,6 +1240,7 @@ export function validateDurableOutbox(content) {
       fields: Object.fromEntries(required),
       rawStatus,
       statusQualifiers: parsedStatus.qualifiers,
+      statusDetail: blockField(block, "Status detail"),
       valid: framingValid && issues.length === issueStart,
     });
   }
@@ -1621,7 +1623,8 @@ export function readProductionContinuation(content) {
 const heldReturn = (status, reason, details = {}) => ({status, reason, ...details, replayAuthorized: false});
 const returnDecision = ({result = null, next = null, taskDisposition = null, currentAuthority}) =>
   sha256(canonicalJson({result, next, taskDisposition,
-    ...(Object.hasOwn(currentAuthority ?? {}, "review") ? {reviewAuthority:currentAuthority.review} : {})}));
+    ...(Object.hasOwn(currentAuthority ?? {}, "review") ? {reviewAuthority:currentAuthority.review} : {}),
+    ...(Object.hasOwn(currentAuthority ?? {}, "resources") ? {resources:currentAuthority.resources} : {})}));
 const returnSnapshot = current => ({
   stateSha256: sha256(current.state), outboxSha256: sha256(current.outbox),
   graphSha256: sha256(current.graph), decisionSha256: returnDecision(current),
@@ -1635,6 +1638,7 @@ function replaceReturnSection(state, heading, end, update) {
 
 const leaseRows = state => tableRows(section(state, "## Execution Leases", ["## Pending Return Inbox"]), /^Work$/i);
 const workMatches = (name, key) => concreteLine(key) && (name === key || name.startsWith(key + " "));
+const resourceWorkKey = name => name?.match(/^\[[^\]]+\]|^\S+/)?.[0];
 const inboxRows = state => tableRows(section(state, "## Pending Return Inbox", ["## Detours And Recall"]), /^Receipt$/i);
 const currentDodSection = state => section(state, "## Current DOD", ["## Execution Leases"], {stopAtPeerHeading: true});
 const putAction = (state, record) =>
@@ -1766,6 +1770,61 @@ function inspectReturn(request, current, {readback = false} = {}) {
   return {outbox, source, paired, continuation};
 }
 
+// Compare the worker's disposition to the owner's scoped observations, not to
+// the list the worker remembered to report. This grants no mutation authority.
+function resourceReturnIssue(current, source, leases, closingWork, commitments, checkpoint) {
+  const {result, taskDisposition:task, currentAuthority:authority} = current;
+  const scope = authority?.resources;
+  const plan = checkpoint?.resources;
+  const markedMerge = plan?.phase === "merge" || source.statusDetail === "MERGED";
+  if (!scope && !markedMerge && checkpoint?.receiptId === source.id &&
+      plan?.phase === "unaffected" && validResourceScope(plan)) return null;
+  if (!currentNativeAuthority(authority, current.state, task) ||
+      scope?.receipt !== source.id || scope.work !== result.work || scope.revision !== result.revision || scope.owner !== result.owner ||
+      !concreteLine(scope.evidence) || !Array.isArray(scope.rows) || scope.rows.length > 128)
+    return "current owner's affected-resource observation required";
+  if (markedMerge && scope.phase !== "merge") return "merge requires post-merge observations";
+  if (!Object.hasOwn(checkpoint ?? {}, "resources") && scope.phase === "unaffected" && !scope.rows.length &&
+      concreteLine(scope.priorEvidence)) return null;
+  if (!validResourceScope(plan) || checkpoint.receiptId !== source.id || plan.phase !== scope.phase ||
+      plan.ids.length !== scope.rows.length)
+    return "resource observations do not cover the scope enrolled in the original lease";
+  if (scope.phase === "unaffected") return null;
+  let rows;
+  try { rows = JSON.parse(source.fields["Artifact disposition"]); } catch {}
+  if (!Array.isArray(rows) || rows.length !== scope.rows.length) return "resource disposition does not cover the observed set";
+  const seen = new Set();
+  for (const fact of scope.rows) {
+    if (!fact || !concreteLine(fact.id) || !plan.ids.includes(fact.id) || !concreteLine(fact.evidence) ||
+        !["present","absent","unknown"].includes(fact.state)) return "invalid resource observation";
+    const kind = fact.id.split(":",1)[0];
+    if (seen.has(fact.id)) return "ambiguous resource identity";
+    seen.add(fact.id);
+    const row = rows.find(r => r?.id === fact.id);
+    if (!row) return "missing disposition: " + fact.id;
+    const keyFor = work => "RESOURCE-" + sha256(canonicalJson([resourceWorkKey(work),fact.id]));
+    commitments.set(keyFor(result.work), null);
+    if (["temp","output"].includes(kind) && !([fact.previousBytes,fact.currentBytes].every(
+        n => Number.isSafeInteger(n) && n >= 0) || concreteLine(fact.measurementLimit))) return "size change not accounted for: " + fact.id;
+    if (row.action === "removed" && fact.state === "absent") continue;
+    if (row.action === "accepted" && ["archive","output"].includes(kind) &&
+        fact.state === "present" && concreteLine(fact.acceptedAt)) continue;
+    const target = leases.filter(([name]) => workMatches(name,row.work));
+    if (row.action === "keep" && fact.state !== "absent" && concreteLine(row.reason) && concreteLine(row.exit) &&
+        concreteLine(row.owner) && concreteLine(row.reviewBy) && Date.parse(row.reviewBy) > Date.now() &&
+        target.length === 1 && !closingWork.includes(resourceWorkKey(target[0][0])) &&
+        ["PREPARED","STARTED","WORKING","WAITING"].includes(target[0][1]) && target[0][2] === row.owner) {
+      const work = resourceWorkKey(target[0][0]), key = keyFor(work);
+      const cells = [key, work, fact.id + ": " + row.reason, row.exit + " by " + row.reviewBy,
+        row.owner + "; Return " + source.id, "OPEN"];
+      commitments.set(key, "| " + cells.map(c => c.replaceAll("|","&#124;")).join(" | ") + " |");
+      continue;
+    }
+    return "unresolved resource: " + fact.id;
+  }
+  return null;
+}
+
 function prepareReturnApplication(request, current, manifest) {
   const inspection = inspectReturn(request, current);
   if (inspection.stop) return inspection.stop;
@@ -1881,6 +1940,20 @@ function prepareReturnApplication(request, current, manifest) {
     }
   }
 
+  const closesChild = !sameWork && !managerResult && source.rawStatus === "ACCEPT" && result.scope === "CHILD_OUTCOME";
+  const closingWork = kind === "ACCEPT" || closesChild ? [resourceWorkKey(sourceLease[0])] : [];
+  let checkpoint;
+  try { checkpoint = JSON.parse(sourceLease[6]); } catch { /* Older leases may have a plain-text checkpoint. */ }
+  const enrolled = Object.hasOwn(checkpoint ?? {}, "resources");
+  const commitments = new Map();
+  if (closingWork.length || enrolled || source.statusDetail === "MERGED" ||
+      current.currentAuthority?.resources) {
+    let issue = resourceReturnIssue(current, source, leases, closingWork, commitments, checkpoint);
+    if (!issue && closingWork.length && tableRows(section(state, "## Detours And Recall", ["## Next-Best-Action"]), /^ID$/i)
+        .some(row => /^RESOURCE-[a-f0-9]{64}$/.test(row[0]) && closingWork.includes(resourceWorkKey(row[1])) &&
+          ["OPEN","RETURN_DUE"].includes(row[5]) && !commitments.has(row[0]))) issue = "existing resource commitment still needs an owner";
+    if (issue) return heldReturn("HELD", issue, {ownerNext:"RECONCILE_RESOURCES", owner:result.owner});
+  }
   const application = {receiptId: source.id, sourceSha256: source.sha256,
     priorStateSha256: expected.stateSha256, graphSha256: expected.graphSha256,
     sourceWork: result.work, sourceRevision: result.revision, sourceOwner: result.owner, work: task.work, revision: task.revision,
@@ -1921,6 +1994,10 @@ function prepareReturnApplication(request, current, manifest) {
     }).join("\n"));
   candidate = replaceReturnSection(candidate, "## Pending Return Inbox", "## Detours And Recall", body =>
     body.split("\n").filter(line => tableRows(line, /^Receipt$/i)[0]?.[0] !== source.id).join("\n"));
+  if (commitments.size) candidate = replaceReturnSection(candidate, "## Detours And Recall", "## Next-Best-Action", body => {
+    const retained = body.split("\n").filter(line => !commitments.has(line.match(/^\| (RESOURCE-[a-f0-9]{64}) \|/)?.[1]));
+    return [...retained.join("\n").trimEnd().split("\n"), ...[...commitments.values()].filter(Boolean), ""].join("\n");
+  });
   candidate = replaceReturnSection(candidate, "## Next-Best-Action", "<!-- vydykhai:project-state:end -->", body =>
     body.replace(/^\`\`\`json\s*\n[\s\S]*?^\`\`\`\s*$/m, () => "\`\`\`json\n" + JSON.stringify(record) + "\n\`\`\`\n"));
   const issues = returnApplicationCheck(candidate, graph, manifest, application, outbox, next);
@@ -3414,7 +3491,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const acceptedAssignment = flags.codexSpawn && flags.receipt
       ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : null;
     const workerActivity = flags.codexSpawn && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
-    const result = input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
+    const result = input?.boundary === "storage-write" ? await checkWriteCapacity(input, flags.receipt && await readJson(path.resolve(flags.receipt)))
+      : input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
       : input?.boundary === "task-disposition" ? evaluateTaskDisposition(input) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;

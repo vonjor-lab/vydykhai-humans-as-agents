@@ -21,7 +21,7 @@ Apply this gate when shaping every framework update and again before release, in
 - it remains useful across agent environments or states the smallest capability fallback;
 - it stays invisible to the human until relevant and replaces or removes any wording it makes redundant.
 
-Compare the proposal with existing mechanisms and prior releases. If the behavior is already covered, first distinguish a missing implementation or adoption from a missing rule; do not rewrite the same intent as a new feature. Check that roles, continuation, Guard behavior, and human communication remain coherent at the affected boundaries.
+Compare the proposal with existing mechanisms and prior releases. If the behavior is already covered, first distinguish a missing implementation or adoption from a missing rule; do not rewrite the same intent as a new feature. Before shipping, trace purpose -> owner -> action -> evidence against one new case and one previously working case. Generalize the existing rule instead of adding exceptions; preserve roles, continuation, Guard and human control.
 
 Weigh the benefit against added concepts, context, model calls, coordination steps, user decisions, and upkeep. Prefer the simplest adequate option, including improving or removing an existing mechanism. Added complexity is justified only by a clear benefit; simplification must not discard necessary safety or meaning. Initial agreement is not evidence: challenge weak assumptions and recommend simplifying, deferring, or not releasing when warranted.
 

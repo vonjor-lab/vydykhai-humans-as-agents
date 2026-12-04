@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.59: scoped resource custody
+
+At the next affected handoff observe the real owner's bounded scope, the accepted output and the retained owner's next action; at a constrained write observe the actual service/volume preflight. Reuse existing evidence and keep field proof pending until the natural boundary. No full inventory or new workload for adoption.
+
 ## 2.1.58: compatible delivery inside an existing assignment
 
 On the next real composite outcome, trace a producer's accepted revision into the consumer's first actual use and final independent verdict. Keep the parent open on missing delivery, mismatch or a real decision. Check that the next affected consumer retrieves any changed shared decision, including what it supersedes; ordinary build revisions stay with the artifact. Compare redundant relays, status polls, human reminders and whole-chain usage only at comparable DOD. Use existing evidence; do not generate an incident to test the exception.

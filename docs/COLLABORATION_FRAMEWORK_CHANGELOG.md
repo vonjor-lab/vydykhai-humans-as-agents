@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.59 - 2026-12-04
+
+Apply the existing work-hygiene decision at closure: reconcile only affected resources and keep deferred work owned and visible. Before a constrained write, the existing action receipt checks the actual target volume and service allowance. No hook, background scan, deletion authority or repeat acceptance.
+
 ## 2.1.58 - 2026-12-04
 
 Bind scoped module dependencies in the existing assignment. A compatible accepted release can be consumed without another work order; authorization, Return delivery, shared memory and independent acceptance remain unchanged.

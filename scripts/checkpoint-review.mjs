@@ -5,6 +5,14 @@ const concrete = value => typeof value === "string" && !!value.trim() && value.t
   !/[\r\n|]/.test(value) && !/<[^>]*>/.test(value) && value.toLowerCase() !== "none";
 const activeStates = new Set(["PREPARED", "STARTED", "WORKING"]);
 const knownStates = new Set([...activeStates, "WAITING", "RETURNED", "CLOSED", "OUTCOME_UNKNOWN"]);
+export function validResourceScope(plan) {
+  if (!plan || !Array.isArray(plan.ids) || plan.ids.length > 128 || new Set(plan.ids).size !== plan.ids.length) return false;
+  if (plan.phase === "unaffected") return plan.ids.length === 0;
+  if (plan.phase === "merge" && !["local-ref:","remote-ref:","worktree:"].every(prefix =>
+    plan.ids.some(id => typeof id === "string" && id.startsWith(prefix)))) return false;
+  return ["merge","run","handoff"].includes(plan.phase) && plan.ids.length > 0 && plan.ids.every(id =>
+    concrete(id) && /^(?:local-ref|remote-ref|worktree|archive|output|temp|runtime|monitor|context|pr):\S/.test(id));
+}
 
 // A deadline observes a missing receipt or unsettled checkpoint, never runtime.
 // The adapter authenticates sources and delivery; this pure classifier grants neither.
@@ -43,7 +51,8 @@ export function classifyCheckpointReviews({ leases, orchestrator, outbox }, {
     const checkpoint = checkpoints[index];
     const fields = ["id", "owner", "dueAt", "expected", "receiptId", "authority"];
     if (!checkpoint || fields.some(key => !concrete(checkpoint[key])) ||
-        Object.keys(checkpoint).some(key => !fields.includes(key)) ||
+        Object.keys(checkpoint).some(key => !fields.includes(key) && key !== "resources") ||
+        (Object.hasOwn(checkpoint,"resources") && !validResourceScope(checkpoint.resources)) ||
         !lease.owner?.split(/\s+\/\s+/).includes(checkpoint.owner) ||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(checkpoint.dueAt) ||
         !Number.isFinite(Date.parse(checkpoint.dueAt)) ||

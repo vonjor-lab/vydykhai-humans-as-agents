@@ -44,6 +44,9 @@ test("missing expected receipt becomes a review, not inferred idle or recovery",
 });
 
 test("before due time and deliberately waiting, returned, closed, uncertain work stay quiet", () => {
+  const enrolled = resources => state([lease({checkpointText:JSON.stringify({...checkpoint,resources})})]);
+  assert.equal(check(enrolled({phase:"run", ids:["temp:/scratch/run"]}), "", {now:now-3600000}).action,"NOOP");
+  assert.equal(check(enrolled({phase:"merge", ids:["local-ref:repo/feature"]})).action,"LIMITED");
   assert.equal(check(state(), "", { now: now - 3600000 }).action, "NOOP");
   for (const state of ["WAITING", "RETURNED", "CLOSED", "OUTCOME_UNKNOWN"]) {
     const result = classifyCheckpointReviews({ leases: [lease({ state })], orchestrator: "manager-one", outbox: validateDurableOutbox("") }, { now });

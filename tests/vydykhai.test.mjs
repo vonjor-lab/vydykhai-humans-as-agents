@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -796,27 +796,30 @@ function publishWorkingState(state, owner, evidence) {
       JSON.stringify({...value, returnApplication, owner, evidence, state:"WORKING"}));
 }
 
-function applicationFixture() {
+function applicationFixture({resources, detours = []} = {}) {
   const hash = value => createHash("sha256").update(value).digest("hex");
   const owner = "task-one", work = "WORK-1", revision = "brief-7", dod = "actor completes the flow";
   const earlier = readProductionContinuation(healthyState).value;
   const checkpoint = {id:"checkpoint-7", owner, dueAt:"2026-12-01T00:00:00Z", expected:"access proof",
-    receiptId:"return-7", authority:"brief-7"};
+    receiptId:"return-7", authority:"brief-7", ...(resources ? {resources} : {})};
   const state = healthyState
     .replace("Human attention: NONE", "Human attention: PENDING | ID: HUMAN-OTHER | Request: Decide future scope | Source: alignment-7 | Raised: event-7 | Resume after: next review")
     .replace("- Current DOD: " + dod, `- Current DOD: ${dod}\n- Accepted proof: actor baseline\n- Remaining: complete flow and verify actor outcome`)
     .replace("| WORK-1 [DOD] — close actor flow | WORKING | task-one |",
       `| WORK-1 [DOD] — close actor flow | WAITING | task-one | workspace | baseline -> candidate | flow | ${JSON.stringify(checkpoint)} | outbox |\n| WORK-OTHER | STARTED | other-owner |`)
     .replace("## Detours And Recall", "| return-7 | WORK-1 / task-one | RECEIVED |\n## Detours And Recall")
+    .replace("| DET-1 | revisit copy at review | OPEN |", row => [row, ...detours].join("\n"))
     .replace(/\{"schemaVersion":1,"id":"NEXT-7"[^\n]+/,
       JSON.stringify({...earlier, state:"WAITING", evidence:"old-access", resumeWhen:"Access is restored"}));
   const current = {state, graph:healthyGraph, outbox:""};
   const request = {boundary:"return-application", receiptId:"return-7", stateSha256:hash(state)};
   const events = [];
-  const deliver = (receiptId, status, evidence, {artifact = evidence, ...extra} = {}) => {
-    current.outbox += "\n" + createReturnSync({status, returnReceiptId:receiptId,
+  const deliver = (receiptId, status, evidence, {
+    artifact = evidence, artifactDisposition = "Retain candidate at safe-ref", statusDetail, ...extra
+  } = {}) => {
+    current.outbox += "\n" + createReturnSync({status, statusDetail, returnReceiptId:receiptId,
       taskContextArtifact:`${extra.work ?? work} / ${extra.owner ?? owner} / ${artifact}`, memoryCandidates:"NO_MEMORY_DELTA",
-      artifactDisposition:"Retain candidate at safe-ref", recommendedNextAction:"Non-authoritative worker suggestion"});
+      artifactDisposition, recommendedNextAction:"Non-authoritative worker suggestion"});
     current.result = {sha256:validateDurableOutbox(current.outbox).returns.find(row => row.id === receiptId).sha256,
       work, owner, revision, dod, evidence, ...extra};
   };
@@ -867,6 +870,20 @@ function applicationFixture() {
 
 const finalCommit = "git:" + "a".repeat(40);
 
+function returnAuthority(state, task, hash) {
+  return {stateSha256:hash(state), work:task.work, owner:task.owner, revision:task.revision,
+    contextEpoch:task.assignment.contextEpoch, direction:task.assignment.directions.at(-1), evidence:"fresh source read"};
+}
+
+function unaffectedResources(receipt, {work, owner, revision}, priorEvidence) {
+  return {receipt, work, owner, revision, phase:"unaffected", priorEvidence,
+    evidence:"fixture observed no affected resources", rows:[]};
+}
+
+function resourceCommitmentId(work, id) {
+  return "RESOURCE-" + createHash("sha256").update(canonicalJson([work, id])).digest("hex");
+}
+
 function boundReturnReview({current, hash}, decision = "CORRECT", claimOwner = "current") {
   const task = current.taskDisposition;
   const dispatch = {receipt:"review-return-7", actor:"/root/reviewer"};
@@ -885,9 +902,11 @@ function boundReturnReview({current, hash}, decision = "CORRECT", claimOwner = "
     candidate:task.candidate,
     sourceSha256:validateDurableOutbox(current.outbox).returns.find(row => row.id === dispatch.receipt).sha256,
     verdictSha256:hash(canonicalJson(verdict))};
-  const authority = state => ({stateSha256:hash(state), work:task.work, owner:task.owner, revision:task.revision,
-    contextEpoch:task.assignment.contextEpoch, direction:task.assignment.directions.at(-1), evidence:"fresh source read"});
-  return {review, reviewReturn, authority, boundAuthority:state => ({...authority(state), review})};
+  const source = validateDurableOutbox(current.outbox).returns.find(row => row.sha256 === current.result.sha256);
+  const resources = decision === "ACCEPT"
+    ? {resources:unaffectedResources(source.id, current.result, task.assignment.evidence)} : {};
+  const authority = state => returnAuthority(state, task, hash);
+  return {review, reviewReturn, authority, boundAuthority:state => ({...authority(state), review, ...resources})};
 }
 
 test("bound review Return application requires the authenticated claim and exact original review evidence", async () => {
@@ -952,7 +971,7 @@ test("bound review accepts only the distinct parent Return, not the review recei
   const proof = boundReturnReview(f,"ACCEPT"), read = host.readCurrent;
   host.readCurrent = async () => {
     const c = await read();
-    return {...c,currentAuthority:{...proof.authority(c.state),review:proof.review}};
+    return {...c,currentAuthority:proof.boundAuthority(c.state)};
   };
   const wrong = await applyReturnApplication({...request,receiptId:proof.review.claim.receipt},host);
   assert.equal(wrong.status,"HELD");
@@ -1269,6 +1288,178 @@ test("native active-work State publication keeps the wait and never dispatches",
   assert.equal(readProductionContinuation(await readFile(file("resume-a"), "utf8")).value.work, a.work);
 });
 
+test("enrolled intermediate Returns require observations even without merge markers", async () => {
+  for (const kind of ["WAIT", "EXECUTE"]) {
+    for (const falselyUnaffected of [false, true]) {
+      const {current, host, request, events, wait, hash} = applicationFixture({
+        resources:{phase:"run", ids:["runtime:fixture-process"]},
+      });
+      if (kind === "WAIT") wait();
+      assert.equal(current.next.kind, kind);
+      assert.equal(validateDurableOutbox(current.outbox).returns[0].statusDetail, "");
+      if (falselyUnaffected) {
+        current.currentAuthority = {...returnAuthority(current.state, current.taskDisposition, hash),
+          resources:unaffectedResources(request.receiptId, current.result, current.taskDisposition.assignment.evidence)};
+      }
+      const {state, outbox} = current;
+      const result = await applyReturnApplication(request, host);
+      const label = `${kind}: ${falselyUnaffected ? "falsely unaffected" : "missing status detail and observation"}`;
+      assert.equal(result.status, "HELD", `${label}: ${JSON.stringify(result)}`);
+      assert.equal(result.ownerNext, "RECONCILE_RESOURCES", label);
+      assert.match(result.reason, falselyUnaffected ? /scope enrolled in the original lease/ : /observation required/, label);
+      assert.deepEqual(events, []);
+      assert.equal(current.state, state);
+      assert.equal(current.outbox, outbox);
+    }
+  }
+});
+
+test("isolated Git merge handoff requires complete live resource disposition before acceptance", async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "return-merge-handoff-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const [repo, remote, workspace, archive, scratch, hooks] = ["repo","remote.git","workspace","archive","scratch","hooks"]
+    .map(name => path.join(dir,name));
+  await Promise.all([mkdir(repo), mkdir(hooks)]);
+  const env = {...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
+    HOME:dir, XDG_CONFIG_HOME:dir, GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:"/dev/null", GIT_TERMINAL_PROMPT:"0"};
+  const git = (cwd, args, expected = 0) => {
+    const result = spawnSync("git", ["-c", `core.hooksPath=${hooks}`, "-c", "user.name=Merge Fixture",
+      "-c", "user.email=fixture@example.invalid", ...args], {cwd, env, encoding:"utf8"});
+    assert.ifError(result.error);
+    assert.equal(result.status, expected, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  git(repo, ["init", "-b", "main"]);
+  git(dir, ["init", "--bare", remote]);
+  await writeFile(path.join(repo,"tracked"), "baseline\n");
+  git(repo, ["add", "tracked"]);
+  git(repo, ["commit", "-m", "baseline"]);
+  git(repo, ["switch", "-c", "feature"]);
+  await writeFile(path.join(repo,"tracked"), "accepted change\n");
+  git(repo, ["commit", "-am", "feature"]);
+  const feature = git(repo, ["rev-parse", "HEAD"]);
+  const ref = "refs/heads/feature";
+  git(repo, ["remote", "add", "origin", remote]);
+  git(repo, ["push", "origin", "feature"]);
+  git(repo, ["switch", "main"]);
+  git(repo, ["merge", "--no-ff", "feature", "-m", "merge fixture"]);
+  const [merge, , mergedFeature] = git(repo, ["rev-list", "--parents", "-n", "1", "HEAD"]).split(" ");
+  assert.equal(mergedFeature, feature);
+  git(repo, ["worktree", "add", "--detach", workspace, merge]);
+  const dirtyFile = path.join(workspace,"tracked");
+  await writeFile(dirtyFile, "independent dirty edit\n");
+  git(repo, ["branch", "-d", "feature"]);
+  await writeFile(archive, git(repo, ["show", "HEAD:tracked"]) + "\n");
+  await writeFile(scratch, "scratch");
+  const previousBytes = (await stat(scratch)).size;
+
+  const ids = {local:`local-ref:${ref}`, remote:`remote-ref:origin/${ref}`,
+    workspace:`worktree:${workspace}`, archive:`archive:${archive}`, scratch:`temp:${scratch}`};
+  const keep = {action:"keep", reason:"needed by independent follow-up", exit:"remove after follow-up",
+    owner:"other-owner", work:"WORK-OTHER", reviewBy:new Date(Date.now() + 86400000).toISOString()};
+  const complete = [
+    {id:ids.local, action:"removed"}, {id:ids.remote, ...keep}, {id:ids.workspace, ...keep, work:"WORK-OTHER [MAINT] resource owner"},
+    {id:ids.archive, action:"accepted"}, {id:ids.scratch, ...keep},
+  ];
+  const observe = async baseline => {
+    git(repo, ["show-ref", "--verify", "--quiet", ref], 1);
+    const remoteRef = git(repo, ["ls-remote", "--exit-code", "origin", ref]);
+    assert.equal(remoteRef, `${feature}\t${ref}`);
+    const dirty = git(workspace, ["status", "--porcelain"]);
+    assert.equal(dirty, "M tracked");
+    const archived = await readFile(archive, "utf8");
+    assert.equal(archived, "accepted change\n");
+    return [
+      {id:ids.local, state:"absent", evidence:`show-ref did not find ${ref}`},
+      {id:ids.remote, state:"present", evidence:remoteRef},
+      {id:ids.workspace, state:"present", evidence:dirty},
+      {id:ids.archive, state:"present", evidence:`archive content sha256:${createHash("sha256").update(archived).digest("hex")}`,
+        acceptedAt:`git:${merge}`},
+      {id:ids.scratch, state:"present", evidence:"scratch file stat",
+        previousBytes:baseline, currentBytes:(await stat(scratch)).size},
+    ];
+  };
+  const retainedKey = resourceCommitmentId(keep.work, ids.workspace);
+  const retainedRow = `| ${retainedKey} | ${keep.work} | ${ids.workspace}: ${keep.reason} | ${keep.exit} by ${keep.reviewBy} | ${keep.owner}; Return return-7 | OPEN |`;
+  const sourceKey = resourceCommitmentId("WORK-1", ids.workspace);
+  const sourceRow = `| ${sourceKey} | WORK-1 | ${ids.workspace}: dirty changes | hand off by ${keep.reviewBy} | task-one; Return prior-return | OPEN |`;
+  const unresolvedKey = resourceCommitmentId("WORK-1", "monitor:prior-follow-up");
+  const unresolvedRow = `| ${unresolvedKey} | WORK-1 | monitor:prior-follow-up: still running | stop after follow-up by ${keep.reviewBy} | task-one; Return prior-return | OPEN |`;
+  const attempt = async (rows, {baseline = previousBytes, omitObservation, detours} = {}) => {
+    const f = applicationFixture({resources:{phase:"merge", ids:Object.values(ids)}, detours});
+    const {current, host, request} = f;
+    current.state = current.state.replace("| WORK-OTHER | STARTED", "| WORK-OTHER [MAINT] resource owner | STARTED");
+    request.stateSha256 = f.hash(current.state);
+    const task = current.taskDisposition;
+    task.action = "accept";
+    task.candidate = `git:${merge}`;
+    task.acceptanceEvidence = "verified merged actor outcome";
+    task.assignment.effects = ["merge"];
+    task.assignment.obligations[0].state = "DONE";
+    current.next = {kind:"ACCEPT", id:"NEXT-10", owner:"current", action:"Read the next goal",
+      evidence:"project intake", resumeWhen:"New goal admitted"};
+    current.outbox = "";
+    f.deliver(request.receiptId, "ACCEPT", task.acceptanceEvidence, {scope:"PARENT_DOD", artifact:task.candidate,
+      statusDetail:"MERGED", artifactDisposition:typeof rows === "string" ? rows : JSON.stringify(rows)});
+    const proof = boundReturnReview(f, "ACCEPT");
+    const read = host.readCurrent;
+    host.readCurrent = async () => {
+      const c = await read();
+      return {...c, currentAuthority:{...proof.authority(c.state), review:proof.review,
+        resources:{receipt:request.receiptId, work:c.result.work, owner:c.result.owner, revision:c.result.revision,
+          phase:"merge", evidence:`post-merge reads at ${merge}`,
+          rows:(await observe(baseline)).filter(row => row.id !== omitObservation)}}};
+    };
+    const prior = {state:current.state, outbox:current.outbox};
+    const verdict = structuredClone(task.review.verdict);
+    const result = await applyReturnApplication(request, host);
+    return {...f, prior, result, verdict, review:proof.review};
+  };
+  const withAction = (id, fields) => complete.map(row => row.id === id ? {...row, ...fields} : row);
+  const held = async (rows, reason, options) => {
+    const {result, current, prior, events} = await attempt(rows, options);
+    assert.equal(result.status, "HELD", JSON.stringify(result));
+    assert.equal(result.ownerNext, "RECONCILE_RESOURCES");
+    assert.match(result.reason, reason);
+    assert.deepEqual(events, []);
+    assert.equal(current.state, prior.state);
+    assert.equal(current.outbox, prior.outbox);
+  };
+  const noRemote = complete.filter(row => row.id !== ids.remote);
+  await held(noRemote, /does not cover the observed set/);
+  await held(noRemote, /scope enrolled in the original lease/, {omitObservation:ids.remote});
+  await held("Retained the branch and dirty workspace after merge", /does not cover the observed set/);
+  await held(withAction(ids.remote, {action:"removed"}), /unresolved resource: remote-ref/);
+  await held(withAction(ids.workspace, {action:"accepted"}), /unresolved resource: worktree/);
+  await held(withAction(ids.archive, {action:"removed"}), /unresolved resource: archive/);
+  await held(withAction(ids.workspace, {owner:"unleased-owner"}), /unresolved resource: worktree/);
+  await held(withAction(ids.workspace, {reviewBy:"2000-01-01T00:00:00Z"}), /unresolved resource: worktree/);
+  await held(complete, /existing resource commitment still needs an owner/, {detours:[unresolvedRow]});
+  await held(complete, /existing resource commitment still needs an owner/,
+    {detours:[unresolvedRow.replace("| WORK-1 |","| WORK-1 [DOD] — close actor flow |")]});
+  const {result, current, request, events, verdict, review} = await attempt(complete, {
+    detours:[sourceRow, retainedRow.replace(keep.reason, "old commitment cause")],
+  });
+  assert.equal(result.status, "ACCEPTED", JSON.stringify(result));
+  assert.equal(result.replayAuthorized, false);
+  assert.deepEqual(events, ["state","route"]);
+  assert.match(current.state, /\| WORK-1 .* \| CLOSED \| task-one/);
+  assert.deepEqual(current.taskDisposition.review.verdict, verdict);
+  const detours = current.state.split("## Detours And Recall\n")[1].split("\n## ")[0];
+  assert.ok(!detours.includes(sourceKey), "transferred commitment no longer belongs to the closed lease");
+  assert.deepEqual(detours.split("\n").filter(line => line.startsWith(`| ${retainedKey} |`)), [retainedRow]);
+  const outbox = validateDurableOutbox(current.outbox);
+  assert.deepEqual(outbox.routedReturnIds, [request.receiptId]);
+  assert.equal(outbox.returns.find(row => row.id === verdict.id).sha256,
+    review.sourceSha256);
+  assert.equal(await readFile(dirtyFile, "utf8"), "independent dirty edit\n");
+  await observe(previousBytes);
+
+  await writeFile(scratch, "scratch grew on the next handoff");
+  await held(complete.map(row => row.id === ids.remote ? complete[0] : row), /missing disposition: remote-ref/);
+  await held(complete, /size change not accounted for: temp/, {baseline:null});
+});
+
 test("Return application runs the retained next operation and accepts only the final parent DOD", async t => {
   const {current, host, request, events, hash, deliver} = applicationFixture();
   const dir = await mkdtemp(path.join(tmpdir(), "return-application-"));
@@ -1371,6 +1562,13 @@ test("Return application consumes the child access Return and invokes the separa
   assert.equal((await applyReturnApplication(request, host)).status, "LIMITED");
   assert.equal(readProductionContinuation(current.state).value.id, "NEXT-7");
   current.result.parentWork = "WORK-1";
+  current.taskDisposition.assignment.effects = ["merge"]; // Future parent authority is not a child merge.
+  const read = host.readCurrent;
+  host.readCurrent = async () => {
+    const c = await read();
+    return {...c, currentAuthority:{...returnAuthority(c.state, c.taskDisposition, hash),
+      resources:unaffectedResources(request.receiptId, c.result, "access-brief assignment")}};
+  };
   const applied = await applyReturnApplication(request, host);
   assert.equal(applied.status, "CONTINUED", JSON.stringify(applied));
   assert.equal(applied.observed.owner, "task-one");
