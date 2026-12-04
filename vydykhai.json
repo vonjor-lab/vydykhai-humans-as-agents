@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "name": "vydykhai",
-"version": "2.1.59",
-  "distributionStatus": "LOCAL_RELEASE_CANDIDATE",
+"version": "2.1.60",
+  "distributionStatus": "STABLE",
   "creator": {
     "name": "Alexander Rozhnov",
     "nameRu": "Александр Рожнов",

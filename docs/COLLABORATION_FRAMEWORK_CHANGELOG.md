@@ -1,8 +1,8 @@
 # Collaboration Framework Changelog
 
-## Unreleased
+## 2.1.60 - 2026-12-04
 
-Use the existing work-hygiene check from setup through final review. Local disk and repository observations are not a complete project inventory; missing or contradictory resource coverage cannot certify activation.
+Use the existing work-hygiene check from setup through final review. Local disk and repository observations are not a complete project inventory; missing or contradictory coverage cannot certify activation. Final review binds the affected resource observations. A worker Return points its owner to the existing application step; a partial result is not parent completion.
 
 ## 2.1.59 - 2026-12-04
 

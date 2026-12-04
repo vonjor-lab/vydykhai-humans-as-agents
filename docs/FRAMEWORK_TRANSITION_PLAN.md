@@ -1,6 +1,8 @@
 # Framework Efficiency Transition
 
-Current candidate: use the same resource coverage at setup and update, then only its affected scope on real work. Verify changed-owner evidence at the next natural closure, not with a new product run; field adoption remains unproven.
+## 2.1.60: resource coverage through closure
+
+Use the same resource coverage at setup and update, then only its affected scope on real work. At the next natural closure verify that the consumer still uses the accepted result and every affected resource has a disposition. Reuse the existing independent verdict; field adoption remains unproven until observed.
 
 ## 2.1.59: scoped resource custody
 
