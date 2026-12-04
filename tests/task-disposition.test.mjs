@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { evaluateTaskDisposition, evaluateWorkRouting } from "../scripts/task-continuity.mjs";
 import { runContextTransition } from "../scripts/context-run.mjs";
@@ -19,6 +22,31 @@ const receipt = () => { const r = {boundary:"task-disposition",work:"task",owner
   r.assignment=assignment(r); return r; };
 
 const unsuccessful = id => ({id,hypothesis:"different-"+id,evidence:"original-"+id,outcome:"failed",escalated:false});
+const received = r => ({...r.review.dispatch,work:r.work,revision:r.revision,candidate:r.candidate,
+  status:"RECEIVED",evidence:"reviewer's observed intake"});
+
+test("review custody at the CLI: publication, receipt and verdict remain separate",async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"review-custody-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  const input=path.join(dir,"task.json"), observation=path.join(dir,"observed.json");
+  const r=receipt();r.review.dispatch={actor:"reviewer",receipt:r.review.verdict.id};
+  r.action="accept";r.acceptanceEvidence="accepted proof";r.review.verdict.decision="ACCEPT";
+  const verdict=r.review.verdict, applied=r.review.application;
+  delete r.review.verdict;delete r.review.application;
+  r.review.reviewReadback=received(r); // A sender's entry is not the independent observation.
+  await writeFile(input,JSON.stringify(r));
+  const assess=(code,...extra)=>{
+    const run=spawnSync(process.execPath,[cli,"action-receipt","--input",input,...extra],{encoding:"utf8"});
+    assert.equal(run.status,code,run.stderr);return JSON.parse(run.stdout);
+  };
+  assert.equal(assess(2).ownerNext,"RECONCILE_REVIEW_DELIVERY");
+  await writeFile(observation,JSON.stringify(received(r)));
+  const waiting=assess(2,"--receipt",observation);
+  assert.equal(waiting.ownerNext,"AWAIT_REVIEW_RETURN");assert.equal(waiting.productAccepted,false);
+  r.review.verdict=verdict;r.review.application=applied;await writeFile(input,JSON.stringify(r));
+  assert.equal(assess(0).productAccepted,true);
+});
 
 test("bound review remains with the expected reviewer; only its current Return can be applied",()=>{
   const r=receipt();r.action="accept";r.acceptanceEvidence="accepted proof";r.review.verdict.decision="ACCEPT";
@@ -27,12 +55,20 @@ test("bound review remains with the expected reviewer; only its current Return c
   const fresh=structuredClone(r);
   for(const delta of [{reviewer:"other"},{id:"foreign"},{candidate:"old"},{revision:"old"},{evidence:""}]){
     r.review.verdict={...fresh.review.verdict,...delta};
-    const out=evaluateTaskDisposition(r);assert.equal(out.productAccepted,false);assert.equal(out.ownerNext,"RETURN_REVIEW_GAP");
+    const out=evaluateTaskDisposition(r);assert.equal(out.productAccepted,false);assert.equal(out.ownerNext,"RECONCILE_REVIEW_DELIVERY");
+    assert.equal(evaluateTaskDisposition(r,received(r)).ownerNext,"RETURN_REVIEW_GAP");
   }
   delete r.review.application;r.review.verdict=fresh.review.verdict;
   assert.equal(evaluateTaskDisposition(r).ownerNext,"APPLY_REVIEW_RETURN");
   delete r.review.verdict;
-  const wait=evaluateTaskDisposition(r);assert.equal(wait.ownerNext,"AWAIT_REVIEW_RETURN");
+  const ack=received(r);
+  for (const proof of [undefined, {...ack,status:"SENT"}, {...ack,evidence:""}, {...ack,work:"foreign"},
+    {...ack,revision:"old"}, {...ack,candidate:"other"}, {...ack,receipt:"prior"}, {...ack,actor:r.owner}]) {
+    const pending=evaluateTaskDisposition({...r,review:{...r.review,reviewReadback:ack}},proof);
+    assert.equal(pending.ownerNext,"RECONCILE_REVIEW_DELIVERY");
+    assert.equal(pending.replayAuthorized,false);assert.equal(pending.productAccepted,false);
+  }
+  const wait=evaluateTaskDisposition(r,ack);assert.equal(wait.ownerNext,"AWAIT_REVIEW_RETURN");
   assert.deepEqual(wait.dispatch,r.review.dispatch);assert.equal(wait.productAccepted,false);
   assert.equal(wait.waitArgs,undefined);
   r.review.dispatch.actor=r.authors[0];assert.equal(evaluateTaskDisposition(r).ownerNext,undefined);
@@ -246,10 +282,15 @@ test("activity cannot treat stale revision or delivered consultation as executio
   const legacy=r.review;
   r.review={...legacy,dispatch:{receipt:legacy.verdict.id,actor:legacy.verdict.reviewer},verdict:null,application:null};
   const single=evaluateProductionContinuation(state,activity,{now});
-  assert.equal(single.nextAction,"AWAIT_REVIEW_RETURN");assert.deepEqual(single.reviewDispatch,r.review.dispatch);
+  assert.equal(single.nextAction,"RECONCILE_REVIEW_DELIVERY");assert.deepEqual(single.reviewDispatch,r.review.dispatch);
   const all={...activity,leaseKey:readLeaseActivityScope(state).key,leases:[{...activity.owner,work:r.work}]};
   assert.deepEqual(evaluateLeaseActivity(state,all,{now}).nextActions,
     [{work:r.work,context:r.owner,action:single.nextAction,reviewDispatch:r.review.dispatch}]);
+  activity.owner.reviewReadback=received(r);
+  assert.equal(evaluateProductionContinuation(state,activity,{now}).nextAction,"AWAIT_REVIEW_RETURN");
+  assert.deepEqual(evaluateLeaseActivity(state,all,{now}).nextActions,[]);
+  all.leases[0].reviewReadback=activity.owner.reviewReadback;
+  assert.equal(evaluateLeaseActivity(state,all,{now}).nextActions[0].action,"AWAIT_REVIEW_RETURN");
   all.leases[0].disposition=structuredClone(r);all.leases[0].disposition.review.dispatch.actor="other";
   assert.deepEqual(evaluateLeaseActivity(state,all,{now}).nextActions,[]);
   r.review=legacy;

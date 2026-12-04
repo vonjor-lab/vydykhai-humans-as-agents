@@ -236,7 +236,7 @@ export function evaluateCurrentAssignment(v) {
 }
 
 // Validate a projection of the existing task ledger, not a new ledger or authority.
-export function evaluateTaskDisposition(v) {
+export function evaluateTaskDisposition(v, reviewReadback) {
   const result = (status, reason) => ({status, reason, replayAuthorized:false,
     assurance:"DECLARED_EVIDENCE_ONLY", productAccepted:status === "PASS" && v?.action === "accept"});
   const hold = reason => result("UNVERIFIED", reason);
@@ -304,11 +304,18 @@ export function evaluateTaskDisposition(v) {
   }
   if (r.required) {
     const q = r.verdict, a = r.application;
-    if (boundReview && !q && !a) return {...hold("independent reviewer still owns the expected Return"),
-      ownerNext:"AWAIT_REVIEW_RETURN", dispatch:r.dispatch};
+    // A dispatch identifies the destination. Only receiver-side evidence confirms delivery.
+    const received = boundReview && reviewReadback?.status === "RECEIVED" &&
+      reviewReadback.actor === r.dispatch.actor && reviewReadback.receipt === r.dispatch.receipt &&
+      ["work","revision","candidate"].every(k => reviewReadback[k] === v[k]) && text(reviewReadback.evidence);
+    const undelivered = () => ({...hold("independent verdict unconfirmed; sender retains delivery: if known unsent, use the authorized route once; if uncertain, reconcile without resending; if denied, name the gate"),
+      ownerNext:"RECONCILE_REVIEW_DELIVERY", ...(boundReview ? {dispatch:r.dispatch} : {})});
+    if (!q) return received ? {...hold("reviewer received the candidate; reuse its existing return route"),
+      ownerNext:"AWAIT_REVIEW_RETURN", dispatch:r.dispatch} : undelivered();
     if (boundReview && (!object(q) || q.id !== r.dispatch.receipt || q.reviewer !== r.dispatch.actor ||
         !text(q.evidence) || !["work","revision","candidate","plan","ledger"].every(k => q[k] === v[k]))) {
-      return {...hold("resolve missing or mismatched proof with its reviewer"),ownerNext:"RETURN_REVIEW_GAP",dispatch:r.dispatch};
+      return received ? {...hold("resolve missing or mismatched proof with its reviewer"),
+        ownerNext:"RETURN_REVIEW_GAP",dispatch:r.dispatch} : undelivered();
     }
     if (boundReview && !a && ["ACCEPT","CORRECT","CONSULT"].includes(q.decision)) {
       return {...hold("received review requires owner disposition, not another test"),ownerNext:"APPLY_REVIEW_RETURN",dispatch:r.dispatch};

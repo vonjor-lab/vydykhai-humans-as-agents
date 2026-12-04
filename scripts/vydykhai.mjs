@@ -2501,7 +2501,7 @@ function evaluateExecutionObservation(view, work, orchestrator) {
     // Receiving a completed turn is not another dispatch. Preserve all existing
     // authority checks, but do not lose its Return because route enrollment is missing.
     const {routingRequired, routing, ...withoutRouting} = receipt;
-    const decision = evaluateTaskDisposition(terminalObserved ? withoutRouting : receipt);
+    const decision = evaluateTaskDisposition(terminalObserved ? withoutRouting : receipt, view.reviewReadback);
     if (decision.status !== "PASS") return {...limited(decision.reason, decision.ownerNext ?? "RECONCILE_DISPOSITION"),
       ...(decision.dispatch ? {reviewDispatch:decision.dispatch} : {})};
     if (receipt.action !== "execute") return limited("terminal disposition requires owner routing, not execution", "RECONCILE_DISPOSITION");
@@ -2695,7 +2695,7 @@ export function evaluateLeaseActivity(content, activity, { now = Date.now(), max
       const execution = evaluateExecutionObservation(view, lease.work, scope.orchestrator);
       taskIdentities.push({ work: lease.work, context: view.context, coverage: execution.identityCoverage || "NOT_EVALUATED" });
       if (execution.coverage === "LIMITED") {
-        const resumeActions = execution.nextAction === "RECONCILE_RESUME" || execution.reviewDispatch
+        const resumeActions = ["RECONCILE_RESUME","RECONCILE_REVIEW_DELIVERY"].includes(execution.nextAction) || execution.reviewDispatch
           ? [{work: lease.work, context: view.context, action: execution.nextAction,
               ...(execution.reviewDispatch ? {reviewDispatch:execution.reviewDispatch} : {})}] : [];
         return { ...limited(`${lease.work}: ${execution.reason}`), taskIdentities, nextActions: resumeActions };
@@ -3529,7 +3529,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const workerActivity = flags.codexSpawn && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
     const result = input?.boundary === "storage-write" ? await checkWriteCapacity(input, flags.receipt && await readJson(path.resolve(flags.receipt)))
       : input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
-      : input?.boundary === "task-disposition" ? evaluateTaskDisposition(input) : evaluateResumeReceipt(input);
+      : input?.boundary === "task-disposition" ? evaluateTaskDisposition(input, flags.receipt && await readJson(path.resolve(flags.receipt))) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;
     return;
