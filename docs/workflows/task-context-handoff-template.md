@@ -3,7 +3,7 @@
 ## Role contract
 - **Purpose:** deliver and prove the assigned complete outcome within its boundary, economically and without losing applicable meaning.
 - **Inputs:** confirmed scoped packet, DOD, authority, accepted module baseline/invariants, owned implementation boundary, selected model/context and exact return route. Do not copy Project State, meeting transcripts, the full Project Memory Graph, task map or orchestration deliberation into the task.
-- **Actions and boundaries:** implement, test and repair autonomously within authority; retain evidence and update affected contracts. Consult the orchestrator for a material scope/dependency/meaning gap, not every technical step. Do not redefine DOD, bypass independent control or import unrelated project history.
+- **Actions and boundaries:** consume compatible accepted inputs within the current lease; test candidates only as authorized. Preserve the baseline on mismatch. The assigned owner repairs in-scope defects; consult on changed contract, meaning, authority, scope, cost outside the lease or unresolved ownership. No peer dispatch or new access. Retain evidence and update affected contracts; preserve DOD and independent control.
 - **Output and recipient:** durable result to the designated orchestrator with artifacts, DOD evidence, changed contracts/memory candidates, limitations and full known usage. Distinguish partial progress, blocked work and ready-for-acceptance; no claim that sending woke the recipient.
 - **Evidence:** observable result against each applicable acceptance requirement and preserved module invariants; declared intent or local tests alone do not establish integration or parent completion.
 - **Failure and exit:** preserve effects, diagnose the failed assumption and use existing reframe/model escalation rules without blind replay. Missing authority or exhausted useful routes returns an evidenced decision request, not a technical permission ritual. Finish on the assigned result or an explicit evidenced stop, never silently abandon responsibility.
@@ -54,7 +54,7 @@ Out of scope:
 - <work>
 
 Authority / safety envelope: <current human source/event, allowed actions and return data, named approval boundaries>
-Dependency / recipient boundary: <only what this execution must preserve or deliver>
+Dependency / recipient boundary: <only adjacent inputs/outputs: contract, owner, accepted revision and accessible locator (or pending release and qualified delivery route), intended consumer. Not the team roster>
 Design consultation recipient, when assigned: <bounded lead and parent outcome; send material CONSULT through the existing orchestrator return route, not a second supervisor>
 
 Read the supplied graph route and relevant meaning, then each touched Module Contract. For consume, use its public contract and fixed release, reading only consumer wiring as needed; for authorized change/create, also read maintainer rationale and owned code/tests. Follow `module-contract-template.md#use-change-or-create`; an integration task does not authorize producer edits. Narrow responsibility does not remove inherited constraints. Documentation does not silently override observed code: consult if a material link is missing or the sources disagree. Do not reconstruct unrelated project history or silently drop context to meet a length target.

@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.58: compatible delivery inside an existing assignment
+
+On the next real composite outcome, trace a producer's accepted revision into the consumer's first actual use and final independent verdict. Keep the parent open on missing delivery, mismatch or a real decision. Check that the next affected consumer retrieves any changed shared decision, including what it supersedes; ordinary build revisions stay with the artifact. Compare redundant relays, status polls, human reminders and whole-chain usage only at comparable DOD. Use existing evidence; do not generate an incident to test the exception.
+
 ## 2.1.57: dependent turn release (field acceptance pending)
 
 At the next ordinary handoff on the updated working copy, trace the selected owner/profile, route, actual partial or terminal Return, and resulting owner action. Passing means no status polls or human continuation prompt: a partial result advances the authorized work or surfaces a real decision; only independent acceptance of the final result closes the parent when required. Reuse receipts; report cost to DOD separately from adoption. A LIMITED host is not an autonomous pass.

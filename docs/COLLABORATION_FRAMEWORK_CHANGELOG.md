@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.58 - 2026-12-04
+
+Bind scoped module dependencies in the existing assignment. A compatible accepted release can be consumed without another work order; authorization, Return delivery, shared memory and independent acceptance remain unchanged.
+
 ## 2.1.57 - 2026-12-03
 
 Dispatch does not release a dependent owner turn. Host-event qualification now requires the existing adapter to supply evidence of owner wake-up after turn exit; old event records alone grant no dispatch. Keep the existing bounded route where wake-up is unavailable. Reconcile a missed Return before retrying work. No new hook or observer.
