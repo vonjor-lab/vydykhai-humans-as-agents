@@ -34,9 +34,10 @@ function cli(source, args, env = {}) {
 async function json(file) { return JSON.parse(await readFile(file, "utf8")); }
 async function putJson(file, value) { await writeFile(file, JSON.stringify(value, null, 2) + "\n"); }
 
-async function setVersion(directory, version) {
+async function setVersion(directory, version, distributionStatus = "STABLE") {
   const file = path.join(directory, "vydykhai.json"), manifest = await json(file);
   manifest.version = version;
+  manifest.distributionStatus = distributionStatus;
   await putJson(file, manifest);
 }
 
@@ -246,6 +247,19 @@ test("automatic updates select installed major, independent of executing CLI and
     success(cli(await source(executor), ["update", target], local.env));
     assert.equal((await json(path.join(target, ".vydykhai-lock.json"))).installedVersion, expected);
   }
+});
+
+test("a local candidate requires its explicit source and can return to the stable kit", async () => {
+  const stable = await source("2.0.1"), target = await installed("2.0.1");
+  const rc = await mkdtemp(path.join(root, "rc-"));
+  await cp(stable, rc, {recursive:true});
+  await setVersion(rc, "2.0.1", "LOCAL_RELEASE_CANDIDATE");
+  success(cli(rc, ["update", target, "--from", rc]));
+  assert.equal((await json(path.join(target, "vydykhai.json"))).distributionStatus, "LOCAL_RELEASE_CANDIDATE");
+  const before = await tree(target);
+  await refusedUnchanged(target, cli(target, ["update", target]), before, /requires the extracted RC source/);
+  success(cli(stable, ["update", target, "--from", stable]));
+  assert.equal((await json(path.join(target, "vydykhai.json"))).distributionStatus, "STABLE");
 });
 
 test("missing, wrong-major and regressed 2.x channels never fall back or modify the target", async () => {

@@ -105,6 +105,8 @@ test('local CLI binds the original assignment and actual worker before its immut
   const observed=x.cli(args,input);
   assert.equal(observed.status,'RETURN',observed.reason);
   assert.deepEqual(observed.changed,[[receipt,'CHECKPOINT_READY']]);
+  const application={args:['action-receipt','--input'],boundary:'return-application',receiptId:receipt};
+  assert.deepEqual(observed.returnApplication,application);
   assert.equal(observed.replayAuthorized,false);
   const stored=await readFile(x.claim,'utf8');
   assert.deepEqual(JSON.parse(stored),{owner,receipt,deadline:x.plan.deadline,outerBudgetMs:x.plan.outerBudgetMs,
@@ -113,7 +115,10 @@ test('local CLI binds the original assignment and actual worker before its immut
   assert.match(x.cli(args,{handoff,binding:{...binding,workerThreadId:'other-thread'}}).reason,/another dispatch or binding/);
   x.plan.outerBudgetMs++;
   await x.publish();
-  assert.equal(x.cli(args,input).status,'APPLICATION_PENDING');
+  const pending=x.cli(args,input);
+  assert.equal(pending.status,'APPLICATION_PENDING');
+  assert.deepEqual(pending.returnApplication,application);
+  assert.equal(pending.replayAuthorized,false);
   assert.equal(await readFile(x.claim,'utf8'),stored);
   assert.match(x.launch().reason,/already claimed/);
 });
@@ -149,6 +154,7 @@ test('local CLI does not observe a Return from a different actual worker',async 
   await x.returned(JSON.stringify([x.plan.work,x.plan.revision,x.plan.actor,'foreign-thread']));
   const refused=x.cli(input.handoff.args,input);
   assert.equal(refused.status,'LIMITED');assert.match(refused.reason,/source does not match/);
+  assert.equal(refused.returnApplication,undefined);
   const state=JSON.parse(await readFile(path.join(x.dir,'guard-foreground.json'),'utf8'));
   assert.deepEqual(state.seen,[]);
 });

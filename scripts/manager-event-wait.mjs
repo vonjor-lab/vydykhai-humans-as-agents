@@ -263,7 +263,7 @@ export async function waitForReturn(project,receipt,owner,parse,input,readContin
     return result(r.status,{...(r.changed?{changed:r.changed}:{}),
       ...(r.application?{application:r.application}:{}),
       ...(r.assurance?{assurance:r.assurance}:{}),view:plan.view,
-      ...(plan.reviewDispatch && ['RETURN','APPLICATION_PENDING'].includes(r.status)?
+      ...((localReturn || plan.reviewDispatch) && ['RETURN','APPLICATION_PENDING'].includes(r.status)?
         {returnApplication:{args:['action-receipt','--input'],boundary:'return-application',receiptId:receipt}}:{}),
       replayAuthorized:false});
   };
