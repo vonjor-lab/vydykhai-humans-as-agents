@@ -12,6 +12,8 @@ Goal: turn a raw or changed product topic into an approved epic brief and execut
 
 Before a new task, new thread or material resume, use the plan, module contracts and retained-work record to check overlap by outcome, producer or consumer, not by branch name. No overlap: proceed without a repository sweep. On overlap, before branching or editing, identify the accepted integration base and previous candidate. Reuse a compatible line, salvage named changes onto the current base, or park/reject the old line. A historical baseline is valid for isolated reproduction, not automatically for delivery. Put the decision in the existing lease/brief; unknown compatibility blocks only the overlapping change.
 
+Before provisioning anything, bind just the affected [resources](framework-orchestrator.md#work-hygiene-check) to the same lease: reuse the shared baseline, identify the disposable scope, its owner and exit. No per-task global audit.
+
 Read the current Project State control snapshot and `DOD Control Line` first, then:
 
 - latest explicit human decision;

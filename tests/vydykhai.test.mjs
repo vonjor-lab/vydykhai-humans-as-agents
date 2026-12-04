@@ -957,7 +957,7 @@ test("bound review Return application requires the authenticated claim and exact
 });
 
 test("bound review accepts only the distinct parent Return, not the review receipt", async () => {
-  const f = applicationFixture(), {current, host, request, events} = f;
+  const f = applicationFixture({resources:{phase:"unaffected", ids:[]}}), {current, host, request, events} = f;
   const task = current.taskDisposition;
   task.action = "accept";
   task.candidate = finalCommit;
@@ -969,10 +969,17 @@ test("bound review accepts only the distinct parent Return, not the review recei
   current.outbox = "";
   f.deliver(request.receiptId, "ACCEPT", task.acceptanceEvidence, {scope:"PARENT_DOD", artifact:task.candidate});
   const proof = boundReturnReview(f,"ACCEPT"), read = host.readCurrent;
+  let observed = false;
   host.readCurrent = async () => {
     const c = await read();
-    return {...c,currentAuthority:proof.boundAuthority(c.state)};
+    const currentAuthority = proof.boundAuthority(c.state);
+    if (!observed) delete currentAuthority.resources;
+    return {...c,currentAuthority};
   };
+  const unobserved = await applyReturnApplication(request,host);
+  assert.equal(unobserved.ownerNext, "RECONCILE_RESOURCES", "an empty plan is not a final observation");
+  assert.deepEqual(events,[]);
+  observed = true;
   const wrong = await applyReturnApplication({...request,receiptId:proof.review.claim.receipt},host);
   assert.equal(wrong.status,"HELD");
   assert.deepEqual(events,[]);
@@ -1385,7 +1392,7 @@ test("isolated Git merge handoff requires complete live resource disposition bef
   const sourceRow = `| ${sourceKey} | WORK-1 | ${ids.workspace}: dirty changes | hand off by ${keep.reviewBy} | task-one; Return prior-return | OPEN |`;
   const unresolvedKey = resourceCommitmentId("WORK-1", "monitor:prior-follow-up");
   const unresolvedRow = `| ${unresolvedKey} | WORK-1 | monitor:prior-follow-up: still running | stop after follow-up by ${keep.reviewBy} | task-one; Return prior-return | OPEN |`;
-  const attempt = async (rows, {baseline = previousBytes, omitObservation, detours} = {}) => {
+  const attempt = async (rows, {baseline = previousBytes, omitObservation, detours, replaceObservation} = {}) => {
     const f = applicationFixture({resources:{phase:"merge", ids:Object.values(ids)}, detours});
     const {current, host, request} = f;
     current.state = current.state.replace("| WORK-OTHER | STARTED", "| WORK-OTHER [MAINT] resource owner | STARTED");
@@ -1402,13 +1409,16 @@ test("isolated Git merge handoff requires complete live resource disposition bef
     f.deliver(request.receiptId, "ACCEPT", task.acceptanceEvidence, {scope:"PARENT_DOD", artifact:task.candidate,
       statusDetail:"MERGED", artifactDisposition:typeof rows === "string" ? rows : JSON.stringify(rows)});
     const proof = boundReturnReview(f, "ACCEPT");
+    const resources = async () => ({receipt:request.receiptId, work:current.result.work, owner:current.result.owner,
+      revision:current.result.revision, phase:"merge", evidence:`post-merge reads at ${merge}`,
+      rows:(await observe(baseline)).filter(row => row.id !== omitObservation)});
+    task.review.verdict.resourcesSha256 = f.hash(canonicalJson(await resources()));
+    proof.review.verdictSha256 = f.hash(canonicalJson(task.review.verdict));
     const read = host.readCurrent;
     host.readCurrent = async () => {
-      const c = await read();
-      return {...c, currentAuthority:{...proof.authority(c.state), review:proof.review,
-        resources:{receipt:request.receiptId, work:c.result.work, owner:c.result.owner, revision:c.result.revision,
-          phase:"merge", evidence:`post-merge reads at ${merge}`,
-          rows:(await observe(baseline)).filter(row => row.id !== omitObservation)}}};
+      const c = await read(), observed = await resources();
+      if (replaceObservation) observed.evidence = "unreviewed replacement";
+      return {...c, currentAuthority:{...proof.authority(c.state), review:proof.review, resources:observed}};
     };
     const prior = {state:current.state, outbox:current.outbox};
     const verdict = structuredClone(task.review.verdict);
@@ -1426,6 +1436,9 @@ test("isolated Git merge handoff requires complete live resource disposition bef
     assert.equal(current.outbox, prior.outbox);
   };
   const noRemote = complete.filter(row => row.id !== ids.remote);
+  const replaced = await attempt(complete, {replaceObservation:true});
+  assert.equal(replaced.result.status,"HELD"); assert.deepEqual(replaced.events,[]);
+  assert.match(replaced.result.reason,/current resource observation/);
   await held(noRemote, /does not cover the observed set/);
   await held(noRemote, /scope enrolled in the original lease/, {omitObservation:ids.remote});
   await held("Retained the branch and dirty workspace after merge", /does not cover the observed set/);

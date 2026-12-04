@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync, spawnSync} from "node:child_process";
-import {mkdtemp, realpath, rm, writeFile, symlink, readFile} from "node:fs/promises";
+import {mkdtemp, realpath, rm, writeFile, symlink, readFile, readdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -163,6 +163,29 @@ test("doctor CLI keeps branch evidence separate from kit integrity and renders c
   assert.equal(report.branchBase.current.status, "MERGED");
   assert.equal(report.branchBase.current.ahead, 0);
   assert.equal(report.branchBase.refCounts.liveRemoteHeads, null);
+  assert.equal(report.resourceInventory.status, "NOT_OBSERVED");
+  assert.ok(BigInt(report.workspaceSpace.availableBytes) >= 0n);
+  const lab = await mkdtemp(path.join(root, "lab-"));
+  for (const id of ["baseline","retired-run"]) await writeFile(path.join(lab,id), id);
+  const input = {checkpoint:{receiptId:"run-1",resources:{phase:"run",ids:["output:baseline","output:expected"]}},
+    resources:{receipt:"run-1",phase:"run",evidence:"scoped store listing",
+      rows:(await readdir(lab)).map(id => ({id:"output:"+id,state:"present",evidence:"store listing"}))}};
+  const file = path.join(root,"inventory.json");
+  const inspect = async () => {
+    await writeFile(file,JSON.stringify(input));
+    const result = run("doctor",root,"--offline","--input",file,"--json");
+    assert.equal(result.status,0,result.stderr);
+    const value = JSON.parse(result.stdout);
+    assert.equal(value.ok,true,"resource advice is independent of kit integrity");
+    return value.resourceInventory;
+  };
+  assert.deepEqual(await inspect(),{status:"SCOPE_DIFFERS",unexpected:["output:retired-run"],unobserved:["output:expected"],unknown:[]});
+  assert.equal(await readFile(path.join(lab,"retired-run"),"utf8"),"retired-run");
+  input.checkpoint.resources.ids = input.resources.rows.map(r => r.id);
+  input.resources.rows.find(r => r.id === "output:retired-run").state = "unknown";
+  assert.deepEqual(await inspect(),{status:"UNKNOWN_STATE",unexpected:[],unobserved:[],unknown:["output:retired-run"]});
+  input.resources.receipt="stale";
+  assert.deepEqual(await inspect(),{status:"NOT_COMPARED"});
   const unknown = run("doctor", root, "--offline", "--accepted-base", "refs/heads/missing", "--json");
   assert.equal(unknown.status, 0, unknown.stderr);
   assert.equal(JSON.parse(unknown.stdout).branchBase.comparison.status, "UNKNOWN");

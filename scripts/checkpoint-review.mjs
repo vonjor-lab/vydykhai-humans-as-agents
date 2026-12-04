@@ -14,6 +14,21 @@ export function validResourceScope(plan) {
     concrete(id) && /^(?:local-ref|remote-ref|worktree|archive|output|temp|runtime|monitor|context|pr):\S/.test(id));
 }
 
+// Compare the two existing exports. Matching names do not prove that the owner enumerated every store.
+export function compareResourceInventory(checkpoint, observation) {
+  const plan = checkpoint?.resources, rows = observation?.rows;
+  if (!validResourceScope(plan) || !concrete(checkpoint.receiptId) || observation?.receipt !== checkpoint.receiptId ||
+      observation.phase !== plan.phase || !concrete(observation.evidence) || !Array.isArray(rows) || rows.length > 128 ||
+      rows.some(r => !concrete(r?.id) || !concrete(r.evidence) || !["absent","present","unknown"].includes(r.state)) ||
+      new Set(rows.map(r => r.id)).size !== rows.length) return {status:"NOT_COMPARED"};
+  const observed = new Set(rows.map(r => r.id)), expected = new Set(plan.ids);
+  const unexpected = rows.filter(r => !expected.has(r.id)).map(r => r.id);
+  const unobserved = plan.ids.filter(id => !observed.has(id));
+  const unknown = rows.filter(r => r.state === "unknown").map(r => r.id);
+  const status = unexpected.length || unobserved.length ? "SCOPE_DIFFERS" : unknown.length ? "UNKNOWN_STATE" : "MATCHED_IN_SCOPE";
+  return {status, unexpected, unobserved, unknown};
+}
+
 // A deadline observes a missing receipt or unsettled checkpoint, never runtime.
 // The adapter authenticates sources and delivery; this pure classifier grants neither.
 export function classifyCheckpointReviews({ leases, orchestrator, outbox }, {

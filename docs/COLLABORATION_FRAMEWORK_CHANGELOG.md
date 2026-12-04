@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## Unreleased
+
+Use the existing work-hygiene check from setup through final review. Local disk and repository observations are not a complete project inventory; missing or contradictory resource coverage cannot certify activation.
+
 ## 2.1.59 - 2026-12-04
 
 Apply the existing work-hygiene decision at closure: reconcile only affected resources and keep deferred work owned and visible. Before a constrained write, the existing action receipt checks the actual target volume and service allowance. No hook, background scan, deletion authority or repeat acceptance.

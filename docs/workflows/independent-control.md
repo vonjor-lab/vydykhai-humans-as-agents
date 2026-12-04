@@ -58,7 +58,7 @@ Technical verification still occurs before owning acceptance. It does not replac
 When the ordinary risk decision or an explicit requirement calls for final REVIEW, obtain fresh independent acceptance of the complete useful Candidate before delivery readiness. The reviewer reads applicable originals, exact current artifact, successful and negative technical evidence, unresolved findings and required documentation; owner or executor assertions alone are insufficient. Missing or stale evidence keeps readiness pending. The orchestrator consumes that scoped result and integrates meaning and retention; it does not take over implementation or require a second identical review. Owning acceptance, human acceptance, merge and deployment retain their separate authority. The protected host enrollment below remains mandatory where that route is adopted.
 
 The orchestrator first consumes the exact producer Return, judges the promised
-result and records actual memory, map, tracker and custody changes. Retain failed
+result and records actual memory, map, tracker and custody changes. For a resource-changing outcome, the same reviewer checks [the affected dispositions](accept-work.md#6-finish-in-the-task-context) against the owner's environment evidence; do not inventory unrelated services. Retain failed
 writes as pending obligations. Do not substitute a promise to update later, copy a
 producer Return into a new author identity, or accept a whole parent from a slice.
 

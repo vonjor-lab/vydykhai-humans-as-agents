@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { assessTeamSync } from "./team-sync.mjs";
+import { compareResourceInventory } from "./checkpoint-review.mjs";
 
 const stable = value => JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -8,6 +9,39 @@ import {validVersion as version,compareVersions as compare} from "./framework-ve
 
 const roleReference = v => typeof v === "string" && v.length > 0 && v === v.trim() &&
   !/^(unknown|pending|tbd|n\/a|null|undefined)$/i.test(v);
+
+// Coverage of the existing work-hygiene check, not an inventory of individual assets.
+const resourceAreas = ["delivery","workspace","runtime","storage","runs","records"];
+const sourceList = xs => Array.isArray(xs) && xs.length <= 128 && new Set(xs).size === xs.length &&
+  xs.every(x => typeof x === "string" && /^[^\s@]{1,160}@[^\s@]{1,160}$/.test(x) && x.split("@").every(roleReference));
+export function resourceCoverageBinding(sources) {
+  if (!sources || typeof sources !== "object" || Array.isArray(sources) ||
+      !Object.values(sources).every(sourceList)) return null;
+  return hash(Object.fromEntries(Object.entries(sources).map(([k,v]) => [k,[...v].sort()])));
+}
+function resourceCoverage(areas, sources, binding, actual) {
+  const ref = v => roleReference(v) && !/[\r\n]/.test(v) && !/^(?:none|not checked|unverified)$/i.test(v);
+  const keys = new Set([...resourceAreas, ...Object.keys(sources ?? {}), ...Object.keys(areas ?? {})]);
+  const bound = Boolean(binding) && binding === resourceCoverageBinding(sources);
+  const missing = [], drift = [];
+  for (const key of keys) {
+    if (!/^[a-z][a-z0-9-]{0,47}$/.test(key)) { missing.push("unmapped-area"); continue; }
+    const row = areas?.[key], expected = sources?.[key];
+    const sample = row && Object.hasOwn(row,"inventory") ? compareResourceInventory(row.inventory?.checkpoint,row.inventory?.resources).status : null;
+    if (sample === "SCOPE_DIFFERS" || (row?.status === "DRIFT" && ref(row.evidence))) drift.push(key);
+    else if (!bound || !sourceList(expected) || !ref(row?.evidence) ||
+      (row.status === "NOT_APPLICABLE" ? key === "workspace" || expected.length || sample || !ref(row.reason) ||
+        (row.sources !== undefined && (!sourceList(row.sources) || row.sources.length)) :
+        row.status !== "CHECKED" || !expected.length || !sourceList(row.sources) || (sample && sample !== "MATCHED_IN_SCOPE"))) missing.push(key);
+    else if (row.status === "CHECKED") {
+      for (const name of expected) if (!row.sources.includes(name)) missing.push(key + "/" + name);
+      for (const name of row.sources) if (!expected.includes(name)) drift.push(key + "/" + name);
+    }
+  }
+  if (actual === "SCOPE_DIFFERS") drift.push("compared-scope");
+  else if (actual && !["NOT_OBSERVED","MATCHED_IN_SCOPE"].includes(actual)) missing.push("compared-scope");
+  return {missing, drift};
+}
 
 export function managerRoleBinding(observation) {
   if (!observation || !["manager","work","revision","turn"].every(k => roleReference(observation[k])) ||
@@ -28,7 +62,7 @@ export function assessUpdateAcceptance(target, receipt) {
   }
   const matching = version(target?.version) && filled(target?.sourceRevision) &&
     target.sourceRevision !== "unknown" && receipt?.version === target.version && receipt?.sourceRevision === target.sourceRevision;
-  const localChecks = new Set(["installation", "manager", "productive-resumption"]);
+  const localChecks = new Set(["installation", "manager", "work-hygiene", "productive-resumption"]);
   const workspaceMatches = target?.workspace === undefined ||
     filled(target.workspace) && receipt?.workspace === target.workspace;
   const checks = ids.map(id => {
@@ -41,6 +75,13 @@ export function assessUpdateAcceptance(target, receipt) {
       ? row.status : "NOT_CHECKED";
     if (status === "NOT_APPLICABLE" && (id === "installation" || !filled(row.reason))) status = "NOT_CHECKED";
     if (id === "installation" && target.integrity === false) status = "NOT_DONE";
+    let coverage;
+    if (id === "work-hygiene") {
+      coverage = resourceCoverage(current ? row.areas : undefined, current ? receipt.resourceSources : undefined,
+        current ? row.binding : null, target.resourceInventory?.status);
+      if (coverage.drift.length) status = "NOT_DONE";
+      else if ((coverage.missing.length || status === "NOT_APPLICABLE") && status !== "NOT_DONE") status = "NOT_CHECKED";
+    }
     const workerMismatch = id === "participants" && target.workerCheck !== undefined &&
       target.workerCheck?.status !== "KIT_MATCH";
     if (workerMismatch) status = ["UPDATE_REQUIRED", "REVIEW_REQUIRED", "BLOCKED"].includes(target.workerCheck?.status)
@@ -72,9 +113,11 @@ export function assessUpdateAcceptance(target, receipt) {
       }
     }
     return { id, status, evidence: row?.evidence || null, owner: row?.owner || null,
+      ...(coverage ? {coverage} : {}),
       ...(id === "manager" ? {roleCoverage} : {}),
       next: row?.next || null, reason: !localMatch ? "MISSING_OR_STALE_WORKSPACE" : workerMismatch
-        ? target.workerCheck?.reason || "WORKER_KIT_NOT_CONFIRMED" : !current ? "MISSING_OR_STALE_BINDING" : roleReason || row?.reason || null };
+        ? target.workerCheck?.reason || "WORKER_KIT_NOT_CONFIRMED" : !current ? "MISSING_OR_STALE_BINDING"
+        : coverage?.drift.length ? "RESOURCE_DRIFT" : coverage?.missing.length ? "RESOURCE_COVERAGE_INCOMPLETE" : roleReason || row?.reason || null };
   });
   return { status: checks.every(r => ["CONFIRMED", "NOT_APPLICABLE"].includes(r.status))
     ? "DOCUMENTED_COMPLETE" : "INCOMPLETE", checks,

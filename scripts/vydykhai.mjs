@@ -24,10 +24,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { canonicalJson, compileExecutableBrief, validateApplicationReceipt } from "./memory-brief.mjs";
 import { runContextFile } from "./context-run.mjs";
-import { checkWriteCapacity } from "./resource-capacity.mjs";
+import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.mjs";
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
-import { classifyCheckpointReviews, validResourceScope } from "./checkpoint-review.mjs";
+import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
 import { evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
@@ -64,8 +64,8 @@ function usage() {
   return `Vydykhai framework manager
 
 Usage:
-  node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>]
-  node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--accepted-base <commit-id|refs/...>] [--receipt <transition-export.json>] [--json]
+  node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>] [--receipt <transition-export.json>]
+  node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--accepted-base <commit-id|refs/...>] [--receipt <transition-export.json>] [--input <resource-exports.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
   node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>] [--activity <host-evidence.json>]   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
@@ -78,7 +78,7 @@ Usage:
     from the durable outbox parser and SHA-256 of the canonical verdict JSON. Hashes do not prove authorship.
     Parent ACCEPT requires an exact git:<commit> or sha256:<artifact> candidate in the parent Return,
     verdict.finalReturnSha256 from that Return block, and verdict.effectsSha256 from canonical JSON
-    of the current assignment.effects manifest (null if absent), not from the commit.
+    of assignment.effects (null if absent). For affected resources bind resourcesSha256 to canonical JSON of currentAuthority.resources.
   node scripts/vydykhai.mjs action-receipt --input <active-work.json> --state <prior.md> --graph <graph.md> --outbox <outbox.md> --receipt <native-evidence.json> --candidate <candidate.md>
   node scripts/vydykhai.mjs action-receipt --input <active-work-restore.json> --state <latest.md> --receipt <historical-accepted.md> --graph <graph.md> --outbox <outbox.md> --candidate <restored.md>
   node scripts/vydykhai.mjs action-receipt --input <observed-correction.json> --state <ready.md> --graph <graph.md> --outbox <outbox.md> --receipt <authority.json> --expect-state-sha <ready-sha256> --candidate <working.md>
@@ -840,6 +840,7 @@ async function doctor(targetRoot, { offline = false, acceptedBase = null } = {})
     updateAvailable: Boolean(upstreamVersion && compareVersions(upstreamVersion, installedVersion) > 0),
     sourceRevision: lock?.sourceRevision || (await sourceRevision(targetRoot)),
     branchBase: await observeBranchBase(targetRoot, acceptedBase),
+    workspaceSpace: await observeWorkspaceSpace(targetRoot),
     agentProfilePolicy: manifest.defaultAgentProfile,
     agentRoutingPolicy: manifest.agentRoutingPolicy,
     orchestratorAdvisoryPolicy: manifest.orchestratorAdvisoryPolicy,
@@ -864,6 +865,43 @@ async function doctor(targetRoot, { offline = false, acceptedBase = null } = {})
   };
 }
 
+async function workspaceEvidence(flags, setup) {
+  const receipt = flags.receipt ? await readJson(path.resolve(flags.receipt)) : undefined;
+  if (receipt !== undefined) assessUpdateAcceptance({}, receipt);
+  const inventory = flags.input ? await readJson(path.resolve(flags.input)) : null;
+  const resourceInventory = flags.input ? compareResourceInventory(inventory?.checkpoint, inventory?.resources) : {status:"NOT_OBSERVED"};
+  if (setup && resourceInventory.status === "NOT_COMPARED") throw Error("Invalid or unbound resource inventory; installation unchanged");
+  return {receipt, resourceInventory};
+}
+
+async function checkInstalledWorkspace(target, flags, {receipt, resourceInventory}, setup = false) {
+  const result = await doctor(target, {...flags, offline:setup || flags.offline});
+  result.resourceInventory = resourceInventory;
+  result.updateAcceptance = assessUpdateAcceptance({version:result.installedVersion, sourceRevision:result.sourceRevision,
+    integrity:result.ok, workspace:await realpath(target), resourceInventory:result.resourceInventory},
+    receipt);
+  if (!result.ok) process.exitCode = 1;
+  else if (flags.receipt && result.updateAcceptance.status !== "DOCUMENTED_COMPLETE") process.exitCode = 2;
+  if (setup) printResourceHealth(result);
+  return result;
+}
+
+function printResourceHealth(result) {
+  const {status, coverage} = result.updateAcceptance.checks.find(c => c.id === "work-hygiene");
+  console.log(`Work hygiene: ${status}; unverified: ${coverage.missing.join(", ") || "none"}; drift: ${coverage.drift.join(", ") || "none"}.`);
+  if (status !== "CONFIRMED") console.log("Setup or environment owner: reconcile listed gaps at the next safe checkpoint (framework-activation.md#resource-coverage).");
+  const space = result.workspaceSpace;
+  console.log(`Workspace volume: ${space.status}${space.availableBytes === null ? "" : ` (${space.availableBytes} bytes available)`}.`);
+  if (space.status !== "NO_LOW_SPACE_SIGNAL") console.log("Work Hygiene Check: reconcile actual storage and consumers with retained work; no cleanup authorized by this reading.");
+  const inventory = result.resourceInventory;
+  if (inventory) {
+    console.log(`Resource inventory: ${inventory.status} (supplied scope only; not removal authority).`);
+    for (const key of ["unexpected","unobserved","unknown"]) if (inventory[key]?.length) {
+      console.log(`  ${key}: ${inventory[key].slice(0,5).join(", ")} (${inventory[key].length} total)`);
+    }
+  }
+}
+
 function printDoctor(result, asJson) {
   if (asJson) {
     console.log(JSON.stringify(result, null, 2));
@@ -871,6 +909,7 @@ function printDoctor(result, asJson) {
   }
   console.log(`Vydykhai ${result.installedVersion} (${result.mode})`);
   console.log(`Integrity: ${result.ok ? "OK" : "FAILED"}`);
+  printResourceHealth(result);
   const {refCounts, checkoutCounts, acceptedBase, comparison, current} = result.branchBase;
   const refs = refCounts ? `${refCounts.localHeads} local heads, ${refCounts.cachedRemoteHeads} cached remote-tracking refs, ${refCounts.symbolicRefs} symbolic refs` : "ref counts unknown";
   console.log(`Branch inventory: ${refs}; live remote not checked.`);
@@ -1743,6 +1782,11 @@ function finalReturnReviewIssue(current, source) {
       verdict.effectsSha256 !== sha256(canonicalJson(task.assignment?.effects ?? null))) {
     return "final independent review must cover the exact owner Return, immutable candidate and effect scope";
   }
+  const resources = current.currentAuthority.resources;
+  if ((resources && resources.phase !== "unaffected") || Object.hasOwn(verdict, "resourcesSha256")) {
+    if (!resources || verdict.resourcesSha256 !== sha256(canonicalJson(resources)))
+      return "final independent review does not cover the current resource observation";
+  }
   return null;
 }
 
@@ -1777,7 +1821,7 @@ function resourceReturnIssue(current, source, leases, closingWork, commitments, 
   const scope = authority?.resources;
   const plan = checkpoint?.resources;
   const markedMerge = plan?.phase === "merge" || source.statusDetail === "MERGED";
-  if (!scope && !markedMerge && checkpoint?.receiptId === source.id &&
+  if (!scope && !closingWork.length && !markedMerge && checkpoint?.receiptId === source.id &&
       plan?.phase === "unaffected" && validResourceScope(plan)) return null;
   if (!currentNativeAuthority(authority, current.state, task) ||
       scope?.receipt !== source.id || scope.work !== result.work || scope.revision !== result.revision || scope.owner !== result.owner ||
@@ -1786,20 +1830,15 @@ function resourceReturnIssue(current, source, leases, closingWork, commitments, 
   if (markedMerge && scope.phase !== "merge") return "merge requires post-merge observations";
   if (!Object.hasOwn(checkpoint ?? {}, "resources") && scope.phase === "unaffected" && !scope.rows.length &&
       concreteLine(scope.priorEvidence)) return null;
-  if (!validResourceScope(plan) || checkpoint.receiptId !== source.id || plan.phase !== scope.phase ||
-      plan.ids.length !== scope.rows.length)
+  const inventory = compareResourceInventory(checkpoint, scope);
+  if (inventory.status === "NOT_COMPARED" || inventory.status === "SCOPE_DIFFERS")
     return "resource observations do not cover the scope enrolled in the original lease";
   if (scope.phase === "unaffected") return null;
   let rows;
   try { rows = JSON.parse(source.fields["Artifact disposition"]); } catch {}
   if (!Array.isArray(rows) || rows.length !== scope.rows.length) return "resource disposition does not cover the observed set";
-  const seen = new Set();
   for (const fact of scope.rows) {
-    if (!fact || !concreteLine(fact.id) || !plan.ids.includes(fact.id) || !concreteLine(fact.evidence) ||
-        !["present","absent","unknown"].includes(fact.state)) return "invalid resource observation";
     const kind = fact.id.split(":",1)[0];
-    if (seen.has(fact.id)) return "ambiguous resource identity";
-    seen.add(fact.id);
     const row = rows.find(r => r?.id === fact.id);
     if (!row) return "missing disposition: " + fact.id;
     const keyFor = work => "RESOURCE-" + sha256(canonicalJson([resourceWorkKey(work),fact.id]));
@@ -3407,23 +3446,20 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     if (!positionals[0]) throw new Error(`install requires a target repository\n\n${usage()}`);
     const target = path.resolve(positionals[0]);
     if (!existsSync(target)) throw new Error(`Target repository does not exist: ${target}`);
+    const evidence = await workspaceEvidence(flags, true);
     const result = await installFrom(SCRIPT_ROOT, target, flags);
     console.log(`Installed Vydykhai ${result.manifest.version} into ${target}`);
     console.log(`Managed files: ${result.files.length}; project-specific files were preserved.`);
     printAdoption(result.lock.adoptionPlan);
     await reportGuardSetup(target, result, flags);
+    await checkInstalledWorkspace(target, flags, evidence, true);
     return;
   }
 
   if (command === "doctor") {
     const target = path.resolve(positionals[0] || process.cwd());
-    const result = await doctor(target, flags);
-    result.updateAcceptance = assessUpdateAcceptance({ version: result.installedVersion, sourceRevision: result.sourceRevision,
-      integrity: result.ok, workspace: await realpath(target) },
-      flags.receipt ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : undefined);
+    const result = await checkInstalledWorkspace(target, flags, await workspaceEvidence(flags, false));
     printDoctor(result, flags.json);
-    if (!result.ok) process.exitCode = 1;
-    else if (flags.receipt && result.updateAcceptance.status !== "DOCUMENTED_COMPLETE") process.exitCode = 2;
     return;
   }
 
@@ -3614,6 +3650,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   if (command === "update") {
     const target = path.resolve(positionals[0] || process.cwd());
     if (flags.approveTransition !== null && !flags.from) throw new Error("--approve-transition requires explicit --from for update");
+    const evidence = await workspaceEvidence(flags, true);
     let source = flags.from ? path.resolve(flags.from) : null;
     let temporary = null;
     let automaticMajor = null;
@@ -3648,6 +3685,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       else if (result.manifest.projectGuardPolicy) {
         console.log(`Project Guard: LIMITED (kit copied; setup not run). ${sourceCli}`);
       }
+      await checkInstalledWorkspace(targetRoot, flags, evidence, true);
     } finally {
       if (temporary) await rm(temporary.parent, { recursive: true, force: true });
     }

@@ -1,18 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, realpathSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { assessUpdateAcceptance, managerRoleBinding } from "../scripts/adoption-plan.mjs";
+import { assessUpdateAcceptance, managerRoleBinding, resourceCoverageBinding } from "../scripts/adoption-plan.mjs";
 const target = { version: "2.1.18", sourceRevision: "accepted-commit" };
 const ids = assessUpdateAcceptance(target).checks.map(r => r.id);
 function receipt() {
-  return { schema: "vydykhai.update-acceptance.v1", ...target, stateEvidence: "state/readback",
-    currentBindings: Object.fromEntries(ids.map(id => [id, "current-" + id])),
-    checks: ids.map(id => ({ id, status: "CONFIRMED", binding: "current-" + id,
-      evidence: "native/" + id, owner: "root" })) };
+  const resourceSources = {delivery:["checkout@v1","provider@v2"],workspace:["host@v1"],runtime:["vm@v1"],
+    storage:["bucket@v1"],runs:["jobs@v1"],records:["database@v1"]};
+  const binding = id => id === "work-hygiene" ? resourceCoverageBinding(resourceSources) : "current-" + id;
+  return { schema: "vydykhai.update-acceptance.v1", ...target, stateEvidence: "state/readback", resourceSources,
+    currentBindings: Object.fromEntries(ids.map(id => [id, binding(id)])),
+    checks: ids.map(id => ({ id, status: "CONFIRMED", binding: binding(id),
+      evidence: "native/" + id, owner: "root", ...(id === "work-hygiene" ? {areas:Object.fromEntries(
+        Object.entries(resourceSources).map(([area,sources]) => [area,{status:"CHECKED",sources:[...sources],evidence:"listing/"+area}]))} : {}) })) };
 }
 test("missing evidence leaves all eight obligations unconfirmed", () => {
   const r = assessUpdateAcceptance(target);
@@ -22,6 +26,40 @@ test("complete receipt is documentary, not host verification", () => {
   const r = assessUpdateAcceptance(target, receipt());
   assert.equal(r.status, "DOCUMENTED_COMPLETE"); assert.match(r.assurance, /NOT_HOST/);
   assert.equal(r.checks.find(r=>r.id==="manager").roleCoverage,"NOT_REQUESTED");
+});
+
+test("resource coverage cannot be waived globally, guessed from Git, or override observed drift", () => {
+  const r=receipt(), row=r.checks.find(c=>c.id==="work-hygiene");
+  const evaluated=extra=>assessUpdateAcceptance({...target,...extra},r).checks.find(c=>c.id===row.id);
+  row.areas.delivery.sources.pop();
+  assert.deepEqual(evaluated().coverage.missing,["delivery/provider@v2"]);
+  row.areas.delivery.sources.push("provider@v2");
+  delete row.areas.records;
+  assert.deepEqual(evaluated().coverage.missing,["records"]);
+  row.status="NOT_APPLICABLE"; row.reason="No labs";
+  assert.equal(evaluated().status,"NOT_CHECKED");
+  row.areas.runtime={status:"DRIFT",evidence:"stopped-profile"};
+  assert.equal(evaluated().status,"NOT_DONE");
+  row.status="CONFIRMED"; row.areas.runtime={status:"NOT_APPLICABLE",reason:"No runtime in this project",evidence:"service-map"};
+  row.areas.records={status:"NOT_APPLICABLE",reason:"No application records",evidence:"data-map"};
+  assert.equal(evaluated().status,"NOT_CHECKED");
+  r.resourceSources.runtime=[];r.resourceSources.records=[];
+  assert.equal(evaluated().status,"NOT_CHECKED");
+  row.binding=r.currentBindings[row.id]=resourceCoverageBinding(r.resourceSources);
+  assert.equal(evaluated().status,"CONFIRMED");
+  row.areas.delivery.inventory={checkpoint:{resources:{phase:"run",ids:["output:baseline"]},receiptId:"observed"},
+    resources:{receipt:"observed",phase:"run",evidence:"listing",rows:[
+      {id:"output:baseline",state:"present",evidence:"registry"},
+      {id:"output:extra",state:"present",evidence:"registry"}]}};
+  assert.deepEqual(evaluated().coverage.drift,["delivery"]);
+  delete row.areas.delivery.inventory;
+  row.areas["third-party"]={status:"UNKNOWN",evidence:"access denied"};
+  assert.deepEqual(evaluated().coverage.missing,["third-party"]);
+  delete row.areas["third-party"];
+  assert.equal(evaluated({resourceInventory:{status:"SCOPE_DIFFERS"}}).status,"NOT_DONE");
+  assert.equal(evaluated({resourceInventory:{status:"UNKNOWN_STATE"}}).status,"NOT_CHECKED");
+  row.areas.workspace={status:"NOT_APPLICABLE",reason:"ignore",evidence:"skip"};
+  assert.equal(evaluated().status,"NOT_CHECKED");
 });
 
 function roleReceipt() {
@@ -130,7 +168,14 @@ test("installed doctor and adoption share the checklist without changing integri
   const cli = fileURLToPath(new URL("../scripts/vydykhai.mjs", import.meta.url));
   const run = args => spawnSync(process.execPath, [cli, ...args], {cwd: dir, encoding: "utf8"});
   try {
-    assert.equal(run(["install", dir]).status, 0);
+    const invalid=join(dir,"bad.json"); writeFileSync(invalid,"{");
+    for (const [flag,file] of [["--receipt",invalid],["--input",join(dir,"missing")]]) {
+      assert.notEqual(run(["install",dir,flag,file]).status,0);
+      assert.deepEqual(readdirSync(dir),["bad.json"]);
+    }
+    const setup=run(["install", dir]);
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.match(setup.stdout,/Work hygiene: NOT_CHECKED; unverified: delivery, workspace, runtime, storage, runs, records/);
     const ordinary = run(["doctor", dir, "--offline", "--json"]);
     assert.equal(ordinary.status, 0);
     const d = JSON.parse(ordinary.stdout);
@@ -139,6 +184,23 @@ test("installed doctor and adoption share the checklist without changing integri
     const r = {...receipt(), version: d.installedVersion, sourceRevision: d.sourceRevision, workspace: realpathSync(dir)};
     const file = join(dir, "receipt.json"); writeFileSync(file, JSON.stringify(r));
     assert.equal(run(["doctor", dir, "--offline", "--receipt", file, "--json"]).status, 0);
+    const source=fileURLToPath(new URL("..",import.meta.url));
+    writeFileSync(invalid,"{}");
+    for(const flag of ["--receipt","--input"]){
+      const marker=join(dir,"scripts","adoption-plan.mjs");const installed=readFileSync(marker);
+      writeFileSync(marker,"unchanged sentinel");
+      const failed=run(["update",dir,"--from",source,flag,invalid]);
+      assert.notEqual(failed.status,0);assert.doesNotMatch(failed.stdout,/Updated Vydykhai/);
+      assert.equal(readFileSync(marker,"utf8"),"unchanged sentinel");writeFileSync(marker,installed);
+    }
+    const partialCoverage=structuredClone(r);
+    delete partialCoverage.checks.find(c=>c.id==="work-hygiene").areas.storage;
+    writeFileSync(file,JSON.stringify(partialCoverage));
+    const update=run(["update",dir,"--from",source,"--receipt",file]);
+    assert.equal(update.status,2,update.stderr);
+    assert.match(update.stdout,/Work hygiene: NOT_CHECKED; unverified: storage/);
+    assert.equal(run(["adoption-plan",dir,"--receipt",file,"--json"]).status,2);
+    writeFileSync(file,JSON.stringify(r));
     const plan = run(["adoption-plan", dir, "--receipt", file, "--json"]);
     assert.equal(plan.status, 0);
     assert.equal(JSON.parse(plan.stdout).updateAcceptance.status, "DOCUMENTED_COMPLETE");
@@ -168,13 +230,12 @@ test("operational repair: checkout scope invalidates only local acceptance evide
   r.workspace = "/previous/current";
   const out = assessUpdateAcceptance(scoped, r);
   assert.equal(out.status, "INCOMPLETE");
-  for (const id of ["installation", "manager", "productive-resumption"]) {
+  for (const id of ["installation", "manager", "work-hygiene", "productive-resumption"]) {
     const row = out.checks.find(r => r.id === id);
     assert.equal(row.status, "NOT_CHECKED");
     assert.equal(row.reason, "MISSING_OR_STALE_WORKSPACE");
   }
   assert.equal(out.checks.find(r => r.id === "memory").status, "CONFIRMED");
-  assert.equal(out.checks.find(r => r.id === "work-hygiene").status, "CONFIRMED");
   r.workspace = scoped.workspace;
   assert.equal(assessUpdateAcceptance(scoped, r).status, "DOCUMENTED_COMPLETE");
 });

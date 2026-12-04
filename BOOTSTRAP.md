@@ -22,7 +22,7 @@ For a published release use the verified release asset or trusted release channe
 1. Fetch the canonical repository into a temporary directory or reuse a verified local canonical checkout.
 2. Read `vydykhai.json` and this file from the same revision.
 3. Create a setup branch when repository policy allows it.
-4. Run the canonical installer against the target repository, then run `node scripts/vydykhai.mjs doctor` from the target.
+4. Run the canonical installer and read back `node scripts/vydykhai.mjs doctor` in the actual target. Reuse setup's local measurements; the setup owner fills missing [resource coverage](docs/workflows/framework-activation.md#resource-coverage) through existing authorized environment owners, not a questionnaire for the user.
 5. Do not use `--force` when managed files were changed locally. Reconcile them explicitly or request approval.
 6. Preserve the managed `docs/VYDYKHAI_NOTICE.md`, creator/license metadata, and required notice. They cover the imported framework kit, not the target project's own code, license, or content.
 7. If the environment does not read `AGENTS.md` or `.agents/skills` natively, create one thin project-local adapter in its supported instruction format. Point it to the canonical files; do not copy their rules.

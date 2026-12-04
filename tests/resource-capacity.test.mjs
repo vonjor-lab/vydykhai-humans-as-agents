@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { checkWriteCapacity } from "../scripts/resource-capacity.mjs";
+import { checkWriteCapacity, observeWorkspaceSpace } from "../scripts/resource-capacity.mjs";
 
 const cli = fileURLToPath(new URL("../scripts/vydykhai.mjs", import.meta.url));
 
@@ -48,6 +48,15 @@ async function observe(t, root) {
 }
 
 test("observes available space on the exact real target without filling it", t => observe(t));
+
+test("doctor reports workspace pressure separately from attribution or write authority", async () => {
+  const sample = (blocks, bavail) => observeWorkspaceSpace("/", async () => ({bsize:1024n ** 3n, blocks, bavail}));
+  assert.deepEqual(await sample(500n, 4n), {status:"LOW_SPACE", availableBytes:String(4n * 1024n ** 3n)});
+  assert.equal((await sample(100n, 5n)).status, "NO_LOW_SPACE_SIGNAL");
+  assert.equal((await sample(1000n, 10n)).status, "NO_LOW_SPACE_SIGNAL");
+  assert.equal((await sample(5n, 6n)).status, "UNKNOWN");
+  assert.equal((await observeWorkspaceSpace("/", async () => { throw Error("unavailable"); })).status, "UNKNOWN");
+});
 
 test("observes an isolated mounted filesystem when available", async t => {
   const root = process.env.STORAGE_CAPACITY_TEST_VOLUME ?? (process.platform === "linux" ? "/dev/shm" : null);

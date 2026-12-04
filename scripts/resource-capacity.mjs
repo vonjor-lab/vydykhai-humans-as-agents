@@ -5,6 +5,20 @@ const bytes = value => Number.isSafeInteger(value) && value >= 0;
 const named = value => typeof value === "string" && value.trim().length > 0;
 const maxObservationAgeMs = 5 * 60 * 1000;
 const bindingKeys = ["operationId", "dataPath", "serviceId"];
+const validStats = s => s.bsize > 0n && s.blocks > 0n && s.bavail >= 0n && s.bavail <= s.blocks;
+
+// Advisory for the workspace volume only; it neither attributes usage nor admits a write.
+export async function observeWorkspaceSpace(root, read = statfs) {
+  try {
+    const s = await read(root, {bigint:true});
+    if (validStats(s)) {
+      const available = s.bavail * s.bsize, capacity = s.blocks * s.bsize;
+      const low = available * 20n < capacity && available < 10n * 1024n ** 3n;
+      return {status:low ? "LOW_SPACE" : "NO_LOW_SPACE_SIGNAL", availableBytes:String(available)};
+    }
+  } catch { /* An unavailable volume is not evidence of headroom. */ }
+  return {status:"UNKNOWN", availableBytes:null};
+}
 
 export async function checkWriteCapacity(input, authority) {
   const boundary = "storage-write";
@@ -38,7 +52,7 @@ export async function checkWriteCapacity(input, authority) {
   } catch {
     return blocked("FILESYSTEM_UNAVAILABLE");
   }
-  if (stats.bsize <= 0n || stats.bavail < 0n || stats.bavail > stats.blocks) {
+  if (!validStats(stats)) {
     return blocked("FILESYSTEM_UNAVAILABLE");
   }
   const available = stats.bavail * stats.bsize;

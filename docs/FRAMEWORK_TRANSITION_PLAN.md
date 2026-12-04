@@ -1,5 +1,7 @@
 # Framework Efficiency Transition
 
+Current candidate: use the same resource coverage at setup and update, then only its affected scope on real work. Verify changed-owner evidence at the next natural closure, not with a new product run; field adoption remains unproven.
+
 ## 2.1.59: scoped resource custody
 
 At the next affected handoff observe the real owner's bounded scope, the accepted output and the retained owner's next action; at a constrained write observe the actual service/volume preflight. Reuse existing evidence and keep field proof pending until the natural boundary. No full inventory or new workload for adoption.
