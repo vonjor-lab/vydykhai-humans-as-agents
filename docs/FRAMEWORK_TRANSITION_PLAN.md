@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.61: review delivery from shared evidence
+
+At the next authorized update, distinguish publication, the independent receiver's exact verdict, merge, and active-owner readback. A different checkout must recover the review target and applicable decisions from the shared record without the author's history. Missing participant evidence stays pending; do not generate a product task or request a second acknowledgement for a verdict already received.
+
 ## 2.1.60: resource coverage through closure
 
 Use the same resource coverage at setup and update, then only its affected scope on real work. At the next natural closure verify that the consumer still uses the accepted result and every affected resource has a disposition. Reuse the existing independent verdict; field adoption remains unproven until observed.
