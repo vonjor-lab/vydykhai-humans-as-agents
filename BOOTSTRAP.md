@@ -1,6 +1,6 @@
 # Vydykhai Agent Bootstrap
 
-This file is for the coding agent, not the human. When a user asks to connect Vydykhai to the current project, own the technical setup end to end.
+For a new project, use the [primary 2.x bootstrap](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md) from the verified [2.x source](https://github.com/vonjor-lab/vydykhai-humans-as-agents/tree/release/2.x); do not run the legacy installer below. For an existing 1.x project, keep its channel unless its owner explicitly approves the exact migration using the 2.x bootstrap. An explicit request for 1.x uses the instructions below.
 
 The bootstrap request authorizes creation of a setup branch, framework install/update, validation, a setup commit or PR, Project State, a dedicated Framework Orchestrator, and one read-only project-owned Project Guard schedule. When the user explicitly starts a project with no repository, it also authorizes preparation of a private Git-backed operating repo after owner/host confirmation. It does not authorize merge, public visibility, destructive overwrite, paid actions, production changes, or disclosure of private data.
 
