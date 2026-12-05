@@ -481,5 +481,5 @@ export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRe
     releaseCoverage: reviewFromVersion === null ? "UNKNOWN_BASELINE_REVIEW_ALL_DECLARED" : releases.length ? "DECLARED_CHANGELOG_RANGE" : "REVIEW_RELEASE_GAP_OR_SAME_VERSION",
     requirements: requirements.filter(r => compare(r.since, manifest.version) <= 0),
     activeUse: "UNPROVEN_BY_INSTALLER", progressOwner: "Project State",
-    next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: consume this plan at the named safe checkpoint under ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"}; reuse accepted scoped evidence and existing repair history, then resume productive work or present one exact human checkpoint.` };
+    next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: retrieve this plan from the agreed shared project record at the named safe checkpoint under ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"}; reuse accepted scoped evidence and existing repair history, then resume productive work or present one exact human checkpoint.` };
 }

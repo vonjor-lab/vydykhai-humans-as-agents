@@ -1,6 +1,6 @@
 # Collaboration Framework Changelog
 
-## Unreleased
+## 2.1.61 - 2026-12-05
 
 A published change or sent request does not transfer review custody. Use the existing receiver observation or exact verdict; no extra acknowledgement turn, polling, review or merge permission.
 

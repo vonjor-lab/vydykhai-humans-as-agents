@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -25,27 +25,49 @@ const unsuccessful = id => ({id,hypothesis:"different-"+id,evidence:"original-"+
 const received = r => ({...r.review.dispatch,work:r.work,revision:r.revision,candidate:r.candidate,
   status:"RECEIVED",evidence:"reviewer's observed intake"});
 
-test("review custody at the CLI: publication, receipt and verdict remain separate",async t=>{
+test("review custody from a clean participant clone: publication, receipt and verdict remain separate",async t=>{
   const dir=await mkdtemp(path.join(tmpdir(),"review-custody-"));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
-  const input=path.join(dir,"task.json"), observation=path.join(dir,"observed.json");
+  const author=path.join(dir,"author"), receiver=path.join(dir,"receiver");
+  await mkdir(author);await mkdir(author+"-home");await mkdir(receiver+"-home");
+  const run=(cmd,args,cwd,code=0)=>{
+    const home=(cwd===author?author:receiver)+"-home";
+    const env={PATH:process.env.PATH,HOME:home,USERPROFILE:home,CODEX_HOME:path.join(home,".codex"),GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:path.join(home,".gitconfig")};
+    const p=spawnSync(cmd,args,{cwd,env,encoding:"utf8"});assert.equal(p.status,code,p.stderr||p.stdout);return p.stdout;
+  };
+  const commit=(cwd,msg)=>run("git",["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm",msg],cwd);
+  const read=(cwd,ref)=>run("git",["rev-parse","--verify",ref],cwd).trim();
+  run("git",["init","-q"],author);
+  run(process.execPath,[cli,"install",author],author);
+  await writeFile(path.join(author,"result.txt"),"accepted scope\n");
+  run("git",["add","."],author);commit(author,"candidate content");
+  const input=path.join(receiver,"task.json"), observation=path.join(receiver,"observed.json");
   const r=receipt();r.review.dispatch={actor:"reviewer",receipt:r.review.verdict.id};
   r.action="accept";r.acceptanceEvidence="accepted proof";r.review.verdict.decision="ACCEPT";
-  const verdict=r.review.verdict, applied=r.review.application;
+  r.revision=read(author,"HEAD");r.candidate=read(author,"HEAD:result.txt");r.assignment=assignment(r);
   delete r.review.verdict;delete r.review.application;
   r.review.reviewReadback=received(r); // A sender's entry is not the independent observation.
-  await writeFile(input,JSON.stringify(r));
-  const assess=(code,...extra)=>{
-    const run=spawnSync(process.execPath,[cli,"action-receipt","--input",input,...extra],{encoding:"utf8"});
-    assert.equal(run.status,code,run.stderr);return JSON.parse(run.stdout);
-  };
-  assert.equal(assess(2).ownerNext,"RECONCILE_REVIEW_DELIVERY");
-  await writeFile(observation,JSON.stringify(received(r)));
-  const waiting=assess(2,"--receipt",observation);
+  await writeFile(path.join(author,"task.json"),JSON.stringify(r));
+  run("git",["add","task.json"],author);commit(author,"publish review target");
+  run("git",["clone","-q","--no-local",author,receiver],dir);
+  const assess=(cwd,code,...extra)=>JSON.parse(run(process.execPath,[path.join(cwd,"scripts","vydykhai.mjs"),"action-receipt","--input","task.json",...extra],cwd,code));
+  assert.equal(assess(receiver,2).ownerNext,"RECONCILE_REVIEW_DELIVERY");
+  const target=JSON.parse(await readFile(input,"utf8"));
+  assert.equal(read(receiver,target.revision+":result.txt"),target.candidate);
+  await writeFile(observation,JSON.stringify(received(target)));
+  const waiting=assess(receiver,2,"--receipt",observation);
   assert.equal(waiting.ownerNext,"AWAIT_REVIEW_RETURN");assert.equal(waiting.productAccepted,false);
-  r.review.verdict=verdict;r.review.application=applied;await writeFile(input,JSON.stringify(r));
-  assert.equal(assess(0).productAccepted,true);
+  const {work,revision,candidate,plan,ledger}=target;
+  await writeFile(path.join(receiver,"verdict.json"),JSON.stringify({work,revision,candidate,plan,ledger,
+    reviewer:target.review.dispatch.actor,id:target.review.dispatch.receipt,decision:"ACCEPT",evidence:"reviewed result.txt"}));
+  run("git",["add","verdict.json"],receiver);commit(receiver,"record exact verdict");
+  run("git",["fetch","-q",receiver,"HEAD"],author);run("git",["merge","--ff-only","FETCH_HEAD"],author);
+  const current=JSON.parse(await readFile(path.join(author,"task.json"),"utf8"));
+  current.review.verdict=JSON.parse(await readFile(path.join(author,"verdict.json"),"utf8"));
+  current.review.application={verdict:current.review.verdict.id,owner:current.owner,evidence:"applied shared verdict"};
+  await writeFile(path.join(author,"task.json"),JSON.stringify(current));
+  assert.equal(assess(author,0).productAccepted,true);
 });
 
 test("bound review remains with the expected reviewer; only its current Return can be applied",()=>{
