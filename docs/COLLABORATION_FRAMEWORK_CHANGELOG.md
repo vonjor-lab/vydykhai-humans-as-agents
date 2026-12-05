@@ -10,6 +10,24 @@
 - `MINOR`: появляется совместимый операционный элемент; существующие Project State, tasks и contexts остаются пригодны и могут обновиться без смены модели.
 - `PATCH`: уточняются rules, wording, gates или templates без нового операционного элемента.
 
+## 1.35.0 - 2026-12-05
+
+Это обновление остаётся на 1.x. На обычной сверке предложите выбор поколения один раз на проект по разделу ниже. Не перечисляйте патчи и не принимайте молчание за согласие.
+
+### Choosing 2.x
+
+For an existing 1.x project, use its normal release review, not a second feed or timer. The transition owner checks the shared Project State decision for target **major 2**, not a patch or an individual participant. When none exists, use the existing shared pending human action and offer this choice once, in the owner's language. For example:
+
+> В 1.x уже есть общий план, память и независимая проверка. В 2.x оркестратор ведёт не переписку, а результат от цели до использования: исполнитель получает нужную часть задачи, проверяющий оценивает точную версию, а следующий участник подтверждает, что применил её. Например, для модуля расчёта важно не только «проверки прошли у автора», но и «коллега открыл согласованный пример и получил тот же расчёт». Причины решений остаются с модулем, а не в чате автора.
+>
+> Переход полезен, если несколько людей или чатов продолжают работу друг друга. Если простой проект хорошо работает на 1.x, можно остаться. На переходе нужно проверить память и передачу результата в вашей среде; экономия не гарантирована. Вернуться можно: заранее сохраним рабочую 1.x, а перед возвратом отдельно перенесём результаты и решения, появившиеся в 2.x.
+>
+> Переходим на проверенную 2.x в согласованное окно, возвращаемся к вопросу после выбранной вехи или остаёмся на 1.x? Обычная работа продолжается при любом выборе.
+
+Keep the response in that same decision: **stay** suppresses future 2.x offers unless the owner reopens it; **later** reopens only at the agreed event; **migrate** prepares a specific published target and safe checkpoint. No reply leaves the same pending choice, not a repeat prompt. Installing a compatible 1.x release, another participant joining, or another 2.x patch is not consent. If State is unavailable, do not infer a choice or send duplicates. Current work continues.
+
+**Can we go back?** Yes for the kit, not as an automatic conversion of project history. Before switching, preserve the exact accepted 1.x kit and a restorable copy of shared State, graph, open work, participant bindings and any external records. Rehearse restoration in isolation. If 2.x has since accepted new work, first retain its results and reconcile decisions, obligations, receipts and memory changes into a form 1.x can use; otherwise keep 2.x active. At a safe boundary use the trusted 2.x transition-aware installer with the approved exact reverse pair and known-good 1.x source, not a branch switch or a hard reset. Stop only the affected runtime before switching; do not infer background grants or restart another controller. Verify offline integrity, actual owner/participant readback and one known result before resuming. No whole-repository rollback and no promise of automatic graph conversion. See [transition instructions](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md#version-channels-and-explicit-transitions).
+
 ## 1.34.1 - 2026-10-03
 
 Изменение функции должно приходить вместе с проверкой того, что уже есть в проекте: что оставить, что исправить и как подтвердить применение. Нужный рефакторинг получает владельца и безопасную точку возврата; ненужный не запускается ради самого обновления.

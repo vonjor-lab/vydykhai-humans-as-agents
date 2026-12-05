@@ -12,7 +12,7 @@ Vydykhai helps a solo builder working across several AI sessions and becomes esp
 
 Created and originally published by [Alexander Rozhnov / Александр Рожнов](https://github.com/vonjor-lab).
 
-Legacy 1.x channel (`main`) only. Current version: `1.34.1`
+Legacy 1.x channel (`main`) only. Current version: `1.35.0`
 
 License: [PolyForm Small Business 1.0.0](LICENSE.md); [separate commercial licensing](COMMERCIAL-LICENSING.md) is available.
 
@@ -121,7 +121,7 @@ Give every person and agent only the access they need; never share credentials o
 
 ## Update And Diagnose
 
-**Уже на 1.x?** [Посмотреть 2.x и решить о переходе](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md#version-channels-and-explicit-transitions). Можно остаться на 1.x. Обычное обновление 1.x не меняет поколение; молчание не означает согласие.
+**Уже на 1.x?** [Чем отличаются поколения, стоит ли переходить и как вернуться](docs/COLLABORATION_FRAMEWORK_CHANGELOG.md#choosing-2x). Обычное обновление 1.x не меняет поколение; молчание не означает согласие.
 
 During normal activity, each participant's orchestrator checks for a new Vydykhai version at most once every 24 hours. This is one small manifest request inside an already active session, not a background model run. When the version is current it stays silent. When a newer version exists, it reads every changelog entry after the installed version through the latest, oldest to newest. It reports `installed -> latest` and the number of releases, gives one concise product-impact line for every skipped release, then explains the combined effect here and puts the safest update window into next-best-action: now before the next dispatch or after a named task/checkpoint.
 
