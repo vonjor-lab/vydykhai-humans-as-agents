@@ -1,5 +1,7 @@
 # Vydykhai: Team Autopilot for People and AI
 
+**Основная версия для новых проектов: [Vydykhai 2.x](https://github.com/vonjor-lab/vydykhai-humans-as-agents/tree/release/2.x).** [Установка / New installation](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md) · [Последний выпуск / Latest release](https://github.com/vonjor-lab/vydykhai-humans-as-agents/releases/latest). Existing 1.x projects stay on 1.x unless their owner explicitly chooses migration.
+
 «Выдыхай» - командный автопилот для людей, которые работают над одним проектом, каждый со своим AI. Он связывает разные компьютеры, модели и агентные среды в один общий курс: цель, память, задачи и приемку. Работа, сделанная отдельно, сходится в один результат, а участники не ломают изменения друг друга.
 
 Vydykhai полезен и одному человеку, который ведет проект через несколько AI-сессий, и особенно команде, где у каждого свои инструменты. После подключения каждый участник общается со своим оркестратором обычным языком; оркестраторы сами поддерживают общий маршрут, организуют сфокусированную работу, собирают результаты и возвращают проект к ближайшему проверяемому результату (DOD), если работа остановилась или разошлась.
@@ -10,7 +12,7 @@ Vydykhai helps a solo builder working across several AI sessions and becomes esp
 
 Created and originally published by [Alexander Rozhnov / Александр Рожнов](https://github.com/vonjor-lab).
 
-Current version: `1.34.1`
+Legacy 1.x channel (`main`) only. Current version: `1.34.1`
 
 License: [PolyForm Small Business 1.0.0](LICENSE.md); [separate commercial licensing](COMMERCIAL-LICENSING.md) is available.
 
@@ -40,11 +42,11 @@ License: [PolyForm Small Business 1.0.0](LICENSE.md); [separate commercial licen
 Open your coding agent in the project you want to build and send either version as one message:
 
 ```text
-Подключи Vydykhai к этому проекту и запусти оркестратор. Сам определи возможности своей агентской среды и выполни BOOTSTRAP.md; спрашивай меня только о недостающем доступе или решении: https://github.com/vonjor-lab/vydykhai-humans-as-agents
+Подключи Vydykhai к этому проекту и запусти оркестратор. Сам определи возможности своей агентской среды и выполни BOOTSTRAP.md; спрашивай меня только о недостающем доступе или решении: https://github.com/vonjor-lab/vydykhai-humans-as-agents/tree/release/2.x
 ```
 
 ```text
-Connect Vydykhai to this project and start the orchestrator. Determine the capabilities of your agent environment, follow BOOTSTRAP.md end to end, and ask me only for missing access or a decision: https://github.com/vonjor-lab/vydykhai-humans-as-agents
+Connect Vydykhai to this project and start the orchestrator. Determine the capabilities of your agent environment, follow BOOTSTRAP.md end to end, and ask me only for missing access or a decision: https://github.com/vonjor-lab/vydykhai-humans-as-agents/tree/release/2.x
 ```
 
 That is the normal installation path. The agent identifies the target repo, installs and validates the framework, connects the shared operating space, prepares Project State, and starts the dedicated orchestrator. A bare URL is not enough to express intent; either sentence above is.
@@ -95,13 +97,13 @@ The exact activation contract lives in [`docs/workflows/project-launch.md`](docs
 - Citation metadata: [`CITATION.cff`](CITATION.cff)
 - Workflow index: [`docs/workflows/README.md`](docs/workflows/README.md)
 - Repo-scoped skills: [`.agents/skills`](.agents/skills)
-- Agent bootstrap contract: [`BOOTSTRAP.md`](BOOTSTRAP.md)
+- New projects: [2.x bootstrap](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md). Existing 1.x: [compatibility instructions](BOOTSTRAP.md).
 
 Historical snapshots remain available through Git releases and tags. Current skills route from the managed rules to the relevant workflow; the full overview is read when its meaning is needed.
 
 ## Install Into A Project
 
-Give the agent the request above from a task attached to the target project. [`BOOTSTRAP.md`](BOOTSTRAP.md) contains the deterministic setup contract and the installer remains an internal implementation detail.
+Give the agent the request above from a task attached to the target project. The [2.x bootstrap](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md) is the default for new projects; existing installations keep their selected major.
 
 The installer writes only framework-managed files and one marked block in the target `AGENTS.md`. Project-specific rules stay outside that block. The agent reviews and validates the diff, prepares the setup branch or PR, and leaves merge under the project's normal policy.
 
@@ -118,6 +120,8 @@ After a meaningful meeting, each relevant participant can say `Process the lates
 Give every person and agent only the access they need; never share credentials or use public-by-link access for private meeting material. If the repo/tracker or both direct and intake-owner source routes leave required work invisible, the orchestrator marks `SYNC_LIMITED`, names the missing visibility, and does not claim complete alignment for overlapping work.
 
 ## Update And Diagnose
+
+**Уже на 1.x?** [Посмотреть 2.x и решить о переходе](https://github.com/vonjor-lab/vydykhai-humans-as-agents/blob/release/2.x/BOOTSTRAP.md#version-channels-and-explicit-transitions). Можно остаться на 1.x. Обычное обновление 1.x не меняет поколение; молчание не означает согласие.
 
 During normal activity, each participant's orchestrator checks for a new Vydykhai version at most once every 24 hours. This is one small manifest request inside an already active session, not a background model run. When the version is current it stays silent. When a newer version exists, it reads every changelog entry after the installed version through the latest, oldest to newest. It reports `installed -> latest` and the number of releases, gives one concise product-impact line for every skipped release, then explains the combined effect here and puts the safest update window into next-best-action: now before the next dispatch or after a named task/checkpoint.
 
