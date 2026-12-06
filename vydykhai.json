@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "vydykhai",
-"version": "2.1.62",
+"version": "2.1.63",
   "distributionStatus": "STABLE",
   "creator": {
     "name": "Alexander Rozhnov",
@@ -641,7 +641,7 @@
     {
       "id": "active-context",
       "since": "1.30.0",
-      "action": "Read back the actual active context cwd/accepted HEAD/core/title/State and its own live plus offline doctor; rotate only with justification and existing confirmation. At the next independent assignment verify the selected owner acted, the unrelated wait survived and the verdict covers the whole assignment. Record cumulative spend separately from release overhead.",
+      "action": "Read back the actual active context cwd/accepted HEAD/core/title/State and its own live plus offline doctor; match the displayed version to proven activation or report the UI limit; rotate only with justification and existing confirmation. At the next independent assignment verify each outcome had its owner before the first technical command and the selected owner acted, the unrelated wait survived and the verdict covers the whole assignment. Record cumulative spend separately from release overhead.",
       "reuseBy": [
         "targetBundle",
         "activeContext",

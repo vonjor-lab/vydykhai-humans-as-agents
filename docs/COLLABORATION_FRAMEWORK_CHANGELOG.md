@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.63 - 2026-12-06
+
+Choose the owner of each result before its first technical command. Keep decisions and bounded lookups in orchestration; route investigation, changes and verification to their worker. At activation, align the visible manager title with the proven version or report the UI limitation. No new hook, permission or recurring check.
+
 ## 2.1.62 - 2026-12-06
 
 Start with the user's outcome and next useful step. Where facts can resolve an unknown method, return options and a recommendation through Discovery. Route each result to its existing capable owner and retrieve current evidence before repeating research. Format an authorized visible chat with its assigned role and explicit profile; a conflicting Discovery title is not a launch. No new hook or permission.

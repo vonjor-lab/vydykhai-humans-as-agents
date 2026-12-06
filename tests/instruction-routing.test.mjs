@@ -113,6 +113,8 @@ test("structural route: authorized continuation omits global reread and repeated
   assert.match(core, /Read managed rules once in `AGENTS\.md`, not again in `docs\/AGENTS_CORE\.md`/);
   assert.match(entry, /ordinary current-contract continuation/);
   assert.match(entry, /not a routine prerequisite/);
+  assert.match(entry, /each outcome before its first technical command/);
+  assert.match(entry, /ready evidence or one bounded fact/);
   assert.match(shaping, /ordinary continuation within that approved contract needs no second approval/);
 });
 
