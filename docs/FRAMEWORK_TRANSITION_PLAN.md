@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.63: owner at first action and title at activation
+
+At the next affected mixed assignment, compare each result's owner with its first technical action; do not interrupt ongoing work to demonstrate uptake. At the existing activation boundary verify the manager's displayed version. A title alone proves neither installation nor participant adoption.
+
 ## 2.1.62: outcome-first intake and explicit visible handoff
 
 On the next affected assignment, observe the owner's actual first-turn profile and the consumer's use of the current conclusion. The ordinary-chat trial established one authorized visible Discovery and return. Local checks cover execution arguments and mismatches, not live execution cost, autonomous authorization or adoption in another workspace.
