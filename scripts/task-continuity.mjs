@@ -7,6 +7,42 @@ const keys = (v, names) => object(v) && Object.keys(v).length === names.length &
 const text = v => typeof v === "string" && v.trim() === v && v.length > 0 && v.length <= 4096 &&
   !/[\r\n\0]/.test(v) && !/<[^>]*>/.test(v);
 const identity = ["work", "revision", "checkpoint", "humanEvent", "contextEpoch"];
+const validProfile = p => keys(p, ["source","model","effort"]) && text(p.source) && text(p.model) &&
+  /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(p.model) && ["low","medium","high","xhigh","max","ultra"].includes(p.effort);
+
+// Host argument projection only: neither the profile source nor a valid call grants authority.
+function visibleEnvironment(env) {
+  if (keys(env, ["type"])) return env.type === "local" || env.type === "worktree";
+  if (!keys(env, ["type","startingState"]) || env.type !== "worktree") return false;
+  const start = env.startingState;
+  if (keys(start, ["type"])) return start.type === "working-tree";
+  return (keys(start, ["type","branchName"]) || (keys(start, ["type","branchName","onMissing"]) &&
+    start.onMissing === "create-branch")) && start.type === "branch" && text(start.branchName);
+}
+export function visibleChatArgs({work, role, spawnProfile, target, title, prompt}) {
+  if (!validProfile(spawnProfile)) throw Error("Explicit selected profile required");
+  if (!text(work) || !text(role) || !text(title) || !title.startsWith(work + " ") ||
+      ((role === "DISCOVERY") !== /^\s+\[[^\]]+\]\s+\[DISCOVERY\](?:\s|$)/.test(title.slice(work.length))))
+    throw Error("Visible title must identify the assigned work and mode");
+  // A projectless chat is already local. Never discard worktree, profile or other intent.
+  if (target?.type === "projectless" && keys(target.environment, ["type"]) && target.environment.type === "local") {
+    const {environment, ...destination} = target;
+    target = destination;
+  }
+  // Both host schemas fail on a missing branch by default; only some accept an explicit "error".
+  const env = target?.environment, start = env?.startingState;
+  if (target?.type === "project" && env?.type === "worktree" && start?.type === "branch" && start.onMissing === "error") {
+    const {onMissing, ...branch} = start;
+    target = {...target, environment:{...env, startingState:branch}};
+  }
+  if (!object(target) || !["project","projectless"].includes(target.type) ||
+      (Object.hasOwn(target,"directoryName") && !text(target.directoryName)) ||
+      Object.keys(target).some(k => !(target.type === "project" ? ["type","projectId","environment"] : ["type","directoryName"]).includes(k)) ||
+      (target.type === "project" && (!text(target.projectId) || !visibleEnvironment(target.environment))))
+    throw Error("Use a supported chat destination, not nested model settings");
+  if (typeof prompt !== "string" || !prompt.trim()) throw Error("Complete first-turn brief required");
+  return {target, title, prompt, model:spawnProfile.model, thinking:spawnProfile.effort};
+}
 
 // Route a coherent increment, not each tool call. This validates declarations;
 // the host must supply actual identities and evidence, not infer them from prose.
@@ -90,9 +126,7 @@ export function evaluateWorkRouting(v, binding = {}) {
   const resume = binding.compileResume === true;
   if (!Object.hasOwn(v, "spawnProfile") && !binding.requireSpawnProfile && !binding.compileSpawn && !resume) return decision;
   const p = v.spawnProfile;
-  if (v.actor === v.orchestrator || !keys(p, ["source","model","effort"]) || !text(p.source) ||
-      !text(p.model) || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(p.model) ||
-      !["low","medium","high","xhigh","max","ultra"].includes(p.effort)) {
+  if (v.actor === v.orchestrator || !validProfile(p)) {
     return result("UNVERIFIED", "worker route needs a sourced, explicit model and effort");
   }
   if (Object.hasOwn(binding,"nativeProfile")) {

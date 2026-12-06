@@ -1,10 +1,57 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 
 const source = (name) => readFile(new URL(`../${name}`, import.meta.url), "utf8");
 
 // Instruction wiring, not proof of native tool enforcement or model compliance.
+test("visible chat formatter produces native arguments or refuses before dispatch", () => {
+  const cli = fileURLToPath(new URL("../scripts/vydykhai.mjs", import.meta.url));
+  const run = packet => spawnSync(process.execPath,[cli,"action-receipt","--visible-chat-args"],{input:JSON.stringify(packet),encoding:"utf8"});
+  const target = {type:"projectless"}, prompt = "Deliver the bounded result.";
+  const base = {work:"Q-1",role:"EXECUTION",target,prompt,title:"Q-1 [PILOT] — Result",
+    spawnProfile:{source:"user choice",model:"gpt-6.2-sol",effort:"low"}};
+  for (const [role,model,effort,mode] of [["EXECUTION","gpt-6.2-sol","low",""],["DISCOVERY","gpt-6.2-astra","high"," [DISCOVERY]"]]) {
+    const title = "Q-1 [PILOT]" + mode + " — Result";
+    const result = run({...base,role,title,spawnProfile:{...base.spawnProfile,model,effort}});
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout),{target,title,prompt,model,thinking:effort});
+    const explicitLocal = run({...base,role,title,spawnProfile:{...base.spawnProfile,model,effort},
+      target:{...target,environment:{type:"local"}}});
+    assert.equal(explicitLocal.status,0,explicitLocal.stderr);
+    assert.equal(explicitLocal.stdout,result.stdout);
+  }
+  const named = run({...base,target:{...target,directoryName:"review",environment:{type:"local"}}});
+  assert.equal(run({...base,title:"Q-1 [PILOT] — Document [DISCOVERY] results"}).status,0);
+  assert.equal(named.status,0,named.stderr);
+  assert.deepEqual(JSON.parse(named.stdout).target,{type:"projectless",directoryName:"review"});
+  for (const environment of [{type:"local"},{type:"worktree"},{type:"worktree",startingState:{type:"working-tree"}},
+    {type:"worktree",startingState:{type:"branch",branchName:"draft"}},
+    {type:"worktree",startingState:{type:"branch",branchName:"draft",onMissing:"create-branch"}}]) {
+    const project = {type:"project",projectId:"saved-project",environment};
+    const result = run({...base,target:project});
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).target,project);
+  }
+  const saved = environment => ({target:{type:"project",projectId:"saved-project",environment}});
+  const branch = {type:"branch",branchName:"draft"};
+  const failIfMissing = run({...base,...saved({type:"worktree",startingState:{...branch,onMissing:"error"}})});
+  assert.equal(failIfMissing.status,0,failIfMissing.stderr);
+  assert.deepEqual(JSON.parse(failIfMissing.stdout).target,saved({type:"worktree",startingState:branch}).target);
+  for(const delta of [{title:"Q-1 [PILOT] [DISCOVERY] — Compare"},{title:"Q-1 [PILOT]  [DISCOVERY] — Compare"},
+    saved({type:"local",startingState:{type:"branch",branchName:"draft"}}),saved({type:"local",model:"wrong"}),
+    saved({type:"worktree",startingState:{type:"working-tree",branchName:"draft"}}),
+    saved({type:"worktree",startingState:{type:"branch",branchName:"draft",onMissing:"other"}}),
+    {spawnProfile:{model:"unset",effort:"low"}},{spawnProfile:{...base.spawnProfile,model:""}},
+    {spawnProfile:{...base.spawnProfile,effort:undefined}},{target:{...target,thinking:"low"}},{role:"DISCOVERY"},
+    {target:{...target,environment:{type:"worktree"}}},{target:{...target,environment:{type:"local",model:"wrong"}}},
+    {target:{...target,projectId:"other",environment:{type:"local"}}},{target:{...target,directoryName:123}}]){
+    const result = run({...base,...delta}); assert.notEqual(result.status,0); assert.equal(result.stdout,"");
+  }
+});
+
 test("startup shares one dispatch record across focused roles without creating a Lab role", async () => {
   const handoff = await source("docs/workflows/task-context-handoff-template.md");
   assert.match(handoff, /including Preparation and Discovery/);

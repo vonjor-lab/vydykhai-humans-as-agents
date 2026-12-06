@@ -6,7 +6,7 @@ readiness, the selected host's exact grant and real current worker readback.
 An ordinary unchanged continuation reuses current evidence; no extra manager or
 automatic repeated model review is required.
 
-Goal: turn a raw or changed product topic into an approved epic brief and executable task map. Use [Context Route](context-route.md) to connect the goal, accepted architecture, decisions, existing artifacts and verification; completeness takes priority over context length.
+Draft the brief from the person's intent: who needs what change, and what next step would deliver it or resolve the uncertainty that matters most? Ask only if the answer changes the choice; proceed on a clear goal without another interview. Use [Context Route](context-route.md) for applicable evidence.
 
 ## 1. Restore Intent
 
@@ -43,11 +43,11 @@ Follow [Weekly Architecture Review](module-delivery.md#weekly-architecture-revie
 
 ## 2. Decide Whether To Discover
 
-Use [Context Route](context-route.md#choose-preparation-depth) to choose direct execution, bounded `DISCOVERY`, or Discovery with a bounded lead. Recover missing/stale/conflicting understanding before replacement work; age alone is not a trigger. A lead is justified by ongoing cross-task coherence that a one-time brief cannot cover, not task size. Use Research Context when product code is unnecessary; use a disposable Lab only when a working proof materially improves the decision.
+Use [Context Route](context-route.md#choose-preparation-depth) for direct execution, bounded Discovery or a lead for ongoing cross-task decisions. Recover missing or conflicting understanding before replacement work. Research needs no product code; if only an experiment can settle the question, use an isolated Lab, not the shared baseline.
 
-Use [Context Routing](context-routing.md#fit-with-existing-work) across these modes: missing known facts may use PREPARATION; choosing a solution requires deep Discovery. Scoped research can start with explicit gaps and a permitted report route; a complete implementation package is its possible result, not its entry requirement. Reuse a sufficient Discovery return instead of another compulsory preparation pass.
+Use [Context Routing](context-routing.md#fit-with-existing-work) for factual preparation and research profiles. Start scoped research with known gaps and a permitted return route, not a complete implementation packet. Reuse a sufficient return.
 
-Give it one question, sources, non-goals, stop condition, and expected Decision Packet: chosen approach, material rejected options and lessons, affected entities/interfaces, acceptance or visual evidence, risks, and unresolved owner decisions. Do not create production implementation. Incorporate the packet and close ordinary Discovery; for an explicit bounded lead, retain only its named consultation/integration obligations and follow the checkpoint/wait/exit contract in Context Route. Explain the preparation and next user-visible result briefly.
+Set one question, sources, non-goals and a stop condition. The Decision Packet names evidence, limits, material rejections and affected contracts. Apply the [Discovery return](context-route.md#explain-the-work) to the existing brief, not production code. Close ordinary Discovery; a bounded lead keeps only its named obligations. Explain the next visible result.
 
 ## 3. Draft The Epic Brief
 
@@ -60,7 +60,7 @@ Include:
 - affected entities, surfaces, data, APIs, permissions, and integrations;
 - dependencies, risks, decision owner, DOD, and acceptance.
 
-If its outcome or ownership remains ambiguous, resolve the decision or split at a meaningful responsibility boundary before tasking; length alone is not a reason to fragment coherent work.
+Before handoff, match each independently useful outcome to its contract and accountable owner, not just the first search hit. Reuse the owner's current route; resolve only the unmatched or ambiguous part. Proceed with independent authorized outcomes. Keep one coherent result together.
 
 ## 4. Check Coherence
 
@@ -76,10 +76,8 @@ For new implementation tasks touching durable modules with prior obligations or 
 
 If one omitted, merged or reordered clause would invalidate an exact sequence, path matrix, safety gate or previously missed obligation, compile only that indivisible portion through [Executable Memory Brief](memory-brief-envelope.md). Put its exact `atomicRender` beside the ordinary brief and require the bound application receipt. Do not rigidly encode all context or use the envelope as authority.
 
-Propose:
-
-- Lab Mode when isolation reduces cost/risk, including decision, Accepted Baseline, one main variable, human-verifiable proof, stop/burn, production transfer, and risk-based real-flow smoke;
-- Peer Compass Review when another owner can prevent drift.
+- Propose Lab Mode when isolation reduces cost/risk: decision, Accepted Baseline, one main variable, human-verifiable proof, stop/burn, production transfer, and risk-based real-flow smoke.
+- For a material question in another owner's scope (Peer Compass Review), ask that owner through the authorized channel for those data. Apply the reply within scope and continue; ask the person only for missing access or a reserved decision, not to relay the request.
 
 When a local outcome is likely to pull unrelated layers, name the expected surface, first human-verifiable evidence, and a task-specific expansion appetite. File, line, and time counts may trigger review but are never universal verdicts. If recurring friction already affects several tasks, shape the smallest maintenance task that removes the shared cause, proves the representative original flow became smaller/faster, tests recurrence, and returns to delivery; containment alone does not close it.
 
@@ -127,7 +125,7 @@ Keep one owning execution context, Execution Lease, and canonical Candidate per 
 
 A logical task is one owned outcome/DOD, not a permanent chat, role or module. Local fixes, clarification, resumed work and acceptance findings retain that task and its accrued cost; a tool call or failed test does not create a new task. A new independently accepted outcome after completion, or a distinct approved outcome/ownership boundary, gets its own task contract even when it touches the same module. A DOD change inside unfinished work is an explicit revision, not automatic task splitting. Packaging the same Candidate to finish its DOD may stay with its owner; a separately accepted transfer of an existing release must not inherit unrelated unfinished development.
 
-Every launch applies the [existing dispatch decision](context-routing.md#execution-context-at-a-safe-boundary): selected context and task-class profile become supported call parameters and actual readback, not a full-history fork by default. A visible chat or supported child agent is a host route, not a role or model tier: focused execution requires the same durable task contract, sole lease and Return; disposable advice cannot silently own delivery. A substantive result or durable module has a human-usable visible entry linked to its owning issue and current board item; internal agents remain bounded helpers, not a hidden replacement. Keep these links in the same module map/contract and task record, not another registry. A stable module entry may route successive increments to fresh focused executors; it does not require an immortal code-filled chat. If creation/transfer needs host or human authority, retain one named pending boundary; never create a competing worker or falsely claim a fresh context.
+Every launch applies the [existing dispatch decision](context-routing.md#execution-context-at-a-safe-boundary): selected context and task-class profile become supported call parameters and actual readback, not a full-history fork by default. The owning chat for a substantive result has a human-usable visible entry linked to its owning issue and current board item. That is where people can ask questions and find the Decision Packet, Lab evidence or accepted artifact. Native helpers return bounded contributions to their caller, not a second lease or a hidden owner. Keep these links in the same module map/contract and task record. A stable module entry may route successive increments to fresh focused executors; it does not require an immortal code-filled chat. If creation/transfer needs host or human authority, retain one named pending boundary; never create a competing worker or falsely claim a fresh context.
 
 For the same unfinished task, continue the owner while its context remains suitable; pressure or repeated identity loss follows `context-routing.md#execution-context-at-a-safe-boundary`, preserving its logical identity and sole lease across supported compaction/transfer. Age alone is not a restart trigger. Close or reconcile old Returns before reassignment; completion stops task follow-ups, not project health obligations. Retain history and do not archive/delete running work automatically.
 

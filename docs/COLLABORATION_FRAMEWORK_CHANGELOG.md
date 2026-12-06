@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.62 - 2026-12-06
+
+Start with the user's outcome and next useful step. Where facts can resolve an unknown method, return options and a recommendation through Discovery. Route each result to its existing capable owner and retrieve current evidence before repeating research. Format an authorized visible chat with its assigned role and explicit profile; a conflicting Discovery title is not a launch. No new hook or permission.
+
 ## 2.1.61 - 2026-12-05
 
 A published change or sent request does not transfer review custody. Use the existing receiver observation or exact verdict; no extra acknowledgement turn, polling, review or merge permission.

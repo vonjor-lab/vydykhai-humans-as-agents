@@ -28,7 +28,7 @@ import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.m
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
+import { evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -68,6 +68,7 @@ Usage:
   node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--accepted-base <commit-id|refs/...>] [--receipt <transition-export.json>] [--input <resource-exports.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
   node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>] [--activity <host-evidence.json>]   (format: --worker-spawn --help)
+  node scripts/vydykhai.mjs action-receipt --visible-chat-args   (format authorized visible chat call from stdin; --help)
   node scripts/vydykhai.mjs context-run --native-wait <receipt-id> <target> [<target> ...]
   node scripts/vydykhai.mjs context-run --native-wait --dispatch   (host binding JSON on stdin)
   node scripts/vydykhai.mjs action-receipt --input <return-application.json> --receipt <current-authority.json> --state <state.md> --graph <graph.md> --outbox <outbox.md> [--candidate <new-file> | --expect-state-sha <candidate-sha>]
@@ -3336,8 +3337,25 @@ async function reportGuardSetup(target,result,flags){
   }catch(e){console.log('Project Guard: LIMITED (kit installed; '+e.message+')');}
 }
 
+const dispatchInput=async()=>{
+  const chunks=[];let bytes=0;
+  for await(const chunk of process.stdin){
+    bytes+=chunk.length;if(bytes>65536)throw Error("Dispatch binding is oversized");chunks.push(chunk);
+  }
+  const data=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if(!data || typeof data!=="object" || Array.isArray(data))throw Error("Dispatch binding object required");
+  return data;
+};
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
+  if (command === "action-receipt" && rest[0] === "--visible-chat-args") {
+    if (rest.length === 2 && rest[1] === "--help") {
+      console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.`); return;
+    }
+    if (rest.length !== 1) throw Error("--visible-chat-args takes the current assignment on stdin");
+    console.log(JSON.stringify(visibleChatArgs(await dispatchInput()))); return;
+  }
   if (command === "action-receipt" && rest.length === 2 && rest.includes("--worker-spawn") && rest.includes("--help")) {
     console.log(`Fresh focused worker: node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt FILE] [--activity FILE]
 Without FILE, read the current authoritative State. Its READY action must have a PREPARED worker lease and an action-scoped launchReceipt {actionId,file,sha256}; file is the basename of the already accepted JSON receipt in .vydykhai/. The pointer expires with the action. No selection from WAITING, older comments, coordinator aliases or defaults.
@@ -3386,15 +3404,6 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     return;
   }
   if (command === "context-run") {
-    const dispatchInput=async()=>{
-      const chunks=[];let bytes=0;
-      for await(const chunk of process.stdin){
-        bytes+=chunk.length;if(bytes>65536)throw Error("Dispatch binding is oversized");chunks.push(chunk);
-      }
-      const data=JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      if(!data || typeof data!=="object" || Array.isArray(data))throw Error("Dispatch binding object required");
-      return data;
-    };
     if(rest[0]==="--native-wait"){
       if(!existsSync(path.join(SCRIPT_ROOT,LOCK_FILE)))throw Error("Wait requires an installed project");
       const owner=process.env.VYDYKHAI_SESSION_ID || process.env.CODEX_THREAD_ID;
