@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.62: outcome-first intake and explicit visible handoff
+
+On the next affected assignment, observe the owner's actual first-turn profile and the consumer's use of the current conclusion. The ordinary-chat trial established one authorized visible Discovery and return. Local checks cover execution arguments and mismatches, not live execution cost, autonomous authorization or adoption in another workspace.
+
 ## 2.1.61: review delivery from shared evidence
 
 At the next authorized update, distinguish publication, the independent receiver's exact verdict, merge, and active-owner readback. A different checkout must recover the review target and applicable decisions from the shared record without the author's history. Missing participant evidence stays pending; do not generate a product task or request a second acknowledgement for a verdict already received.

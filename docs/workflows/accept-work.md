@@ -87,7 +87,7 @@ Check:
 - Expansion Check route and, for maintenance, proof that the representative original flow became materially smaller/faster and recurrence is covered; backup, cleanup, migration, or a cap alone is containment;
 - declared human checkpoint;
 - whether its observable questions match the judgment that person owns rather than delegating technical verification;
-- recipient-side exact-artifact/revision proof and agreed receipt check; for runnable data-backed work, exact environment, schema/migration revision, reproducible safe data source, recipient access, and a representative scenario;
+- recipient-side exact-artifact/revision proof and agreed receipt: for a changed conclusion, can the recipient follow the delivered entry point to current evidence, distinguish what it supersedes and act on what remains open without a hint or redoing settled work? Hashes alone cannot answer this. For runnable data-backed work, verify the exact environment, schema/migration revision, reproducible safe data source, recipient access and representative scenario;
 - tests, exact-current-code smoke, docs, and durable handoff;
 - whether every touched durable module/capability has a current Module Contract and matching module-map entry in the same Candidate; new responsibilities join the project inventory, algorithm rationale and boundary/dependency changes are documented, and proposed modules/findings are not silently promoted or dropped. This checks affected coverage, not another full audit.
 

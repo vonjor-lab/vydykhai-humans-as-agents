@@ -1,6 +1,6 @@
 # Project Launch Workflow
 
-Goal: turn one installation request into a proven shared operating project before implementation starts. Use [Context Route](context-route.md) to check goal-to-entity and reverse consumer coverage; existing-project inventory preserves the accepted map and repairs proven gaps side by side.
+Use [$start-work](start-work.md) to shape a new idea before setup questions. On reconnect, keep the accepted brief and task map; shape only the missing goal, first verifiable outcome or route to it. Check the [relevant routes](context-route.md); preserve the accepted map and repair proven gaps side by side.
 
 ## 1. Discover Before Asking
 
@@ -35,7 +35,7 @@ Use one overall result:
 - `NEEDS_DECISION`: a real human choice about goal, ownership, host, privacy, or authority remains.
 - `BLOCKED_BY_ACCESS`: missing access prevents the first safe route.
 
-An idea may be shaped while its private project home is being prepared, but do not dispatch shared execution or claim team alignment before the relevant gates pass. A missing participant blocks only overlapping work.
+Do not dispatch shared execution or claim team alignment before the relevant gates pass. A missing participant blocks only overlapping work.
 
 ## 3. Project Operating Brief
 
@@ -82,7 +82,6 @@ Explain only the working loop:
 
 ## 6. First Route And Finish
 
-- Use `$start-work` inside the launch flow when the goal, brief, first DOD, or task map still needs shaping.
 - Use `$daily-alignment` when recent coordination inputs materially changed another participant's safe next action.
 - Use `$framework-orchestrator` only after the first route is clear and its relevant activation gates pass.
 - Do not implement, deploy, smoke, or merge in the launch/orchestrator context.
