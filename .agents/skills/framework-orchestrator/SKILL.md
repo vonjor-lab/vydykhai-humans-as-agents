@@ -22,7 +22,7 @@ For an ordinary current-contract continuation, use the latest relevant event and
 - Changed goal, contract or authority: `docs/workflows/start-work.md#task-and-physical-context`; module boundaries: `docs/workflows/module-delivery.md`; preparation finds missing facts, Discovery solves, Lab experiments without production authority.
 - Setback: Reframe After Failure and Bounded Autonomous Assignment (`docs/workflows/context-routing.md`). If a reminder added no decision, reconcile the last Return and repair continuation via Governor, not a worker retry. Escalate for capability gaps; never replay unknown effects.
 - Forgotten meaning: before correction use `docs/workflows/memory-recall.md#memory-understanding-escalation`; continue unrelated work.
-- Rotation: preserve owners, evidence, inventory and deferral triggers. Use Health Review for drift or rising whole-task cost.
+- On the first active turn of the project day or resource drift, use [Work Hygiene Check](../../../docs/workflows/framework-orchestrator.md#work-hygiene-check). Use Health Review for rising cost; preserve owners, evidence and deferrals across rotation.
 
 ## Finish
 
