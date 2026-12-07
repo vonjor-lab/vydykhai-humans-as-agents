@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.64 - 2026-12-07
+
+A failure reported during an agreed outcome keeps that criterion open. Route the next authorized step to its existing owner, or use the existing return if work is already running. A diagnosis is not a fix. Advice-only requests, unknown effects and human-owned actions retain their limits.
+
 ## 2.1.63 - 2026-12-06
 
 Choose the owner of each result before its first technical command. Keep decisions and bounded lookups in orchestration; route investigation, changes and verification to their worker. At activation, align the visible manager title with the proven version or report the UI limitation. No new hook, permission or recurring check.

@@ -60,6 +60,26 @@ test("ready owner work cannot be handed off as a final answer; acceptance needs 
   assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
 });
 
+test("reported failure leaves authorized diagnosis ready alongside the user's manual step",async t=>{
+  const f=await fixture(t); await f.prepare();
+  const r=receipt(); r.work=f.task.id; r.owner=f.task.owner; r.revision=f.request.task.sha256;
+  r.assignment=assignment(r);
+  r.assignment.obligations=[
+    {id:"diagnose",owner:r.owner,state:"READY",evidence:"user observed failure at the accepted step"},
+    {id:"manual-check",owner:"user",state:"WAITING",evidence:"manual interaction retained",resumeWhen:"fix verified"},
+  ];
+  assert.equal(evaluateTaskDisposition({...r,action:"accept"}).productAccepted,false);
+  assert.match(evaluateTaskDisposition({...r,action:"handoff"}).reason,/ready owner work/);
+  const services={dispositionRequired:true,readTaskDisposition:async()=>structuredClone(r)};
+  const request={...f.request,operation:"resume"};
+  r.effects="UNKNOWN";
+  assert.equal((await runContextTransition(request,services)).stats.commands,0);
+  r.effects="RECONCILED";
+  const next=await runContextTransition(request,services);
+  assert.equal(next.status,"ACTION_COMPLETED");
+  assert.equal(next.stats.dependentCommands,1);
+});
+
 test("isolated existing runner restores current assignment, executes once, then respects new pause",async t=>{
   const f=await fixture(t);await f.prepare();
   const r=receipt();r.work=f.task.id;r.owner=f.task.owner;r.revision=f.request.task.sha256;
