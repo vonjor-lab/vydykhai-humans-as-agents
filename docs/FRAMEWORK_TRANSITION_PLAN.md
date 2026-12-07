@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.66: verify the merged platform as a consumer
+
+Use the existing delivery and acceptance routes; preserve narrower verdicts when distribution is incomplete.
+
 ## 2.1.65: product-led work hygiene and portable handoff
 
 At activation reuse the existing work-hygiene transition. On the next active project day reconcile dated scope and due holds against the goal and module map. At the next real handoff verify recipient use of the accepted version without the donor, with cleanup limited to justified resources. Until directly observed these are instructions, not field adoption.

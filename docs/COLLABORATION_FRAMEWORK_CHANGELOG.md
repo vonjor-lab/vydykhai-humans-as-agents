@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.66 - 2026-12-07
+
+Require merged module provenance and a cold consumer proof for platform delivery.
+
 ## 2.1.65 - 2026-12-07
 
 At the first active turn of a project day, connect unexplained resource growth to actual product outcomes, owners and dependencies. Close a shared result against its accepted version from the consumer's own environment, not the producer's path. No new hook, timer, permission or inventory service.
