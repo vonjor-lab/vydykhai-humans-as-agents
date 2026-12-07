@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.65 - 2026-12-07
+
+At the first active turn of a project day, connect unexplained resource growth to actual product outcomes, owners and dependencies. Close a shared result against its accepted version from the consumer's own environment, not the producer's path. No new hook, timer, permission or inventory service.
+
 ## 2.1.64 - 2026-12-07
 
 A failure reported during an agreed outcome keeps that criterion open. Route the next authorized step to its existing owner, or use the existing return if work is already running. A diagnosis is not a fix. Advice-only requests, unknown effects and human-owned actions retain their limits.

@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.65: product-led work hygiene and portable handoff
+
+At activation reuse the existing work-hygiene transition. On the next active project day reconcile dated scope and due holds against the goal and module map. At the next real handoff verify recipient use of the accepted version without the donor, with cleanup limited to justified resources. Until directly observed these are instructions, not field adoption.
+
 ## 2.1.64: continue an open outcome on new evidence
 
 At the next naturally reported failure, distinguish a new owner action from a proposed plan and from work already running. Reuse its original acceptance criterion and required verdict. The isolated exercise is not evidence of field adoption; do not generate a failure or repeat the smoke to obtain it.
