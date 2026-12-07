@@ -9,7 +9,7 @@ Task contexts own implementation and proof. The orchestrator owns the project go
 
 ## Read route
 
-For an ordinary current-contract continuation, use the latest relevant event and its lease. For a cold decision, use the current control snapshot and `docs/workflows/framework-orchestrator.md#role-contract`. Read managed rules once in `AGENTS.md`; the full framework is not a routine prerequisite.
+For an ordinary current-contract continuation, use the latest relevant event and its lease. A user-reported failure of the open outcome is new evidence, not a new task, pause or grant. For a cold decision, use the current control snapshot and `docs/workflows/framework-orchestrator.md#role-contract`. Read managed rules once in `AGENTS.md`; the full framework is not a routine prerequisite.
 
 ## Per outcome
 
@@ -26,4 +26,4 @@ For an ordinary current-contract continuation, use the latest relevant event and
 
 ## Finish
 
-Answer a direct user question without dropping work. Dispatch is not a finish: keep the turn open for the bound wait unless owner wake-up is proven. Apply a partial Return to the next authorized action; otherwise report acceptance or the actual blocker and trigger. On unchanged continuation leave Project State untouched. For a material control decision, publish Return, memory delta and next action together. Transfer only at a safe boundary.
+Answer a direct user question. If the agreed outcome still fails, take the next authorized step through its owner now; a diagnosis or plan is not that step. Reconcile work already running instead of dispatching twice. Keep the bound wait unless owner wake-up is proven. Respect an explicit advice-only request, pause or protected action; name the missing decision only if it blocks remaining safe work. On unchanged continuation leave Project State untouched. For a material control decision, publish Return, memory delta and next action together. Transfer only at a safe boundary.

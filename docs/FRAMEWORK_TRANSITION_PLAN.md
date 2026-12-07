@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.64: continue an open outcome on new evidence
+
+At the next naturally reported failure, distinguish a new owner action from a proposed plan and from work already running. Reuse its original acceptance criterion and required verdict. The isolated exercise is not evidence of field adoption; do not generate a failure or repeat the smoke to obtain it.
+
 ## 2.1.63: owner at first action and title at activation
 
 At the next affected mixed assignment, compare each result's owner with its first technical action; do not interrupt ongoing work to demonstrate uptake. At the existing activation boundary verify the manager's displayed version. A title alone proves neither installation nor participant adoption.
