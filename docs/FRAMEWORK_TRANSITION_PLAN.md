@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.67: verify normal product transitions
+
+Use existing delivery and acceptance routes. Keep a broken handoff open with its owner.
+
 ## 2.1.66: verify the merged platform as a consumer
 
 Use the existing delivery and acceptance routes; preserve narrower verdicts when distribution is incomplete.

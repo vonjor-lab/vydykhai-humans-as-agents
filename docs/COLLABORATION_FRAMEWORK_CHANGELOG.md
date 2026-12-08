@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.67 - 2026-12-08
+
+Require a cold first-party build and normal product transitions for acceptance.
+
 ## 2.1.66 - 2026-12-07
 
 Require merged module provenance and a cold consumer proof for platform delivery.
