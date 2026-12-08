@@ -490,5 +490,5 @@ export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRe
     releaseCoverage: reviewFromVersion === null ? "UNKNOWN_BASELINE_REVIEW_ALL_DECLARED" : releases.length ? "DECLARED_CHANGELOG_RANGE" : "REVIEW_RELEASE_GAP_OR_SAME_VERSION",
     requirements: requirements.filter(r => compare(r.since, manifest.version) <= 0),
     activeUse: "UNPROVEN_BY_INSTALLER", progressOwner: "Project State",
-    next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: retrieve this plan from the agreed shared project record at the named safe checkpoint under ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"}; reuse accepted scoped evidence and existing repair history, then resume productive work or present one exact human checkpoint.` };
+    next: `At the safe checkpoint, apply ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"} to current Project State. Reuse accepted evidence; resume or assign missing work and review its return. Finish on accepted adoption evidence, not kit readback or dispatch. If genuinely blocked, record the owner, obstacle and next checkpoint; leave adoption open.` };
 }
