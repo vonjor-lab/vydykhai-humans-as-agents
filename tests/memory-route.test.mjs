@@ -111,6 +111,10 @@ test("nested journeys share a capability without expanding an unrelated branch",
   }
   assert.equal(route("alias TOP",links.filter(r => r[0] !== "ENT-OPEN" || r[1] !== "depends-on")).status,"NEEDS_DISCOVERY");
   assert.equal(route("alias TOP",[...links,["ENT-TOP","part-of","ENT-NEW"]]).status,"NEEDS_DISCOVERY");
+  assert.equal(route("saved boundary",[...links,["ENT-TOP","part-of","ENT-NEW"]]).status,"NEEDS_DISCOVERY");
+  const mixed = deriveMemoryRoute(addRoutes(content,links),"inspect selected work",{scope:["ENT-NEW","ENT-OTHER"]});
+  assert.ok(mixed.anchors.some(a => a.id === "ENT-NEW"));
+  assert.ok(!mixed.anchors.some(a => a.id === "ENT-OPEN"));
   const partial = content.replace("Declared anchors: 10","Declared anchors: 11").replace("## Entity Routes",
     "| ENT-LOAD | OPERATION | open saved | technical | public flow | source |\n## Entity Routes");
   const incomplete = deriveMemoryRoute(addRoutes(partial,[...links,["ENT-LOAD","part-of","ENT-OPEN"]]),"alias TOP");
