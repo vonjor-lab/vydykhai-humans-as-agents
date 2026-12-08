@@ -139,6 +139,9 @@ test("installed adoption command exposes missing/current team proof without writ
   const cli = path.join(target, "scripts/vydykhai.mjs"), snapshot = path.join(target, "readiness.json");
   const lock = await readFile(path.join(target, ".vydykhai-lock.json"));
   const input = readiness(); input.accepted = accepted(input);
+  input.checks.find(c => c.id === "graph-routes").scenarioProof = {
+    scope: input.scope, binding: input.bindings["graph-routes"], outcomeInventory: "fixture:outcomes",
+    technicalHandoffs: "fixture:handoffs", forwardRecall: "fixture:forward", reverseImpact: "fixture:reverse" };
   await writeFile(snapshot, JSON.stringify(input));
   const before = await readFile(snapshot);
   assert.equal(JSON.parse(run(cli, ["adoption-plan", "--input", snapshot, "--json"])).capabilityReadiness.teamSync.status, "CURRENT");
