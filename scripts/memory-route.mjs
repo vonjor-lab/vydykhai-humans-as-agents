@@ -157,7 +157,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   if (aliasMatches.some((a,i) => aliasMatches.slice(i + 1).some(b => a.owner !== b.owner && a.start < b.end && b.start < a.end))) {
     gaps.push("Ambiguous matching alias: resolve the intended public boundary.");
   }
-  const mappedOperation = routes.some(r => operations.has(r[0]) && r[1] === "depends-on" && kinds.get(r[2]) === "MODULE");
+  const mapped = new Set(routes.filter(r => operations.has(r[0]) && r[1] === "depends-on" && kinds.get(r[2]) === "MODULE").map(r => r[0]));
+  for (const id of operations) if (!mapped.has(id)) gaps.push(`${id}: responsible module missing; recover this operation before dependent work.`);
+  const mappedOperation = mapped.size > 0;
   if (!mappedOperation && !matched.some(a => ["MODULE", "CAPABILITY", "ENTITY", "ARTIFACT", "SYSTEM", "CONTRACT"].includes(a[1].toUpperCase()))) {
     gaps.push(explicitRoots
       ? "The explicit scope lacks an execution boundary; resolve it through Discovery."
