@@ -36,6 +36,8 @@ Last retrieval check: <CURRENT/NEXT/CROSS_DOMAIN/PRIOR_MISS receipt / evaluator 
 | --- | --- | --- | --- | --- |
 | <ENT id> | <part-of / serves / produces / consumes / depends-on / stored-in / constrains> | <ENT id> | <scope, direction, and material qualification> | <durable source / date or revision> |
 
+For a cross-module scenario, anchor its product outcome as a JOURNEY; anchor technical steps only where a handoff, decision or state change matters. Use existing routes: operations are part-of the journey, producers produce a contract/output and recipients consume it; a later operation depends-on its actual prerequisites. In the qualification identify the trigger/guard and observable recipient state (including refusal, retry or resume where material). Link the owner contract and source revision/evidence. Distinguish intended from observed; a manual shortcut does not prove a normal transition. Reuse shared operations across journeys; do not encode order by row number.
+
 ## Current Memory Nodes
 
 ### MEM-01 - <short atomic title>
