@@ -3566,7 +3566,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       if (plan.workerCheck.status !== "KIT_MATCH") process.exitCode = plan.workerCheck.status === "LIMITED" ? 2 : 1;
     }
     if (flags.input) {
-      plan.capabilityReadiness = assessCapabilityReadiness(JSON.parse(await readFile(path.resolve(flags.input), "utf8")), { requireArchitecture: true, requireTeamSync: true });
+      plan.capabilityReadiness = assessCapabilityReadiness(JSON.parse(await readFile(path.resolve(flags.input), "utf8")), { requireArchitecture: true, requireTeamSync: true, requireScenarioProof: compareVersions(manifest.version, "2.2.0") >= 0 });
     }
     plan.updateAcceptance = assessUpdateAcceptance({version: manifest.version, sourceRevision: lock.sourceRevision,
       workspace: await realpath(target), ...(plan.workerCheck ? {workerCheck: plan.workerCheck} : {})},

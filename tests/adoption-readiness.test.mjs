@@ -27,6 +27,23 @@ test("new empty project starts one focused maintenance route before dependent di
   assert.equal(result.independentWork, "CONTINUE_WITHIN_EXISTING_AUTHORITY");
 });
 
+test("2.2 scopes scenario evidence to the shared graph; older acceptance cannot skip repair", () => {
+  const assess = (scenarioProof, extra = {}) => assessCapabilityReadiness({...base, ...extra,
+    checks: verified.map(c => c.id === "graph-routes" ? {...c, scenarioProof} : c)},
+    {requireArchitecture:false, requireScenarioProof:true});
+  const receipt = {scope:base.scope, binding:bindings["graph-routes"], outcomeInventory:"brief@1/plan",
+    technicalHandoffs:"contracts@1/flow", forwardRecall:"probe@1/forward", reverseImpact:"probe@1/reverse"};
+  for (const bad of [undefined, {...receipt, reverseImpact:"PENDING"}, {...receipt, binding:"old"}, {...receipt, scope:"other"}]) {
+    const r = assess(bad, {accepted:accepted()});
+    assert.deepEqual(r.gaps, ["graph-routes"]);
+    assert.equal(r.action, "ASSIGN_MAINTENANCE");
+    assert.equal(r.independentWork, "CONTINUE_WITHIN_EXISTING_AUTHORITY");
+  }
+  const current = {...accepted(), relevantKey:assess(receipt).relevantKey};
+  assert.equal(assess(receipt, {accepted:current}).dependentDispatch, "READY");
+  assert.equal(assess({...receipt, forwardRecall:"probe@2/forward"}, {accepted:current}).action, "REVIEW_ROUTE_PROOF");
+});
+
 test("accepted current map is reused across reconnect, update and irrelevant source changes", () => {
   for (const trigger of ["reconnect", "continue", "update"]) {
     const result = check({ trigger, sourceRevision: "unrelated-HEAD-2", checks: verified, accepted: accepted() });

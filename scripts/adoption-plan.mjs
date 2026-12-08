@@ -203,7 +203,7 @@ export function assessArchitectureCoverage(value) {
 // Read-only transition advice over the existing Project State evidence. The
 // caller supplies source-backed checks; this function never certifies their
 // truth, creates tasks, or treats a file name as semantic coverage.
-export function assessCapabilityReadiness(input, { requireArchitecture = true, requireTeamSync = false } = {}) {
+export function assessCapabilityReadiness(input, { requireArchitecture = true, requireTeamSync = false, requireScenarioProof = false } = {}) {
   const required = ["code-map", "module-map", "module-contracts", "graph-routes", "verification"];
   const statuses = new Set(["VERIFIED", "MISSING", "STALE", "CONTRADICTORY", "INACCESSIBLE", "CANDIDATE"]);
   const filled = value => typeof value === "string" && value.trim().length > 0;
@@ -230,10 +230,18 @@ export function assessCapabilityReadiness(input, { requireArchitecture = true, r
   const teamSync = assessTeamSync(input.teamSync, { required: requireTeamSync });
   if (input.teamSync && input.teamSync.scope !== input.scope) throw new Error("Mismatched team sync scope");
   const syncPending = ["MISSING", "PENDING"].includes(teamSync.status);
+  const graphCheck = input.checks.find(c => c.id === "graph-routes");
+  const scenario = graphCheck?.scenarioProof;
   const relevantKey = hash({ scope: input.scope, bindings: Object.fromEntries(required.map(id => [id, input.bindings[id]])),
+    ...(requireScenarioProof ? { scenarioProof: scenario ?? null } : {}),
     ...(architecture.key ? { architectureKey: architecture.key } : {}), ...(teamSync.key ? { teamSyncKey: teamSync.key } : {}) });
   const checks = new Map(input.checks.map(c => [c.id, c]));
   const gaps = required.filter(id => checks.get(id)?.status !== "VERIFIED" || checks.get(id)?.checkedBinding !== input.bindings[id]);
+  // This is a declared, revision-bound proof, not a second version of the graph.
+  if (requireScenarioProof && !gaps.includes("graph-routes") &&
+      (scenario?.binding !== input.bindings["graph-routes"] || scenario?.scope !== input.scope ||
+       !["outcomeInventory", "technicalHandoffs", "forwardRecall", "reverseImpact"].every(k =>
+         filled(scenario?.[k]) && !/^(?:unknown|pending|none|tbd|pass|verified)$/i.test(scenario[k].trim())))) gaps.push("graph-routes");
   // Two independent project-level facts. Partial/local evidence remains useful
   // input, but cannot turn either answer into yes.
   const assessment = input.architecture;
@@ -323,7 +331,8 @@ export function readCapabilityAdoption(content, leases, { now = Date.now() } = {
       // Reuse the existing classifier; no second artifact ledger or owner state.
       const result = assessCapabilityReadiness({ ...value.readiness, trigger: "continue", scope: value.scope, owner: undefined },
         { requireArchitecture: !!framework && compare(framework, "1.32.5") >= 0,
-          requireTeamSync: !!framework && compare(framework, "1.34.1") >= 0 });
+          requireTeamSync: !!framework && compare(framework, "1.34.1") >= 0,
+          requireScenarioProof: !!framework && compare(framework, "2.2.0") >= 0 });
       const { status, gaps, inaccessible, packagingGaps, architecture, preparation, teamSync, dependentDispatch } = result;
       readiness = { status, gaps, inaccessible, packagingGaps, architecture, preparation, teamSync,
         dependentDispatch: value.status === "PENDING" ? "WAIT_FOR_APPLICABLE_PROOF" : dependentDispatch };
