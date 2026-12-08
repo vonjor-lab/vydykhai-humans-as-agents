@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.1.68: deliver the integrated product outcome
+
+Use the existing brief and independent recipient check; do not treat a lab or module merge as product completion.
+
 ## 2.1.67: verify normal product transitions
 
 Use existing delivery and acceptance routes. Keep a broken handoff open with its owner.

@@ -6,7 +6,7 @@ Purpose: accumulate accepted product capability while reducing repeated context,
 
 | Step | Existing owner | Required result | When incomplete |
 | --- | --- | --- | --- |
-| 1. Locate | Orchestrator | Product outcome, applicable prior decisions, accepted baseline, affected module identities and consume/change/create intent. | Missing facts: bounded preparation. Contradictory purpose or boundary: one owner decision. |
+| 1. Locate | Orchestrator | Plan a module change by what the user will do through the consuming product. Include its wiring, affected modules, prior decisions and accepted baseline; a lab result alone is not delivery. | Missing facts: bounded preparation. Contradictory purpose or boundary: one owner decision. |
 | 2. Contract | Orchestrator with the module owner | Public entry/output, applicability, preserved behavior, authority, completion test and one outcome owner. | Unresolved solution: bounded Discovery. No blind implementation. |
 | 3. Prepare | Orchestrator assigns/reviews; preparer retrieves | Sufficient current public contracts, obligations and exact owned edit/test locations. | Reuse valid findings; fill the named gap or use the accepted fallback. Never recursively prepare preparation. |
 | 4. Deliver | Owning task | Fixed Candidate implements the authorized increment, with tests and required docs/map changes. | Correct ordinary failures within scope/burn. New boundary or exhausted approach: CONSULT with evidence, not another full restart. |
