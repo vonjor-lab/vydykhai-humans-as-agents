@@ -189,7 +189,13 @@ test("installed CLI routes incomplete architecture to the existing owner and reu
         evidence: "fixture:source-review" },
       readback: { artifacts: refs, evidence: "fixture:own-readback", retrieval: "fixture:planning-module-query",
         application: "fixture:preserve-proposed-boundary-without-refactoring" } }] };
-  const complete = await run(accept(data));
+  assert.notEqual((await run(accept(data))).action, "REUSE_ACCEPTED");
+  data.checks.find(c => c.id === "graph-routes").scenarioProof = {
+    scope: data.scope, binding: bindings["graph-routes"], outcomeInventory: "fixture:outcomes",
+    technicalHandoffs: "fixture:handoffs", forwardRecall: "fixture:forward", reverseImpact: "fixture:reverse" };
+  const reviewed = accept(data);
+  reviewed.accepted.relevantKey = (await run(data)).relevantKey;
+  const complete = await run(reviewed);
   assert.equal(complete.action, "REUSE_ACCEPTED");
   assert.equal(complete.preparation.codeMapped, true);
   assert.equal(complete.preparation.modular, false);
