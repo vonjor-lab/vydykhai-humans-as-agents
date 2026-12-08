@@ -40,6 +40,10 @@ For a cross-module scenario, anchor its product outcome as a JOURNEY; anchor tec
 
 ## Current Memory Nodes
 
+Keep the product view in people's words: link each JOURNEY to its intended OUTCOME and that outcome to its parent goal; record participant synonyms on the same anchor only when their meaning agrees. The implementation view meets it at the JOURNEY: an OPERATION is part-of the journey, depends-on its responsible MODULE and any prior operation, and consumes/produces a named CONTRACT or DATA. Record guards, identity/version and receiver evidence on those edges. Link rationale, limits, rejected alternatives and lessons as atomic memory nodes about the affected anchors, not as implementation detail in the goal. The module contract points to code and tests, not the other way round.
+
+Refactor in the existing side-by-side Candidate, one active or previously accepted journey at a time. Preserve ids, sources, obligations and rollback snapshot; classify missing or conflicting transitions before editing. Replay a changed contract and two participants' differently worded requests without hints, including an unrelated sibling as a negative control. Compare the returned goal, owners, transitions, decisions and evidence against the accepted sources. Promote through the existing graph cutover only after independent readback from the shared revision; leave unmapped scope explicit.
+
 ### MEM-01 - <short atomic title>
 - Type / status: `<INVARIANT / REQUIREMENT / DECISION / LESSON / COMMITMENT / IDEA / POINTER> / <ACTIVE / PROVISIONAL / CONFLICT>`
 - About: <one or more canonical ENT anchor ids>

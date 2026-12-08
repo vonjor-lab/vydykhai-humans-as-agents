@@ -93,6 +93,18 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
   }
   ancestors();
+  // Descend only through explicitly named journeys, never through a shared goal.
+  const kinds = new Map(anchors.map(a => [a[0], a[1].toUpperCase()]));
+  const operations = new Set(roots.filter(id => kinds.get(id) === "OPERATION"));
+  for (const r of routes) {
+    if (kinds.get(r[0]) !== "OPERATION" || !roots.includes(r[2])) continue;
+    if ((r[1] === "part-of" && kinds.get(r[2]) === "JOURNEY") ||
+        (["consumes", "produces", "depends-on"].includes(r[1]) && ["MODULE", "CONTRACT"].includes(kinds.get(r[2])))) {
+      operations.add(r[0]); include(r, r[0]);
+    }
+  }
+  for (const r of routes) if (operations.has(r[0]) &&
+    ["consumes", "produces", "depends-on"].includes(r[1])) include(r, r[2]);
   for (const r of routes) if (roots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
   const consumerFrontier = new Set(scope);
   for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
@@ -111,7 +123,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   if (aliasMatches.some((a,i) => aliasMatches.slice(i + 1).some(b => a.owner !== b.owner && a.start < b.end && b.start < a.end))) {
     gaps.push("Ambiguous matching alias: resolve the intended public boundary.");
   }
-  if (!matched.some(a => ["MODULE", "CAPABILITY", "ENTITY", "ARTIFACT", "SYSTEM", "CONTRACT"].includes(a[1].toUpperCase()))) {
+  const mappedOperation = routes.some(r => operations.has(r[0]) && r[1] === "depends-on" && kinds.get(r[2]) === "MODULE");
+  if (!mappedOperation && !matched.some(a => ["MODULE", "CAPABILITY", "ENTITY", "ARTIFACT", "SYSTEM", "CONTRACT"].includes(a[1].toUpperCase()))) {
     gaps.push(explicitRoots
       ? "The explicit scope lacks an execution boundary; resolve it through Discovery."
       : "The request names a broad outcome or actor, not an execution boundary; resolve it through Discovery.");

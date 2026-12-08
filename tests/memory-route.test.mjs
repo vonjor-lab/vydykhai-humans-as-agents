@@ -75,6 +75,24 @@ function addRoutes(content, added) {
     .replace("## Current Memory Nodes", added.map(r=>`| ${r[0]} | ${r[1]} | ${r[2]} | fixture | source |`).join("\n") + "\n## Current Memory Nodes");
 }
 
+test("journey aliases and contract impact reach the declared operation, not sibling work", () => {
+  const content = addRoutes(graph().replace("Declared anchors: 5", "Declared anchors: 8")
+    .replace("## Entity Routes", [
+      "| ENT-J | JOURNEY | получить счёт / issue an invoice | product | public brief | brief |",
+      "| ENT-OP | OPERATION | register quote | technical | public flow | contract |",
+      "| ENT-C | CONTRACT | selected quote | boundary | public contract | contract |",
+      "## Entity Routes"].join("\n")), [
+      ["ENT-J","serves","ENT-GOAL"], ["ENT-OP","part-of","ENT-J"],
+      ["ENT-OP","depends-on","ENT-QUOTE"], ["ENT-OP","consumes","ENT-C"]]);
+  for (const query of ["получить счёт", "issue an invoice", "selected quote"]) {
+    const r = deriveMemoryRoute(content, query);
+    assert.equal(r.status, "RECALL_CANDIDATE");
+    for (const id of ["ENT-GOAL","ENT-J","ENT-OP","ENT-QUOTE","ENT-C"]) assert.ok(r.anchors.some(a => a.id === id));
+    assert.ok(r.items.some(n => n.id === "MEM-RATE"));
+    assert.ok(!r.anchors.some(a => a.id === "ENT-OTHER"));
+  }
+});
+
 test("explicit scope works without aliases and does not guess sibling roots", () => {
   const content = graph([
     node("MEM-SIBLING", "DECISION", "ENT-OTHER", "Retain independent history"),
