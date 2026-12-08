@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.1.68 - 2026-12-08
+
+Plan and accept module changes as working product increments, including consumer wiring.
+
 ## 2.1.67 - 2026-12-08
 
 Require a cold first-party build and normal product transitions for acceptance.
