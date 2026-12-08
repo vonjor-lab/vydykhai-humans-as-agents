@@ -111,6 +111,11 @@ test("nested journeys share a capability without expanding an unrelated branch",
   }
   assert.equal(route("alias TOP",links.filter(r => r[0] !== "ENT-OPEN" || r[1] !== "depends-on")).status,"NEEDS_DISCOVERY");
   assert.equal(route("alias TOP",[...links,["ENT-TOP","part-of","ENT-NEW"]]).status,"NEEDS_DISCOVERY");
+  const partial = content.replace("Declared anchors: 10","Declared anchors: 11").replace("## Entity Routes",
+    "| ENT-LOAD | OPERATION | open saved | technical | public flow | source |\n## Entity Routes");
+  const incomplete = deriveMemoryRoute(addRoutes(partial,[...links,["ENT-LOAD","part-of","ENT-OPEN"]]),"alias TOP");
+  assert.equal(incomplete.status,"NEEDS_DISCOVERY");
+  assert.ok(incomplete.gaps.some(g => g.includes("ENT-LOAD")));
 });
 
 test("explicit scope works without aliases and does not guess sibling roots", () => {
