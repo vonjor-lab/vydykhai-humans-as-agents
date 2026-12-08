@@ -33,6 +33,6 @@ Every behavior-changing update must carry its adoption work in an existing `adop
 
 ## Publication Completion
 
-Merge is not release: main/update availability may precede the public GitHub Release. Report that interval as unpublished or publication incomplete, not a failed installation. Once publishing is authorized, finish the missing authorized steps; never move a conflicting released tag or create another version to hide a mismatch.
+Choose X.Y.Z by the public change, not the number of commits: Z restores or clarifies existing behavior; Y adds a compatible capability; X requires an incompatible transition. Graph format and product revisions have independent identities. Merge is not release: main/update availability may precede the public GitHub Release. Report that interval as unpublished or publication incomplete, not a failed installation. Once publishing is authorized, finish the missing authorized steps; never move a conflicting released tag or create another version to hide a mismatch.
 
 At close, reread live remote source/version, exact tag commit, Release version/title/draft/prerelease/Latest status, source archive and updater selection. Require agreement with the accepted source; a dispatch-time metadata snapshot cannot establish current publication status. Reuse unchanged validation evidence and perform only missing boundary checks. Keep installed-kit, project activation and public publication status distinct; do not roll back or reinstall to fix a display mismatch. No new release automation or artifact system is needed.
