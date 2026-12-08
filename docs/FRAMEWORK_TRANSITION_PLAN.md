@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.2.0: adopt scenario-aware recall
+
+At the safe checkpoint, reuse the existing team-memory owner and graph v4. Inventory retained journeys against the brief; test forward and reverse retrieval from the shared revision. Repair gaps alongside accepted memory; unaffected work continues.
+
 ## 2.1.68: deliver the integrated product outcome
 
 Use the existing brief and independent recipient check; do not treat a lab or module merge as product completion.

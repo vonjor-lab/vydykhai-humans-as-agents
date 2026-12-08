@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.2.0 - 2026-12-08
+
+Navigate nested product journeys and shared capabilities in both directions. Reconcile revision-bound evidence of scenario coverage on adoption; preserve the accepted graph during scoped repairs.
+
 ## 2.1.68 - 2026-12-08
 
 Plan and accept module changes as working product increments, including consumer wiring.
