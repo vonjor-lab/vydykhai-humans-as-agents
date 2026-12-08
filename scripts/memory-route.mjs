@@ -93,9 +93,30 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
   }
   ancestors();
-  // Descend only through explicitly named journeys, never through a shared goal.
+  // Traverse composition in one direction per seed. Never pivot through a common ancestor.
   const kinds = new Map(anchors.map(a => [a[0], a[1].toUpperCase()]));
   const operations = new Set(roots.filter(id => kinds.get(id) === "OPERATION"));
+  const children = new Map(), parents = new Map();
+  function link(parent, child, row) {
+    if (!children.has(parent)) children.set(parent, []);
+    if (!parents.has(child)) parents.set(child, []);
+    children.get(parent).push([child,row]); parents.get(child).push([parent,row]);
+  }
+  for (const r of routes) {
+    const [a,rel,b] = r, ak = kinds.get(a), bk = kinds.get(b);
+    if (rel === "part-of" && ((ak === "JOURNEY" && bk === "JOURNEY") ||
+      (ak === "OPERATION" && ["CAPABILITY","JOURNEY"].includes(bk)))) link(b,a,r);
+    if (rel === "depends-on" && ak === "JOURNEY" && bk === "CAPABILITY") link(a,b,r);
+  }
+  function walk(seeds, index) {
+    const seen = new Set(seeds);
+    for (const id of seen) for (const [next,row] of index.get(id) || []) {
+      include(row,next); seen.add(next);
+      if (kinds.get(next) === "OPERATION") operations.add(next);
+    }
+    return seen;
+  }
+  const expanded = walk(roots.filter(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id))), children);
   for (const r of routes) {
     if (kinds.get(r[0]) !== "OPERATION" || !roots.includes(r[2])) continue;
     if ((r[1] === "part-of" && kinds.get(r[2]) === "JOURNEY") ||
@@ -105,6 +126,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   for (const r of routes) if (operations.has(r[0]) &&
     ["consumes", "produces", "depends-on"].includes(r[1])) include(r, r[2]);
+  if (roots.some(id => ["MODULE","CONTRACT","OPERATION"].includes(kinds.get(id)))) walk(operations, parents);
   for (const r of routes) if (roots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
   const consumerFrontier = new Set(scope);
   for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
@@ -112,6 +134,18 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const selected = new Map(nodes.filter(n => current(n) && ids(n.fields.get("About")).some(id => retrievalScope.has(id)))
     .map(n => [n.id, n]));
   const gaps = [];
+  for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
+    gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
+  // A cycle in containment is not an executable loop. Only inspect the requested composition.
+  const incoming = new Map([...expanded].map(id => [id,0]));
+  for (const id of expanded) for (const [child] of children.get(id) || [])
+    incoming.set(child,incoming.get(child) + 1);
+  const ready = [...expanded].filter(id => !incoming.get(id));
+  for (const id of ready) for (const [child] of children.get(id) || []) {
+    incoming.set(child,incoming.get(child) - 1);
+    if (!incoming.get(child)) ready.push(child);
+  }
+  if (ready.length !== expanded.size) gaps.push("Scenario containment cycle: reconcile the composition before dispatch.");
   const aliasMatches = [];
   for (const a of explicitRoots ? [] : matched) for (const alias of a[2].split(/\s*[/;]\s*/).map(normalize)) {
     if (!matches(query, alias)) continue;

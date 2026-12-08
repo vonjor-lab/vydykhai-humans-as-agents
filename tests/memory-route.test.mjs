@@ -93,6 +93,26 @@ test("journey aliases and contract impact reach the declared operation, not sibl
   }
 });
 
+test("nested journeys share a capability without expanding an unrelated branch", () => {
+  const names = {TOP:"JOURNEY", NEW:"JOURNEY", OPEN:"JOURNEY", SHARED:"CAPABILITY", SAVE:"OPERATION"};
+  const content = graph().replace("ARTIFACT | accepted quotation record","CONTRACT | saved boundary").replace("Declared anchors: 5","Declared anchors: 10").replace("## Entity Routes",
+    Object.entries(names).map(([id,k]) => `| ENT-${id} | ${k} | alias ${id} | area | contract: public/api; implementation: owner/code | receipt |`).join("\n")+"\n## Entity Routes");
+  const links = [["ENT-NEW","part-of","ENT-TOP"],["ENT-OPEN","part-of","ENT-TOP"],
+    ["ENT-TOP","serves","ENT-GOAL"],["ENT-NEW","depends-on","ENT-SHARED"],["ENT-OPEN","depends-on","ENT-SHARED"],
+    ["ENT-SAVE","part-of","ENT-SHARED"],["ENT-SAVE","depends-on","ENT-QUOTE"],["ENT-SAVE","consumes","ENT-DATA"]];
+  const route = (query, selected = links) => deriveMemoryRoute(addRoutes(content,selected),query);
+  for (const q of ["alias TOP","alias NEW","saved boundary"]) {
+    const r = route(q);
+    assert.equal(r.status,"RECALL_CANDIDATE",q + ": " + r.gaps.join("; "));
+    const ids = r.anchors.map(a => a.id);
+    for (const id of ["ENT-TOP","ENT-NEW","ENT-SHARED","ENT-SAVE","ENT-QUOTE"]) assert.ok(ids.includes(id));
+    assert.equal(ids.includes("ENT-OPEN"),q !== "alias NEW");
+    assert.ok(!ids.includes("ENT-OTHER"));
+  }
+  assert.equal(route("alias TOP",links.filter(r => r[0] !== "ENT-OPEN" || r[1] !== "depends-on")).status,"NEEDS_DISCOVERY");
+  assert.equal(route("alias TOP",[...links,["ENT-TOP","part-of","ENT-NEW"]]).status,"NEEDS_DISCOVERY");
+});
+
 test("explicit scope works without aliases and does not guess sibling roots", () => {
   const content = graph([
     node("MEM-SIBLING", "DECISION", "ENT-OTHER", "Retain independent history"),
