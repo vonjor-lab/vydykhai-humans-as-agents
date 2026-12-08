@@ -1928,7 +1928,10 @@ test("control-check closes DOD, lease, return, detour, and memory transitions", 
         receipts: [{ participant: "maint-worker",
           contribution: { disposition: "NO_CHANGE", sourceRange: "fixture:event-7", artifacts: refs, evidence: "fixture:source-review" },
           readback: { artifacts: refs, evidence: "fixture:own-readback", retrieval: "fixture:rule-query", application: "fixture:next-task-rule" } }] } };
-    synced.accepted = { status: "ACCEPTED", acceptedBy: "maint-worker", relevantKey: assessCapabilityReadiness(synced).relevantKey,
+    synced.checks.find(c => c.id === "graph-routes").scenarioProof = {
+      scope: synced.scope, binding: artifactBindings["graph-routes"], outcomeInventory: "fixture:outcomes",
+      technicalHandoffs: "fixture:handoffs", forwardRecall: "fixture:forward", reverseImpact: "fixture:reverse" };
+    synced.accepted = { status: "ACCEPTED", acceptedBy: "maint-worker", relevantKey: assessCapabilityReadiness(synced, { requireScenarioProof: true }).relevantKey,
       routeProof: Object.fromEntries(["moduleFound", "contextDelivered", "retainedAndNewAcceptance", "documentationUpdated",
         "semanticIntegration", "nextRetrieval"].map(k => [k, `fixture:${k}`])) };
     const syncRecord = { schemaVersion: 1, scope: adoption.scope, status: "ACCEPTED", evidence: "fixture:current-proof", readiness: synced };

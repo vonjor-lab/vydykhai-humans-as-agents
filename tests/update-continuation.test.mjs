@@ -148,6 +148,10 @@ test("published-kit update retains unfinished work through preparation, verifica
         evidence: "project-docs/graph-routes.md", integration: "sync-readback.txt" },
       readback: { artifacts: sharedRefs, evidence: "sync-readback.txt", retrieval: "sync-readback.txt",
         application: "sync-readback.txt" } }] };
+  assert.equal((await assess()).action, "WAIT_CHECKPOINT", "legacy graph verification cannot finish adoption");
+  readiness.checks.find(c => c.id === "graph-routes").scenarioProof = {
+    scope: readiness.scope, binding: readiness.bindings["graph-routes"], outcomeInventory: "project-docs/graph-routes.md",
+    technicalHandoffs: "project-docs/module-contracts.md", forwardRecall: "sync-readback.txt", reverseImpact: "sync-readback.txt" };
   assert.equal((await assess()).action, "REVIEW_ROUTE_PROOF", "five documents alone cannot finish adoption");
 
   // Upgrade the same task at its safe checkpoint; do not recreate its code.
