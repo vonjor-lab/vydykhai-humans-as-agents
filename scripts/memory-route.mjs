@@ -7,13 +7,13 @@ const ids = value => value?.match(/(?:ENT|MEM)-[A-Za-z0-9_-]+/g) || [];
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const matches = (request, alias) => alias && ` ${request} `.includes(` ${alias} `);
 const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" ")
-  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|ть|ли|ет|ит|ют|ят|[аеиоуыюя])(?:ся|сь)?$/, "$1"))
+  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|(?:ть|ли|ет|ит|ют|ят)(?:ся|сь)?|[аеиоуыюя])$/, "$1"))
+  .map(word => word.replace(/ь$/, ""))
   .filter(word => word.length >= 3));
 
-// Find a candidate from public action descriptions and their own handoffs only.
-function describedAction(anchors, routes, terms) {
-  const actions = new Map(anchors.filter(a => a[1] === "OPERATION").map(a => [a[0], a]));
-  const fields = new Map([...actions].map(([id,a]) => [id, [a[2], a[3]]]));
+// Compare all public boundaries. A well-documented operation must not win by default.
+function describedBoundary(anchors, routes, terms) {
+  const fields = new Map(anchors.map(([id,,name,scope]) => [id, [name, scope]]));
   for (const [from,rel,,condition] of routes) {
     if (["produces","consumes","depends-on"].includes(rel)) fields.get(from)?.push(condition);
   }
@@ -25,7 +25,7 @@ function describedAction(anchors, routes, terms) {
   scores.sort((a,b) => b.hits.length - a.hits.length);
   const [best, next] = scores;
   if (!best || best.hits.length === next?.hits.length) return;
-  return {anchor:actions.get(best.id), hits:best.hits.length};
+  return {anchor:anchors.find(a => a[0] === best.id), hits:best.hits.length};
 }
 const validExplicitScope = scope => Array.isArray(scope) && scope.length > 0 &&
   new Set(scope).size === scope.length &&
@@ -107,10 +107,11 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const isolated = inferred.length === 1 && inferred[0][1] === "CONTRACT" &&
     !routes.some(([,rel,to]) => to === inferred[0][0] && ["consumes","produces"].includes(rel));
   const candidate = !explicitRoots && (isolated || (!inferred.length && (!matched.length || weakLiteral)))
-    ? describedAction(anchors, routes, terms) : null;
+    ? describedBoundary(anchors, routes, terms) : null;
   const described = candidate && (!isolated || candidate.hits >
     [...termsOf(inferred[0][2])].filter(w => terms.has(w)).length) ? candidate.anchor : null;
-  if (described) matched.push(described);
+  if (described && isolated) matched.length = 0;
+  if (described && !matched.includes(described)) matched.push(described);
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
     // Rank navigation only. Shared words never authorize a guessed boundary.
@@ -195,6 +196,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   // Reading a contract needs its provenance, not execution of its producer.
   // Keep the entire chain in the projection; explicit dependencies still close below.
   const provenance = new Set();
+  if (isolated && described) provenance.add(inferred[0][0]);
   const inputs = new Set(operations);
   for (const id of inputs) for (const [next, row] of upstream.get(id) || []) {
     edges.add(row);
@@ -221,8 +223,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
   }
   const gaps = [];
+  if (isolated && described) gaps.push(`${inferred[0][0]}: unlinked inferred reference, navigation only; verify applicability.`);
   if (isolated && !described) gaps.push("Isolated inflected reference: resolve the action before use.");
-  if (described) gaps.push("Confirm the action inferred from its description and handoff conditions before use.");
+  if (described) gaps.push("Confirm the boundary inferred from its description and handoff conditions before use.");
   for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
     gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
   // A cycle in containment is not an executable loop. Only inspect the requested composition.
