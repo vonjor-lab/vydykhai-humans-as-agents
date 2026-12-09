@@ -269,6 +269,16 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   // Reading a contract needs its provenance, not execution of its producer.
   // Keep the entire chain in the projection; explicit dependencies still close below.
   const provenance = new Set();
+  // Reverse navigation describes the handoff, not permission to run either side.
+  for (const row of routes) {
+    const [from, relation, to] = row;
+    if (roots.includes(to) && ["stored-in","produces"].includes(relation)) {
+      edges.add(row); provenance.add(from);
+    }
+    if (roots.includes(from) && relation === "constrains") {
+      edges.add(row); provenance.add(to);
+    }
+  }
   if (isolated && described) provenance.add(inferred[0][0]);
   const inputs = new Set(operations);
   for (const id of inputs) for (const [next, row] of upstream.get(id) || []) {
