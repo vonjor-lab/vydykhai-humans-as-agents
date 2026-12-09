@@ -6,6 +6,10 @@ import {section, tableRows, bulletFields} from "./artifact-markdown.mjs";
 const ids = value => value?.match(/(?:ENT|MEM)-[A-Za-z0-9_-]+/g) || [];
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const matches = (request, alias) => alias && ` ${request} `.includes(` ${alias} `);
+// Only whole multi-word aliases can recover an inflected or reordered phrase.
+const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" ")
+  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|ть|ли|ет|ит|ют|ят|[аеиоуыюя])$/, "$1"))
+  .filter(word => word.length >= 3));
 const validExplicitScope = scope => Array.isArray(scope) && scope.length > 0 &&
   new Set(scope).size === scope.length &&
   [...scope].every(id => typeof id === "string" && /^ENT-[A-Za-z0-9_-]+$/.test(id));
@@ -71,13 +75,19 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const matched = anchors.filter(a => triggerAnchors.has(a[0]) || (explicitRoots
     ? explicitRoots.has(a[0])
     : a[2].split(/\s*[/;]\s*/).some(alias => matches(query, normalize(alias)))));
+  const terms = termsOf(query);
+  const inferred = !explicitRoots && !matched.length ? anchors.filter(a =>
+    a[2].split(/\s*[/;]\s*/).some(alias => {
+      const words = termsOf(alias);
+      return words.size >= 2 && /[а-яё]/i.test(alias) && !/(^| )(не|ни) /.test(normalize(alias))
+        && [...words].every(w => terms.has(w));
+    })) : [];
+  if (inferred.length === 1) matched.push(inferred[0]);
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
     // Rank navigation only. Shared words never authorize a guessed boundary.
-    const words = text => new Set(normalize(text).split(" ").filter(w => w.length >= 4));
-    const terms = words(request);
     const suggestions = anchors.map(([id, kind, name, description]) => ({
-      id, kind, name, overlap: [...words(name + " " + description)].filter(w => terms.has(w))
+      id, kind, name, overlap: [...termsOf(name + " " + description)].filter(w => terms.has(w))
     })).filter(a => a.overlap.length).sort((a,b) => b.overlap.length - a.overlap.length).slice(0,5);
     const result = {...base, ...identity, status: "NEEDS_DISCOVERY", reason: "NO_ANCHOR_MATCH",
     roots, gaps: ["Resolve the request against the public anchor index; do not guess a module."],
@@ -156,6 +166,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     if (row[1] !== "depends-on" || kinds.get(next) === "OPERATION") inputs.add(next);
   }
   ancestors();
+  const activeJourneys = new Set([...expanded, ...roots]);
   const selected = new Map(nodes.filter(n => current(n) && ids(n.fields.get("About")).some(id => retrievalScope.has(id)))
     .map(n => [n.id, n]));
   const gaps = [];
@@ -197,13 +208,15 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     const before = scope.size + retrievalScope.size + selected.size;
     for (const r of routes) {
       if (["serves", "part-of", "depends-on", "stored-in"].includes(r[1])) {
+        if (r[1] === "depends-on" && kinds.get(r[0]) === "JOURNEY" &&
+            kinds.get(r[2]) === "CAPABILITY" && !activeJourneys.has(r[0])) continue;
         if (retrievalScope.has(r[0])) include(r, r[2]);
         else if (scope.has(r[0])) {scope.add(r[2]); edges.add(r);}
       }
       if (r[1] === "constrains" && scope.has(r[2])) include(r, r[0]);
     }
     for (const n of nodes.filter(current)) {
-      const incoming = relations(n).some(r => r.kind === "constrains" && r.targets.some(id => scope.has(id) || selected.has(id)));
+      const incoming = relations(n).some(r => r.kind === "constrains" && r.targets.some(id => retrievalScope.has(id) || selected.has(id)));
       if (incoming || ids(n.fields.get("About")).some(id => retrievalScope.has(id))) selected.set(n.id, n);
     }
     for (const n of selected.values()) {
