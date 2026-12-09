@@ -105,6 +105,8 @@ test("consumer traces a saved input to its producer without pulling other output
     ["ENT-WRITE","produces","ENT-OTHER"]]), "open record");
   assert.ok(result.routes.some(r => r.from === "ENT-WRITE" && r.to === "ENT-DATA"));
   assert.ok(!result.anchors.some(a => a.id === "ENT-OTHER"));
+  assert.ok(!result.items.some(n => n.id === "MEM-DOWNSTREAM"));
+  assert.ok(deriveMemoryRoute(content, "accepted quotation record").items.some(n => n.id === "MEM-DOWNSTREAM"));
 });
 
 test("nested journeys share a capability without expanding an unrelated branch", () => {
