@@ -70,7 +70,7 @@ function parseNodes(content) {
       const [heading, ...lines] = record.split(/\r?\n/);
       const {fields, duplicates} = bulletFields(lines);
       const [type, status] = (fields.get("Type / status") || "").split(/\s*\/\s*/);
-      return {id: heading.match(/^(MEM-[A-Za-z0-9_-]+)/)?.[1], type, status, fields, duplicates};
+      return {id: heading.match(/^(MEM-[A-Za-z0-9_-]+)/)?.[1], heading, type, status, fields, duplicates};
     });
 }
 
@@ -144,8 +144,20 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       (ak === "OPERATION" && ["CAPABILITY","JOURNEY"].includes(bk)))) link(b,a,r);
     if (rel === "depends-on" && ak === "JOURNEY" && bk === "CAPABILITY") link(a,b,r);
   }
-  const candidate = !explicitRoots && (isolated || (!inferred.length && (!matched.length || weakLiteral)))
+  let candidate = !explicitRoots && (isolated || (!inferred.length && (!matched.length || weakLiteral)))
     ? describedBoundary(anchors, routes, terms, kinds, children) : null;
+  // If names fail, use one actual current rule, never a union of unrelated fragments.
+  if (!candidate && !matched.length && !inferred.length && !explicitRoots) {
+    const rules = nodes.filter(n => n.status === "ACTIVE" && n.type !== "POINTER").map(n => {
+      const words = termsOf([n.heading.slice(n.id.length), n.fields.get("Recall when"), n.fields.get("Apply")].join(" "));
+      return {n, hits:[...terms].filter(w => w.length >= 4 && words.has(w)).length};
+    }).filter(r => r.hits >= 2).sort((a,b) => b.hits - a.hits);
+    if (rules.length && rules[0].hits !== rules[1]?.hits) {
+      const targets = ids(rules[0].n.fields.get("About"));
+      if (targets.length === 1 && declaredAnchors.has(targets[0]))
+        candidate = {anchor:anchors.find(a => a[0] === targets[0]), rule:rules[0].n};
+    }
+  }
   const described = candidate && (!isolated || candidate.hits >
     [...termsOf(inferred[0][2])].filter(w => terms.has(w)).length) ? candidate.anchor : null;
   if (described && isolated) matched.length = 0;
@@ -231,16 +243,20 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   ancestors();
   const activeJourneys = new Set([...expanded, ...roots]);
   const selected = new Map();
+  if (candidate?.rule) selected.set(candidate.rule.id, candidate.rule);
+  const fork = described && candidate.alternatives;
   // Shared goals and implementation modules explain a path, not every local decision.
-  const direct = new Set([...roots, ...expanded, ...operations]);
+  const direct = new Set(fork ? roots : [...roots, ...expanded, ...operations]);
   // Only an action or a declared prerequisite can activate another business process.
   const appliesTo = id => operations.size ? direct.has(id) : scope.has(id);
   for (const [from, rel, to] of edges) {
-    if (operations.has(from) && ["consumes", "produces"].includes(rel)) direct.add(to);
+    if (!fork && operations.has(from) && ["consumes", "produces"].includes(rel)) direct.add(to);
   }
   function applicable(n) {
     const about = ids(n.fields.get("About"));
     if (!about.some(id => retrievalScope.has(id))) return false;
+    if (fork && !about.some(id => direct.has(id))) return about.some(id => fork.includes(id)) &&
+      ["INVARIANT","REQUIREMENT","COMMITMENT"].includes(n.type);
     if (operations.size && n.status === "ACTIVE" && n.type === "DECISION" &&
         !about.some(id => direct.has(id))) return false;
     if (!operations.size || n.status !== "ACTIVE" || !["LESSON", "IDEA"].includes(n.type)) return true;
@@ -252,7 +268,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   if (described && candidate.alternatives) gaps.push(`No action selected: ${candidate.alternatives.join(", ")}.`);
   if (isolated && described) gaps.push(`${inferred[0][0]}: unlinked inferred reference, navigation only; verify applicability.`);
   if (isolated && !described) gaps.push("Isolated inflected reference: resolve the action before use.");
-  if (described) gaps.push("Confirm the boundary inferred from its description and handoff conditions before use.");
+  if (described) gaps.push(candidate.rule ? `Confirm the scope inferred from ${candidate.rule.id} before use.` :
+    "Confirm the boundary inferred from its description and handoff conditions before use.");
   for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
     gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
   // A cycle in containment is not an executable loop. Only inspect the requested composition.
