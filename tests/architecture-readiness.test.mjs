@@ -180,10 +180,10 @@ test("installed CLI routes incomplete architecture to the existing owner and reu
   data.owner.status = "RETURNED";
   assert.equal((await run(data)).action, "REVIEW_MAINTENANCE_RETURN");
   assert.equal((await run(accept(data))).teamSync.status, "MISSING", "architecture proof alone cannot certify participant sync");
-  const refs = [{ id: "module-map", revision: bindings["module-map"] }];
+  const refs = ["module-map", "graph-routes"].map(id => ({id, revision: bindings[id]}));
   data.teamSync = { scope: data.scope, registrySource: "fixture:single-owner-registry",
-    artifacts: [{ ...refs[0], source: "fixture:module-map" }],
-    participants: [{ id: "project-orchestrator", sourceRange: "fixture:through-assessment", artifacts: ["module-map"] }],
+    artifacts: refs.map(ref => ({ ...ref, source: "fixture:" + ref.id })),
+    participants: [{ id: "project-orchestrator", sourceRange: "fixture:through-assessment", artifacts: refs.map(r => r.id) }],
     receipts: [{ participant: "project-orchestrator",
       contribution: { disposition: "NO_CHANGE", sourceRange: "fixture:through-assessment", artifacts: refs,
         evidence: "fixture:source-review" },

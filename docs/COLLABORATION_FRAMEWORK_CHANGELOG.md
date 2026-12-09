@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.2.1 - 2026-12-09
+
+Follow public handoffs both ways and verify the outcome against its source. Reconcile conflicting contributions and require each affected participant to retrieve and apply the accepted scoped graph revision before closing an update.
+
 ## 2.2.0 - 2026-12-08
 
 Navigate nested product journeys and shared capabilities in both directions. Reconcile revision-bound evidence of scenario coverage on adoption; preserve the accepted graph during scoped repairs.
