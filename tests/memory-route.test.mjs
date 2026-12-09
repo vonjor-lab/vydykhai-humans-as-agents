@@ -109,6 +109,26 @@ test("consumer traces a saved input to its producer without pulling other output
   assert.ok(deriveMemoryRoute(content, "accepted quotation record").items.some(n => n.id === "MEM-DOWNSTREAM"));
 });
 
+test("reverse storage and contract navigation preserves direction without inferring consumption", () => {
+  const content = graph([node("MEM-WRITE","DECISION","ENT-ROW","Rewrite record")])
+    .replace("Declared anchors: 5","Declared anchors: 9").replace("## Entity Routes", [
+      "| ENT-ROW | DATA | record | current | public | source |",
+      "| ENT-OBJ | ENTITY | draft | current | public | source |",
+      "| ENT-STORE | SYSTEM | vault | storage | public | source |",
+      "| ENT-PACKET | CONTRACT | package | transfer | public | source |",
+      "## Entity Routes"].join("\n"));
+  const g = addRoutes(content, [["ENT-ROW","stored-in","ENT-STORE"], ["ENT-OBJ","stored-in","ENT-STORE"],
+    ["ENT-ROW","produces","ENT-PACKET"], ["ENT-QUOTE","produces","ENT-PACKET"], ["ENT-PACKET","constrains","ENT-DATA"]]);
+  const store = deriveMemoryRoute(g, "vault");
+  assert.equal(store.routes.filter(r => r.relation === "stored-in" && r.qualification === "fixture").length, 2);
+  assert.ok(!store.items.some(n => n.id === "MEM-WRITE"));
+  const packet = deriveMemoryRoute(g, "package");
+  assert.equal(packet.routes.filter(r => r.relation === "produces").length, 2);
+  assert.ok(packet.routes.some(r => r.relation === "constrains" && r.to === "ENT-DATA"));
+  assert.ok(!packet.routes.some(r => r.relation === "consumes"));
+  assert.ok(!packet.items.some(n => n.id === "MEM-WRITE"));
+});
+
 test("nested journeys share a capability without expanding an unrelated branch", () => {
   const names = {TOP:"JOURNEY", NEW:"JOURNEY", OPEN:"JOURNEY", SHARED:"CAPABILITY", SAVE:"OPERATION"};
   const content = graph().replace("ARTIFACT | accepted quotation record","CONTRACT | saved boundary").replace("Declared anchors: 5","Declared anchors: 10").replace("## Entity Routes",
