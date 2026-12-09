@@ -559,6 +559,18 @@ test("large multipart graph keeps bounded ordinary recall and never drops an ove
   const refused = await memoryRecallCommand(["--graph", file, "--request", "Use supplier offer"], services);
   assert.equal(refused.reason, "RECALL_PACKET_TOO_LARGE");
   assert.equal(refused.stats.relevantItems, 4);
+  assert.deepEqual(refused.navigationOnly.routes, recalled.routes);
+  assert.deepEqual(refused.navigationOnly.obligations, recalled.items.map(n => n.id));
+  assert.equal(refused.items, undefined);
+  assert.ok(Buffer.byteLength(JSON.stringify(refused)) <= 65536);
   assert.equal(refused.admission, "NOT_GRANTED");
   assert.equal(await readFile(file, "utf8"), oversized);
+});
+
+test("partial wording suggests a boundary without claiming a match", () => {
+  const result = deriveMemoryRoute(graph(), "supplier");
+  assert.equal(result.reason, "NO_ANCHOR_MATCH");
+  assert.deepEqual(result.roots, []);
+  assert.ok(result.suggestions.some(a => a.name.toLowerCase().includes("supplier offer")));
+  assert.equal(result.admission, "NOT_GRANTED");
 });
