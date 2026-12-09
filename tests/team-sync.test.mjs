@@ -128,6 +128,32 @@ test("current State cannot claim accepted adoption with pending sync; old snapsh
   assert.equal(readCapabilityAdoption(state("1.34.1", record), leases).readiness.teamSync.status, "MISSING");
 });
 
+test("shared graph adoption rejects agreement on an old section and unresolved alternatives", () => {
+  const input = readiness();
+  const assess = () => assessCapabilityReadiness(input, {requireSharedGraph:true});
+  const team = input.teamSync;
+  assert.equal(assess().teamSync.status, "PENDING");
+  for (const a of team.artifacts) if (a.id === "memory") a.id = "graph-routes";
+  for (const p of team.participants) p.artifacts[1] = "graph-routes";
+  for (const r of team.receipts) for (const proof of [r.contribution,r.readback]) proof.artifacts[1].id = "graph-routes";
+  assert.equal(assess().teamSync.status, "PENDING");
+  input.bindings["graph-routes"] = team.artifacts[1].revision;
+  const c = input.checks.find(c => c.id === "graph-routes");
+  c.binding = c.checkedBinding = input.bindings["graph-routes"];
+  input.accepted = accepted(input);
+  assert.equal(assess().action, "REUSE_ACCEPTED");
+  const own = team.receipts[1].readback;
+  team.receipts[1].readback = structuredClone(team.receipts[0].readback);
+  assert.equal(assess().action, "RECONCILE_TEAM_SYNC");
+  assert.ok(assess().teamSync.participants.every(p => p.status === "PENDING"));
+  team.receipts[1].readback = own;
+  team.receipts[1].contribution.disposition = "CONFLICT";
+  assert.equal(assess().action, "RECONCILE_TEAM_SYNC");
+  assert.match(assess().teamSync.gaps[0].reason, /both sources/);
+  assert.equal(assess().dependentDispatch, "WAIT_FOR_APPLICABLE_PROOF");
+  assert.equal(assess().independentWork, "CONTINUE_WITHIN_EXISTING_AUTHORITY");
+});
+
 test("installed adoption command exposes missing/current team proof without writing progress", async t => {
   const root = fileURLToPath(new URL("../", import.meta.url)), target = await mkdtemp(path.join(tmpdir(), "team-sync-adoption-"));
   t.after(() => rm(target, { recursive: true, force: true }));
@@ -142,6 +168,16 @@ test("installed adoption command exposes missing/current team proof without writ
   input.checks.find(c => c.id === "graph-routes").scenarioProof = {
     scope: input.scope, binding: input.bindings["graph-routes"], outcomeInventory: "fixture:outcomes",
     technicalHandoffs: "fixture:handoffs", forwardRecall: "fixture:forward", reverseImpact: "fixture:reverse" };
+  await writeFile(snapshot, JSON.stringify(input));
+  const pending = JSON.parse(run(cli, ["adoption-plan", "--input", snapshot, "--json"])).capabilityReadiness;
+  assert.equal(pending.teamSync.status, "PENDING");
+  const ref = {id:"graph-routes", revision:input.bindings["graph-routes"]};
+  input.teamSync.artifacts.push({...ref, source:"accepted shared scenario"});
+  for (const p of input.teamSync.participants) p.artifacts.push(ref.id);
+  for (const r of input.teamSync.receipts) r.contribution.artifacts.push(ref);
+  await writeFile(snapshot, JSON.stringify(input));
+  assert.equal(JSON.parse(run(cli, ["adoption-plan", "--input", snapshot, "--json"])).capabilityReadiness.teamSync.status, "PENDING");
+  for (const r of input.teamSync.receipts) r.readback.artifacts.push(ref);
   await writeFile(snapshot, JSON.stringify(input));
   const before = await readFile(snapshot);
   assert.equal(JSON.parse(run(cli, ["adoption-plan", "--input", snapshot, "--json"])).capabilityReadiness.teamSync.status, "CURRENT");

@@ -203,7 +203,7 @@ export function assessArchitectureCoverage(value) {
 // Read-only transition advice over the existing Project State evidence. The
 // caller supplies source-backed checks; this function never certifies their
 // truth, creates tasks, or treats a file name as semantic coverage.
-export function assessCapabilityReadiness(input, { requireArchitecture = true, requireTeamSync = false, requireScenarioProof = false } = {}) {
+export function assessCapabilityReadiness(input, { requireArchitecture = true, requireTeamSync = false, requireScenarioProof = false, requireSharedGraph = false } = {}) {
   const required = ["code-map", "module-map", "module-contracts", "graph-routes", "verification"];
   const statuses = new Set(["VERIFIED", "MISSING", "STALE", "CONTRADICTORY", "INACCESSIBLE", "CANDIDATE"]);
   const filled = value => typeof value === "string" && value.trim().length > 0;
@@ -227,7 +227,8 @@ export function assessCapabilityReadiness(input, { requireArchitecture = true, r
   const architecture = requireArchitecture || input.architecture !== undefined
     ? assessArchitectureCoverage(input.architecture) : { status: "LEGACY_UNVERIFIED", gaps: [], limits: [], improvements: [], key: null };
   const architecturePending = architecture.status === "PENDING";
-  const teamSync = assessTeamSync(input.teamSync, { required: requireTeamSync });
+  const teamSync = assessTeamSync(input.teamSync, { required: requireTeamSync || requireSharedGraph,
+    graphRevision: requireSharedGraph ? input.bindings["graph-routes"] : undefined });
   if (input.teamSync && input.teamSync.scope !== input.scope) throw new Error("Mismatched team sync scope");
   const syncPending = ["MISSING", "PENDING"].includes(teamSync.status);
   const graphCheck = input.checks.find(c => c.id === "graph-routes");
@@ -332,6 +333,7 @@ export function readCapabilityAdoption(content, leases, { now = Date.now() } = {
       const result = assessCapabilityReadiness({ ...value.readiness, trigger: "continue", scope: value.scope, owner: undefined },
         { requireArchitecture: !!framework && compare(framework, "1.32.5") >= 0,
           requireTeamSync: !!framework && compare(framework, "1.34.1") >= 0,
+          requireSharedGraph: !!framework && compare(framework, "2.2.1") >= 0,
           requireScenarioProof: !!framework && compare(framework, "2.2.0") >= 0 });
       const { status, gaps, inaccessible, packagingGaps, architecture, preparation, teamSync, dependentDispatch } = result;
       readiness = { status, gaps, inaccessible, packagingGaps, architecture, preparation, teamSync,

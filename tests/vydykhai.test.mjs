@@ -1915,7 +1915,7 @@ test("control-check closes DOD, lease, return, detour, and memory transitions", 
     const falseAcceptance = { schemaVersion: 1, status: "ACCEPTED", scope: adoption.scope, evidence: "route-only", readiness: graphOnly };
     await writeFile(statePath, currentAdoptionState.replace(JSON.stringify(latestAdoption), JSON.stringify(falseAcceptance)));
     assert.equal(JSON.parse(run(["control-check", "--state", statePath, "--graph", graphPath, "--json"]).stdout).publicationReady, false);
-    const refs = [{ id: "rules", revision: "rules-r1" }];
+    const refs = [{ id: "rules", revision: "rules-r1" }, { id: "graph-routes", revision: artifactBindings["graph-routes"] }];
     const synced = { trigger: "update", scope: adoption.scope, bindings: artifactBindings,
       checks: artifactIds.map(id => ({ id, status: "VERIFIED", source: `fixture:${id}`,
         binding: artifactBindings[id], checkedBinding: artifactBindings[id] })),
@@ -1923,8 +1923,8 @@ test("control-check closes DOD, lease, return, detour, and memory transitions", 
         reviewedBy: "maint-worker", review: "fixture:coverage-review", inventory: { source: "fixture:outline", areas: ["flow"] },
         coverage: [{ area: "flow", access: "AVAILABLE", modularity: "ENCAPSULATED", documentation: "CURRENT", evidence: "fixture:flow" }] },
       teamSync: { scope: adoption.scope, registrySource: "fixture:registry",
-        artifacts: [{ ...refs[0], source: "fixture:shared-rules" }],
-        participants: [{ id: "maint-worker", sourceRange: "fixture:event-7", artifacts: ["rules"] }],
+        artifacts: refs.map(ref => ({ ...ref, source: "fixture:" + ref.id })),
+        participants: [{ id: "maint-worker", sourceRange: "fixture:event-7", artifacts: refs.map(r => r.id) }],
         receipts: [{ participant: "maint-worker",
           contribution: { disposition: "NO_CHANGE", sourceRange: "fixture:event-7", artifacts: refs, evidence: "fixture:source-review" },
           readback: { artifacts: refs, evidence: "fixture:own-readback", retrieval: "fixture:rule-query", application: "fixture:next-task-rule" } }] } };

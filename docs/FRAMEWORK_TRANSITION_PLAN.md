@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## 2.2.1: keep shared recall usable
+
+Use the existing graph, alignment and adoption receipts. Check old and new work, conflicting contributions, a returning participant and scoped readback. Synthetic proof does not certify remote application.
+
 ## 2.2.0: adopt scenario-aware recall
 
 At the safe checkpoint, reuse the existing team-memory owner and graph v4. Inventory retained journeys against the brief; test forward and reverse retrieval from the shared revision. Repair gaps alongside accepted memory; unaffected work continues.
