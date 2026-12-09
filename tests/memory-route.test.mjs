@@ -798,6 +798,19 @@ test("only public boundaries can select rules, including their explicit prerequi
   assert.equal(result.admission, "NOT_GRANTED");
 });
 
+test("a shared module inherits safeguards but not a local procedure or its prerequisites", () => {
+  const g = graph([
+    node("MEM-SHARED","REQUIREMENT","ENT-QUOTE, ENT-OTHER","Shared"),
+    node("MEM-LOCAL","DECISION","ENT-OTHER","During cleanup only", {
+      Relations:"about -> ENT-OTHER; constrains -> ENT-OTHER; requires -> MEM-PURGE"}),
+    node("MEM-PURGE","DECISION","ENT-OTHER","Purge")
+  ]);
+  const result = deriveMemoryRoute(g, "quotation");
+  assert.ok(result.navigationCandidates.some(n => n.id === "MEM-LOCAL"));
+  assert.ok(!result.items.some(n => n.id === "MEM-PURGE"));
+  assert.ok(deriveMemoryRoute(g, "inventory").items.some(n => n.id === "MEM-PURGE"));
+});
+
 test("stored input retains access limits without activating store maintenance", () => {
   const content = graph([
     node("MEM-ACCESS","INVARIANT","ENT-STORE","Check reader access"),
@@ -814,6 +827,16 @@ test("stored input retains access limits without activating store maintenance", 
   assert.ok(read.items.some(i => i.id === "MEM-DENY"));
   assert.ok(!read.items.some(i => i.id === "MEM-PURGE"));
   assert.ok(deriveMemoryRoute(g, "vault").items.some(i => i.id === "MEM-PURGE"));
+  const guarded = addRoutes(graph([node("MEM-LIMIT","INVARIANT","ENT-OTHER","Authorize each read")])
+    .replace("Declared anchors: 5","Declared anchors: 6")
+    .replace("## Entity Routes","| ENT-STORE | SYSTEM | vault | storage | public | source |\n## Entity Routes")
+    .replace("| EVIDENCE_ONLY | independent fixture", "| UNAVAILABLE | missing")
+    .replace("## Live Retrieval Probes", "| check | correction | pending | ENT-OTHER | NONE | REFINE | source | NEEDS_HUMAN |\n## Live Retrieval Probes"),
+    [["ENT-DATA","stored-in","ENT-STORE"], ["ENT-OTHER","constrains","ENT-STORE"]]);
+  const r = deriveMemoryRoute(guarded, "quotation");
+  assert.ok(r.items.some(i => i.id === "MEM-LIMIT"));
+  assert.match(r.gaps.join(" "), /UNAVAILABLE/);
+  assert.match(r.gaps.join(" "), /NEEDS_HUMAN/);
 });
 
 test("partial wording suggests a boundary without claiming a match", () => {
