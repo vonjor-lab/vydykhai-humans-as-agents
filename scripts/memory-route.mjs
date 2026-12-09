@@ -146,16 +146,22 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   let candidate = !explicitRoots && (isolated || (!inferred.length && (!matched.length || weakLiteral)))
     ? describedBoundary(anchors, routes, terms, kinds, children) : null;
-  // If names fail, use one actual current rule, never a union of unrelated fragments.
-  if (!candidate && !matched.length && !inferred.length && !explicitRoots) {
+  // A question about a rule is not an instruction to run every process it mentions.
+  const broad = matched.every(a => !["OPERATION","JOURNEY","CAPABILITY","CONTRACT"].includes(a[1]));
+  if (!explicitRoots && !triggerAnchors.size && !inferred.length && broad &&
+      !matched.some(a => a[2].split(/\s*[/;]\s*/).some(alias => normalize(alias) === query))) {
+    const fields = ["Recall when","Apply","Applies / exceptions","Avoid","Because","Verify","Owner gate","Return / close when"];
     const rules = nodes.filter(n => n.status === "ACTIVE" && n.type !== "POINTER").map(n => {
-      const words = termsOf([n.heading.slice(n.id.length), n.fields.get("Recall when"), n.fields.get("Apply")].join(" "));
-      return {n, hits:[...terms].filter(w => w.length >= 4 && words.has(w)).length};
-    }).filter(r => r.hits >= 2).sort((a,b) => b.hits - a.hits);
+      const words = termsOf([n.heading.slice(n.id.length), ...fields.map(k => n.fields.get(k))].join(" "));
+      const targets = ids(n.fields.get("About"));
+      return {n,targets,hits:[...terms].filter(w => w.length >= 4 && words.has(w)).length};
+    }).filter(r => r.hits >= 2 && r.hits > (candidate?.hits || 0) && r.targets.length &&
+      r.targets.every(id => declaredAnchors.has(id)) &&
+      (!matched.length || matched.some(a => r.targets.includes(a[0])))).sort((a,b) => b.hits - a.hits);
     if (rules.length && rules[0].hits !== rules[1]?.hits) {
-      const targets = ids(rules[0].n.fields.get("About"));
-      if (targets.length === 1 && declaredAnchors.has(targets[0]))
-        candidate = {anchor:anchors.find(a => a[0] === targets[0]), rule:rules[0].n};
+      const {n,targets} = rules[0];
+      candidate = {rule:n,targets};
+      if (!matched.length) matched.push(...anchors.filter(a => targets.includes(a[0])));
     }
   }
   const described = candidate && (!isolated || candidate.hits >
@@ -176,7 +182,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
     return result;
   }
-  const scope = new Set(roots), retrievalScope = new Set(roots), edges = new Set();
+  const scope = new Set(roots), retrievalScope = new Set(candidate?.rule ? [] : roots), edges = new Set();
   const include = (r, target) => {scope.add(target); retrievalScope.add(target); edges.add(r);};
   // Follow purpose upward, never from a shared goal down into sibling modules.
   function ancestors() {
@@ -189,7 +195,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   ancestors();
   // Traverse composition in one direction per seed. Never pivot through a common ancestor.
-  const operations = new Set(roots.filter(id => kinds.get(id) === "OPERATION"));
+  const actionRoots = candidate?.rule ? [] : roots;
+  const operations = new Set(actionRoots.filter(id => kinds.get(id) === "OPERATION"));
   const reverseSeeds = new Set(operations);
   function walk(seeds, index) {
     const seen = new Set(seeds);
@@ -199,9 +206,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
     return seen;
   }
-  const expanded = walk(roots.filter(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id))), children);
+  const expanded = walk(actionRoots.filter(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id))), children);
   for (const r of routes) {
-    if (kinds.get(r[0]) !== "OPERATION" || !roots.includes(r[2])) continue;
+    if (kinds.get(r[0]) !== "OPERATION" || !actionRoots.includes(r[2])) continue;
     if ((r[1] === "part-of" && kinds.get(r[2]) === "JOURNEY") ||
         (["consumes", "produces", "depends-on"].includes(r[1]) && ["MODULE", "CONTRACT"].includes(kinds.get(r[2])))) {
       operations.add(r[0]); include(r, r[0]);
@@ -211,11 +218,11 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   for (const r of routes) if (operations.has(r[0]) &&
     ["consumes", "produces", "depends-on"].includes(r[1])) include(r, r[2]);
   const composition = new Set([...expanded, ...walk(reverseSeeds, parents)]);
-  for (const r of routes) if (roots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
+  for (const r of routes) if (actionRoots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
   // A read does not change the input for every other reader. A contract query does.
-  const consumerFrontier = new Set(roots);
+  const consumerFrontier = new Set(actionRoots);
   for (const [producer, relation, output] of routes) {
-    if (relation === "produces" && (operations.has(producer) || roots.includes(producer)))
+    if (relation === "produces" && (operations.has(producer) || actionRoots.includes(producer)))
       consumerFrontier.add(output);
   }
   for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
@@ -246,9 +253,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   if (candidate?.rule) selected.set(candidate.rule.id, candidate.rule);
   const fork = described && candidate.alternatives;
   // Shared goals and implementation modules explain a path, not every local decision.
-  const direct = new Set(fork ? roots : [...roots, ...expanded, ...operations]);
+  const direct = new Set(fork ? roots : [...actionRoots, ...expanded, ...operations]);
   // Only an action or a declared prerequisite can activate another business process.
-  const appliesTo = id => operations.size ? direct.has(id) : scope.has(id);
+  const appliesTo = id => operations.size || candidate?.rule ? direct.has(id) : scope.has(id);
   for (const [from, rel, to] of edges) {
     if (!fork && operations.has(from) && ["consumes", "produces"].includes(rel)) direct.add(to);
   }
@@ -268,8 +275,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   if (described && candidate.alternatives) gaps.push(`No action selected: ${candidate.alternatives.join(", ")}.`);
   if (isolated && described) gaps.push(`${inferred[0][0]}: unlinked inferred reference, navigation only; verify applicability.`);
   if (isolated && !described) gaps.push("Isolated inflected reference: resolve the action before use.");
-  if (described) gaps.push(candidate.rule ? `Confirm the scope inferred from ${candidate.rule.id} before use.` :
-    "Confirm the boundary inferred from its description and handoff conditions before use.");
+  if (candidate?.rule) gaps.push(`Rule lookup only: confirm the action and applicable obligations for ${candidate.rule.id} before use.`);
+  if (described) gaps.push("Confirm the boundary inferred from its description and handoff conditions before use.");
   for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
     gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
   // A cycle in containment is not an executable loop. Only inspect the requested composition.
@@ -313,7 +320,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         if (direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) direct.add(r[2]);
         if (operations.size && !direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) continue;
         if (retrievalScope.has(r[0])) include(r, r[2]);
-        else if (scope.has(r[0])) {scope.add(r[2]); edges.add(r);}
+        else if (scope.has(r[0]) && !candidate?.rule) {scope.add(r[2]); edges.add(r);}
       }
       if (r[1] === "constrains" && appliesTo(r[2])) {
         include(r, r[0]);
