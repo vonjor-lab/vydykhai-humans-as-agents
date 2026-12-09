@@ -3399,7 +3399,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const { memoryRecallCommand } = await import("./memory-route.mjs");
     const result = await memoryRecallCommand(rest, {validateGraph: validateMemoryGraph,
       manifest: await loadManifest(SCRIPT_ROOT)});
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
     process.exitCode = result.status === "BLOCKED" ? 1 : result.status === "NEEDS_DISCOVERY" ? 2 : 0;
     return;
   }
