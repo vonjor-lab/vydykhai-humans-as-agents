@@ -117,8 +117,11 @@ test("reverse storage and contract navigation preserves direction without inferr
       "| ENT-STORE | SYSTEM | vault | storage | public | source |",
       "| ENT-PACKET | CONTRACT | package | transfer | public | source |",
       "## Entity Routes"].join("\n"));
-  const g = addRoutes(content, [["ENT-ROW","stored-in","ENT-STORE"], ["ENT-OBJ","stored-in","ENT-STORE"],
+  const covered = content.replace("## Pending Memory Events",
+    "| topology | revision-1 | ENT-OBJ, ENT-STORE, ENT-PACKET | none | EVIDENCE_ONLY | public topology | fixture reviewer |\n## Pending Memory Events");
+  const g = addRoutes(covered, [["ENT-ROW","stored-in","ENT-STORE"], ["ENT-OBJ","stored-in","ENT-STORE"],
     ["ENT-ROW","produces","ENT-PACKET"], ["ENT-QUOTE","produces","ENT-PACKET"], ["ENT-PACKET","constrains","ENT-DATA"]]);
+  assert.deepEqual(validateMemoryGraph(g, manifest, {inspectionOnly:true}), []);
   const store = deriveMemoryRoute(g, "vault");
   assert.equal(store.routes.filter(r => r.relation === "stored-in" && r.qualification === "fixture").length, 2);
   assert.ok(!store.items.some(n => n.id === "MEM-WRITE"));
@@ -127,6 +130,17 @@ test("reverse storage and contract navigation preserves direction without inferr
   assert.ok(packet.routes.some(r => r.relation === "constrains" && r.to === "ENT-DATA"));
   assert.ok(!packet.routes.some(r => r.relation === "consumes"));
   assert.ok(!packet.items.some(n => n.id === "MEM-WRITE"));
+});
+
+test("reverse provenance never clears a producer's separate applicability gap", () => {
+  const g = addRoutes(graph([node("MEM-SHARED","REQUIREMENT","ENT-QUOTE, ENT-OTHER","Shared")]),
+    [["ENT-OTHER","produces","ENT-DATA"], ["ENT-OTHER","depends-on","ENT-DOWNSTREAM"]]);
+  assert.deepEqual(validateMemoryGraph(g, manifest, {inspectionOnly:true}), []);
+  for (const scope of [["ENT-QUOTE"], ["ENT-QUOTE","ENT-DATA"]]) {
+    const r = deriveMemoryRoute(g, "read", {scope});
+    assert.equal(r.status, "NEEDS_DISCOVERY");
+    assert.match(r.gaps.join(" "), /ENT-OTHER depends-on ENT-DOWNSTREAM/);
+  }
 });
 
 test("nested journeys share a capability without expanding an unrelated branch", () => {

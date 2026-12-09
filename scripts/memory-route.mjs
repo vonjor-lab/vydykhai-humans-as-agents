@@ -268,22 +268,24 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   // Reading a contract needs its provenance, not execution of its producer.
   // Keep the entire chain in the projection; explicit dependencies still close below.
-  const provenance = new Set();
+  const provenance = new Set(), provenanceEdges = new Set();
+  function trace(row, id) {
+    edges.add(row); provenanceEdges.add(row); provenance.add(id);
+  }
   // Reverse navigation describes the handoff, not permission to run either side.
   for (const row of routes) {
     const [from, relation, to] = row;
     if (roots.includes(to) && ["stored-in","produces"].includes(relation)) {
-      edges.add(row); provenance.add(from);
+      trace(row, from);
     }
     if (roots.includes(from) && relation === "constrains") {
-      edges.add(row); provenance.add(to);
+      trace(row, to);
     }
   }
   if (isolated && described) provenance.add(inferred[0][0]);
   const inputs = new Set(operations);
   for (const id of inputs) for (const [next, row] of upstream.get(id) || []) {
-    edges.add(row);
-    provenance.add(next);
+    trace(row, next);
     if (row[1] !== "depends-on" || kinds.get(next) === "OPERATION") inputs.add(next);
   }
   ancestors();
@@ -401,7 +403,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
     changed = scope.size + retrievalScope.size + selected.size + direct.size + associations.size !== before;
   }
-  for (const r of edges) if (!retrievalScope.has(r[0]) && !provenance.has(r[0])) {
+  for (const r of edges) if (!retrievalScope.has(r[0]) && !provenanceEdges.has(r)) {
     gaps.push(`Associated route ${r[0]} ${r[1]} ${r[2]} requires applicability review.`);
   }
   const navigationCandidates = active.filter(n => !selected.has(n.id) &&
