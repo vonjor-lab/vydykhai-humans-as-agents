@@ -550,7 +550,10 @@ test("large multipart graph keeps bounded ordinary recall and never drops an ove
   const recalled = await memoryRecallCommand(["--graph", packed.path, "--request", "Use supplier offer"], services);
   assert.equal(recalled.status, "RECALL_CANDIDATE");
   assert.equal(recalled.stats.relevantItems, 4);
-  assert.deepEqual(recalled.items, deriveMemoryRoute(graph(), "Use supplier offer").items);
+  const baseline = deriveMemoryRoute(graph(), "Use supplier offer");
+  assert.deepEqual(recalled.items, baseline.items);
+  assert.deepEqual(recalled.routes, baseline.routes);
+  assert.equal(Buffer.byteLength(JSON.stringify(recalled)), Buffer.byteLength(JSON.stringify(baseline)));
   assert.ok(Buffer.byteLength(JSON.stringify(recalled)) < 8192);
   assert.equal(recalled.admission, "NOT_GRANTED");
   assert.equal(await readFile(file, "utf8"), content);

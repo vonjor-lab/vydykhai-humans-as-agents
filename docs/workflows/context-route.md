@@ -12,7 +12,7 @@ A part may serve several outcomes. Preserve its applicable parent requirements a
 
 Resolve every cold-path Touch Set through this vertical spine:
 
-`goal/brief -> outcome/journey -> capability/operation -> module/contract/data -> decision/evidence -> next action`. Follow the [graph grammar](project-memory-graph-template.md) from intent to handoff or from changed contract to affected journeys. Give the worker its prerequisite, producer/output, recipient/expected state, applicable decisions, owner and public contract or authorized code/test locations.
+`goal/brief -> outcome/journey -> capability/operation -> module/contract/data -> decision/evidence -> next action`. Follow the [graph grammar](project-memory-graph-template.md) both ways. Locate the path first; deliver prerequisites, producer/output, recipient/expected state, applicable obligations, owner and public contract or authorized code/test locations. Retrieve history only for an unresolved reason or disputed choice. Before retrying a failed repair, check the disputed handoff against the last working evidence.
 
 An anchor is a stable navigation address across human language, UI labels, code names, and historical aliases. A memory node is one independently applicable and supersedable assertion about one or more anchors. If one clause could change without the others, keep separate nodes. A recall commitment must attach to affected anchors and retain its owner, trigger/checkpoint, return or closure condition, evidence, and source; an unlinked “remember this” note is invalid.
 
