@@ -146,7 +146,12 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     ["consumes", "produces", "depends-on"].includes(r[1])) include(r, r[2]);
   const composition = new Set([...expanded, ...walk(reverseSeeds, parents)]);
   for (const r of routes) if (roots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
-  const consumerFrontier = new Set(scope);
+  // A read does not change the input for every other reader. A contract query does.
+  const consumerFrontier = new Set(roots);
+  for (const [producer, relation, output] of routes) {
+    if (relation === "produces" && (operations.has(producer) || roots.includes(producer)))
+      consumerFrontier.add(output);
+  }
   for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
   // Follow inputs upstream without widening the downstream consumer frontier.
   const upstream = new Map();
