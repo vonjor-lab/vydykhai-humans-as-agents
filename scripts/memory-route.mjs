@@ -12,7 +12,7 @@ const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" "
   .filter(word => word.length >= 3));
 
 // Compare all public boundaries. A well-documented operation must not win by default.
-function describedBoundary(anchors, routes, terms) {
+function describedBoundary(anchors, routes, terms, kinds, children) {
   const fields = new Map(anchors.map(([id,,name,scope]) => [id, [name, scope]]));
   for (const [from,rel,,condition] of routes) {
     if (["produces","consumes","depends-on"].includes(rel)) fields.get(from)?.push(condition);
@@ -24,7 +24,19 @@ function describedBoundary(anchors, routes, terms) {
   }
   scores.sort((a,b) => b.hits.length - a.hits.length);
   const [best, next] = scores;
-  if (!best || best.hits.length === next?.hits.length) return;
+  if (!best) return;
+  if (best.hits.length === next?.hits.length) {
+    const tied = scores.filter(s => s.hits.length === best.hits.length).map(s => s.id);
+    if (!tied.every(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id)))) return;
+    const paths = tied.map(id => {
+      const seen = new Set([id]);
+      for (const parent of seen) for (const [child] of children.get(parent) || []) seen.add(child);
+      return seen;
+    });
+    const common = anchors.filter(([id,kind]) => kind === "OPERATION" && paths.every(p => p.has(id)));
+    if (common.length !== 1) return;
+    return {anchor:common[0], hits:best.hits.length, tied};
+  }
   return {anchor:anchors.find(a => a[0] === best.id), hits:best.hits.length};
 }
 const validExplicitScope = scope => Array.isArray(scope) && scope.length > 0 &&
@@ -106,8 +118,21 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   // An inflected reference to an isolated object can be context, not the action.
   const isolated = inferred.length === 1 && inferred[0][1] === "CONTRACT" &&
     !routes.some(([,rel,to]) => to === inferred[0][0] && ["consumes","produces"].includes(rel));
+  const kinds = new Map(anchors.map(a => [a[0], a[1].toUpperCase()]));
+  const children = new Map(), parents = new Map();
+  function link(parent, child, row) {
+    if (!children.has(parent)) children.set(parent, []);
+    if (!parents.has(child)) parents.set(child, []);
+    children.get(parent).push([child,row]); parents.get(child).push([parent,row]);
+  }
+  for (const r of routes) {
+    const [a,rel,b] = r, ak = kinds.get(a), bk = kinds.get(b);
+    if (rel === "part-of" && ((ak === "JOURNEY" && bk === "JOURNEY") ||
+      (ak === "OPERATION" && ["CAPABILITY","JOURNEY"].includes(bk)))) link(b,a,r);
+    if (rel === "depends-on" && ak === "JOURNEY" && bk === "CAPABILITY") link(a,b,r);
+  }
   const candidate = !explicitRoots && (isolated || (!inferred.length && (!matched.length || weakLiteral)))
-    ? describedBoundary(anchors, routes, terms) : null;
+    ? describedBoundary(anchors, routes, terms, kinds, children) : null;
   const described = candidate && (!isolated || candidate.hits >
     [...termsOf(inferred[0][2])].filter(w => terms.has(w)).length) ? candidate.anchor : null;
   if (described && isolated) matched.length = 0;
@@ -139,21 +164,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   ancestors();
   // Traverse composition in one direction per seed. Never pivot through a common ancestor.
-  const kinds = new Map(anchors.map(a => [a[0], a[1].toUpperCase()]));
   const operations = new Set(roots.filter(id => kinds.get(id) === "OPERATION"));
   const reverseSeeds = new Set(operations);
-  const children = new Map(), parents = new Map();
-  function link(parent, child, row) {
-    if (!children.has(parent)) children.set(parent, []);
-    if (!parents.has(child)) parents.set(child, []);
-    children.get(parent).push([child,row]); parents.get(child).push([parent,row]);
-  }
-  for (const r of routes) {
-    const [a,rel,b] = r, ak = kinds.get(a), bk = kinds.get(b);
-    if (rel === "part-of" && ((ak === "JOURNEY" && bk === "JOURNEY") ||
-      (ak === "OPERATION" && ["CAPABILITY","JOURNEY"].includes(bk)))) link(b,a,r);
-    if (rel === "depends-on" && ak === "JOURNEY" && bk === "CAPABILITY") link(a,b,r);
-  }
   function walk(seeds, index) {
     const seen = new Set(seeds);
     for (const id of seen) for (const [next,row] of index.get(id) || []) {
@@ -223,6 +235,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
   }
   const gaps = [];
+  if (described && candidate.tied) gaps.push(`Shared operation only; unresolved boundaries: ${candidate.tied.join(", ")}.`);
   if (isolated && described) gaps.push(`${inferred[0][0]}: unlinked inferred reference, navigation only; verify applicability.`);
   if (isolated && !described) gaps.push("Isolated inflected reference: resolve the action before use.");
   if (described) gaps.push("Confirm the boundary inferred from its description and handoff conditions before use.");

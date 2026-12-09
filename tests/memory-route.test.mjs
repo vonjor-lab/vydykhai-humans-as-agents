@@ -117,6 +117,14 @@ test("nested journeys share a capability without expanding an unrelated branch",
     ["ENT-TOP","serves","ENT-GOAL"],["ENT-NEW","depends-on","ENT-SHARED"],["ENT-OPEN","depends-on","ENT-SHARED"],
     ["ENT-SAVE","part-of","ENT-SHARED"],["ENT-SAVE","depends-on","ENT-QUOTE"],["ENT-SAVE","consumes","ENT-DATA"]];
   const route = (query, selected = links) => deriveMemoryRoute(addRoutes(content,selected),query);
+  const described = content.replace("alias NEW | area", "alias NEW | передача документа")
+    .replace("alias SHARED | area", "alias SHARED | передача документа");
+  const common = deriveMemoryRoute(addRoutes(described,links), "Как устроена передача документа?");
+  assert.deepEqual(common.roots, ["ENT-SAVE"]);
+  assert.match(common.gaps.join(" "), /unresolved boundaries/);
+  assert.equal(common.status, "NEEDS_DISCOVERY");
+  const disjoint = addRoutes(described, links.filter(([from]) => from !== "ENT-NEW"));
+  assert.equal(deriveMemoryRoute(disjoint, "Как устроена передача документа?").reason, "NO_ANCHOR_MATCH");
   for (const q of ["alias TOP","alias NEW","saved boundary"]) {
     const r = route(q);
     assert.equal(r.status,"RECALL_CANDIDATE",q + ": " + r.gaps.join("; "));
