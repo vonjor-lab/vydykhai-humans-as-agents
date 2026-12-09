@@ -74,7 +74,32 @@ function parseNodes(content) {
     });
 }
 
-export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope} = {}) {
+// CLI only. Never expose a partial list as a normal worker packet.
+function obligationPage(packet, request, scope, cursor, limit) {
+  const {items, ...header} = packet;
+  const digest = createHash("sha256").update(JSON.stringify([request, scope, packet])).digest("hex");
+  const continuation = {...base, graphSha256:header.graphSha256, watermark:header.watermark};
+  const pages = [];
+  let page, bytes;
+  for (const [offset,item] of items.entries()) {
+    const size = Buffer.byteLength(JSON.stringify(item));
+    if (!page || bytes + size + 1 > limit) {
+      page = {...(offset ? continuation : header), status:"NEEDS_DISCOVERY", reason:"RECALL_PACKET_TOO_LARGE",
+        page:{digest, offset, total:items.length, items:[], next:digest + ":" + items.length}};
+      pages.push(page);
+      bytes = Buffer.byteLength(JSON.stringify(page));
+    }
+    bytes += size + (page.page.items.length ? 1 : 0);
+    page.page.items.push(item);
+    if (bytes > limit) return;
+  }
+  for (const [i,p] of pages.entries()) {
+    p.page.next = pages[i+1] ? digest + ":" + pages[i+1].page.offset : null;
+    if (cursor === (i ? digest + ":" + p.page.offset : "")) return p;
+  }
+}
+
+export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope, cursor} = {}) {
   if (typeof content !== "string" || typeof request !== "string" || !request.trim() ||
       !Number.isSafeInteger(maxBytes) || maxBytes <= 0 ||
       (explicitScope !== undefined && !validExplicitScope(explicitScope))) {
@@ -431,6 +456,10 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       anchors: result.anchors.map(({id, kind, name}) => ({id, kind, name:name.split(/\s*[/;]\s*/,1)[0]})),
       routes: [...edges].map((row,i) => ({...result.routes[i],source:`R#${rowIndex.get(row)}`}))};
     if (Buffer.byteLength(JSON.stringify(compact)) <= maxBytes) return compact;
+    if (cursor !== undefined) {
+      const page = obligationPage(compact, request, explicitScope, cursor, maxBytes);
+      if (page) return page;
+    }
     const refused = {...base, ...identity, roots, status: "NEEDS_DISCOVERY",
       reason: "RECALL_PACKET_TOO_LARGE", stats: result.stats,
       gaps: ["Navigation only. Resolve obligations at the public boundary before use."]};
@@ -444,10 +473,10 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
 
 export async function memoryRecallCommand(args, {validateGraph, manifest}) {
   const opts = new Map();
-  if (![4, 6].includes(args.length)) return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
+  if (![4, 6, 8].includes(args.length)) return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i], value = args[i + 1];
-    if (!["--graph", "--request", "--scope"].includes(flag) || opts.has(flag) ||
+    if (!["--graph", "--request", "--scope", "--cursor"].includes(flag) || opts.has(flag) ||
         typeof value !== "string" || !value.trim()) {
       return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
     }
@@ -461,7 +490,10 @@ export async function memoryRecallCommand(args, {validateGraph, manifest}) {
     const graph = await readMemoryGraph(opts.get("--graph"));
     const issues = validateGraph(graph.text, manifest, {inspectionOnly:true});
     if (issues.length) return {...base, status: "BLOCKED", code: "MEMORY_GRAPH_INVALID", issues};
-    return deriveMemoryRoute(graph.text, opts.get("--request"), {scope});
+    const cursor = opts.get("--cursor") ?? "";
+    const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor});
+    if (cursor && !result.page) return {...base, status:"BLOCKED", code:"MEMORY_RECALL_CURSOR_INVALID"};
+    return result;
   } catch {
     return {...base, status: "BLOCKED", code: "MEMORY_RECALL_READ_FAILED"};
   }

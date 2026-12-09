@@ -574,6 +574,37 @@ test("fresh next-task recall reads integrated correction, preserves obligations 
   } finally {await rm(root, {recursive:true, force:true});}
 });
 
+test("CLI streams whole obligations without mixing versions, requests or partial approvals", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "recall-pages-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const file = path.join(root,"graph.md");
+  const content = graph(Array.from({length:7},(_,i) =>
+    node(`MEM-BOUND-${i}`, "REQUIREMENT", "ENT-QUOTE", `Limit ${i} ` + "проверка ".repeat(1100))))
+    .replace("| COVERED | none | fixture reviewer |","| UNAVAILABLE | missing | fixture reviewer |");
+  await writeFile(file, content);
+  const read = (cursor,request = "quotation") => memoryRecallCommand(["--graph", file, "--request",request,
+    ...(cursor ? ["--cursor",cursor] : [])],services);
+  const expected = deriveMemoryRoute(content, "quotation", {maxBytes:500000});
+  const first = await read();
+  assert.match(first.gaps.join(" "), /UNAVAILABLE/);
+  const all = [];
+  for (let r = first; ; r = await read(r.page.next)) {
+    assert.equal(r.status, "NEEDS_DISCOVERY");
+    assert.equal(r.admission, "NOT_GRANTED");
+    assert.equal(r.items, undefined);
+    assert.equal(r.page.digest, first.page.digest);
+    assert.equal(r.page.offset, all.length);
+    assert.ok(r.page.items.length && Buffer.byteLength(JSON.stringify(r)) <= 65536);
+    all.push(...r.page.items);
+    if (!r.page.next) break;
+  }
+  assert.equal(all.length, first.page.total);
+  assert.deepEqual(all.map(({source,...rest})=>rest), expected.items.map(({source,...rest})=>rest));
+  assert.equal((await read(first.page.next, "supplier offer")).status, "BLOCKED");
+  await writeFile(file, content.replace("event-2","event-3"));
+  assert.equal((await read(first.page.next)).status, "BLOCKED");
+});
+
 test("large multipart graph keeps bounded ordinary recall and never drops an oversized relevant obligation", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "memory-route-envelope-"));
   t.after(() => rm(root, {recursive:true, force:true}));
