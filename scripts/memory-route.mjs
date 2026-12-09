@@ -73,9 +73,15 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     : a[2].split(/\s*[/;]\s*/).some(alias => matches(query, normalize(alias)))));
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
+    // Rank navigation only. Shared words never authorize a guessed boundary.
+    const words = text => new Set(normalize(text).split(" ").filter(w => w.length >= 4));
+    const terms = words(request);
+    const suggestions = anchors.map(([id, kind, name, description]) => ({
+      id, kind, name, overlap: [...words(name + " " + description)].filter(w => terms.has(w))
+    })).filter(a => a.overlap.length).sort((a,b) => b.overlap.length - a.overlap.length).slice(0,5);
     const result = {...base, ...identity, status: "NEEDS_DISCOVERY", reason: "NO_ANCHOR_MATCH",
     roots, gaps: ["Resolve the request against the public anchor index; do not guess a module."],
-    index: anchors.map(a => ({id: a[0], kind: a[1], name: a[2]}))};
+    index: anchors.map(a => ({id: a[0], kind: a[1], name: a[2]})), ...(suggestions.length ? {suggestions} : {})};
     if (Buffer.byteLength(JSON.stringify(result)) > maxBytes) {
       delete result.index; result.gaps.push("The index exceeds the transport budget; resolve it outside the worker context.");
     }
@@ -249,9 +255,15 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     routes: [...edges].map(r => ({from:r[0], relation:r[1], to:r[2], qualification:r[3], source:r[4]})),
     contracts, items, ...(navigationCandidates.length ? {navigationCandidates} : {}),
     gaps:[...new Set(gaps)], stats: {relevantItems: items.length, relevantAnchors: scope.size}};
-  if (Buffer.byteLength(JSON.stringify(result)) > maxBytes) return {...base, ...identity, roots,
-    status: "NEEDS_DISCOVERY", reason: "RECALL_PACKET_TOO_LARGE", stats: result.stats,
-    gaps: ["Split the task at a public boundary; no relevant obligation was silently dropped."]};
+  if (Buffer.byteLength(JSON.stringify(result)) > maxBytes) {
+    const refused = {...base, ...identity, roots, status: "NEEDS_DISCOVERY",
+      reason: "RECALL_PACKET_TOO_LARGE", stats: result.stats,
+      gaps: ["Navigation only. Resolve obligations at the public boundary before use."]};
+    const preview = {...refused, navigationOnly: {
+      routes: result.routes, obligations: items.map(n => n.id), gaps: result.gaps
+    }};
+    return Buffer.byteLength(JSON.stringify(preview)) <= maxBytes ? preview : refused;
+  }
   return result;
 }
 
