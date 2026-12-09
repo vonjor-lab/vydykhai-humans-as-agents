@@ -46,13 +46,13 @@ Recover one active or retained journey at a time in the existing Candidate. Reco
 
 ### MEM-01 - <short atomic title>
 - Type / status: `<INVARIANT / REQUIREMENT / DECISION / LESSON / COMMITMENT / IDEA / POINTER> / <ACTIVE / PROVISIONAL / CONFLICT>`
-- About: <one or more canonical ENT anchor ids>
+- About: <canonical ENT ids where this assertion applies, not every participant or store mentioned>
 - Recall when: <ordinary aliases plus event, task touch, condition, or checkpoint>
 - Because: <why this one meaning matters to the current course>
 - Apply: <one current independently applicable statement>
 - Avoid: <rejected path or none>
 - Verify: <observable evidence that proves application>
-- Applies / exceptions: <scope and explicit exclusions>
+- Applies / exceptions: <trigger and exclusions; bind action-specific limits to the action, shared safeguards to the common boundary>
 - Owner gate: <owner and pending human decision, or none>
 - Return / close when: <COMMITMENT trigger, checkpoint, closure evidence, and owner; otherwise NOT_REQUIRED>
 - Protected pointer (POINTER only): <owner | protected reference, never value | environment and scope | allowed non-destructive route | last safe check time, result, and source | expiry or re-entry condition>
@@ -100,7 +100,7 @@ Coverage is current only when fresh actors can reconstruct executable meaning fr
 Rules (structural checks do not prove semantic coverage):
 
 - Anchors are navigation addresses, not prose containers. Use one stable identity across human terms, UI labels, code names, and historical aliases. `JOURNEY`, `MODULE`, and `CAPABILITY` create the goal-to-implementation spine; `ENTITY`, `CONTRACT`, `DATA`, `ARTIFACT`, `SYSTEM`, and `OPERATION` describe inputs, outputs, persistence, integrations, and execution boundaries. Do not create a new kind when one of these plus a typed relation expresses the meaning.
-- Keep one canonical direction for each entity route and traverse it in both directions. `part-of` expresses composition; `serves` connects work to an outcome or journey; `produces` and `consumes` express artifact/data flow; `depends-on` expresses a prerequisite; `stored-in` locates durable state; `constrains` carries a mandatory boundary. Do not add inverse duplicates such as `used-by`.
+- Keep one direction per route; navigate both ways. `part-of` composes; `serves` explains purpose; `produces` and `consumes` pair a handoff; `depends-on` requires a prerequisite; `stored-in` locates data without invoking store maintenance. Bind each mandatory limit with `constrains` to what it restricts. Check both the protected action and a neighboring action that must remain distinct. Do not add inverse duplicates such as `used-by`.
 - Every non-actor anchor must connect to an `OUTCOME` through entity routes. Every anchor must participate in a route or current node. A disconnected anchor is not retrievable project memory.
 - Every durable `MODULE` and `CAPABILITY` anchor uses `contract: <path-or-link>; implementation: <paths/services>` to link a current Module Contract and exact implementation boundary. A helper, file, or temporary experiment that has no durable behavior, decisions, consumers, or independent documentation need not become an anchor.
 - A node contains one independently applicable, verifiable, and supersedable meaning. If one clause can change without changing the rest, split it. `INVARIANT` is a durable boundary; `REQUIREMENT` is a demanded behavior; `DECISION` is a current choice; `LESSON` preserves reusable cause or failed-path learning; `COMMITMENT` is an unresolved promise to return; `IDEA` is valuable but outside the nearest DOD; `POINTER` safely locates operational knowledge without copying it.

@@ -687,6 +687,8 @@ test("rule lookup carries explicit prerequisites without claiming action readine
 test("stored input retains access limits without activating store maintenance", () => {
   const content = graph([
     node("MEM-ACCESS","INVARIANT","ENT-STORE","Check reader access"),
+    node("MEM-DENY","REQUIREMENT","ENT-OTHER","Reject unauthorized input",
+      {Relations:"about -> ENT-OTHER; constrains -> ENT-DATA; requires -> MEM-ACCESS"}),
     node("MEM-PURGE","DECISION","ENT-CLEAN","Maintenance only")
   ]).replace("Declared anchors: 5","Declared anchors: 7").replace("## Entity Routes", [
     "| ENT-STORE | SYSTEM | vault | storage | public | source |",
@@ -695,6 +697,7 @@ test("stored input retains access limits without activating store maintenance", 
   const read = deriveMemoryRoute(g, "accepted quotation record");
   assert.ok(read.routes.some(r => r.relation === "stored-in"));
   assert.ok(read.items.some(i => i.id === "MEM-ACCESS"));
+  assert.ok(read.items.some(i => i.id === "MEM-DENY"));
   assert.ok(!read.items.some(i => i.id === "MEM-PURGE"));
   assert.ok(deriveMemoryRoute(g, "vault").items.some(i => i.id === "MEM-PURGE"));
 });
