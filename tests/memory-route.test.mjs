@@ -93,6 +93,20 @@ test("journey aliases and contract impact reach the declared operation, not sibl
   }
 });
 
+test("consumer traces a saved input to its producer without pulling other outputs", () => {
+  const content = graph().replace("Declared anchors: 5", "Declared anchors: 7")
+    .replace("## Entity Routes", [
+      "| ENT-READ | OPERATION | open record | technical | public flow | source |",
+      "| ENT-WRITE | OPERATION | save record | technical | public flow | source |",
+      "## Entity Routes"].join("\n"));
+  const result = deriveMemoryRoute(addRoutes(content, [
+    ["ENT-WRITE","produces","ENT-DATA"], ["ENT-WRITE","depends-on","ENT-QUOTE"],
+    ["ENT-READ","consumes","ENT-DATA"], ["ENT-READ","depends-on","ENT-QUOTE"],
+    ["ENT-WRITE","produces","ENT-OTHER"]]), "open record");
+  assert.ok(result.routes.some(r => r.from === "ENT-WRITE" && r.to === "ENT-DATA"));
+  assert.ok(!result.anchors.some(a => a.id === "ENT-OTHER"));
+});
+
 test("nested journeys share a capability without expanding an unrelated branch", () => {
   const names = {TOP:"JOURNEY", NEW:"JOURNEY", OPEN:"JOURNEY", SHARED:"CAPABILITY", SAVE:"OPERATION"};
   const content = graph().replace("ARTIFACT | accepted quotation record","CONTRACT | saved boundary").replace("Declared anchors: 5","Declared anchors: 10").replace("## Entity Routes",
