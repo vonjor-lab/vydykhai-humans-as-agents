@@ -1,6 +1,6 @@
 # Read-Only Memory Recall
 
-Compact sources resolve only inside the returned graphSha256: graph#ID names the node or anchor's source field; Entity Routes#N and Source Coverage Ledger#N count data rows from one, excluding headers. A missing or mismatched graph is a gap, never evidence.
+Compact sources resolve only inside the returned graphSha256: graph#ID names the node or anchor's source field; R#N (Entity Routes) and L#N (Source Coverage Ledger) count data rows from one, excluding headers. A missing or mismatched graph is a gap, never evidence.
 
 The locator also matches a current COMMITMENT's complete `Recall when` phrase after case/separator normalization, even without its original entity name. Its `About` anchors enter the same bounded traversal; source, owner gate and return condition remain attached. This is literal navigation, not paraphrase understanding, automatic applicability, permission or proof of complete recall. Missing semantic matches still use scoped Memory Understanding Escalation. Do not revive dormant records or drop graph links to make a probe pass.
 
