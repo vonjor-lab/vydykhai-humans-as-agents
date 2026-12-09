@@ -42,7 +42,7 @@ Product view: JOURNEY serves OUTCOME; outcomes link to parent goals. Use partici
 
 Technical view: OPERATION part-of a CAPABILITY or directly part-of a JOURNEY; it depends-on its MODULE and prerequisite operations, and produces/consumes a CONTRACT or DATA. Qualify handoffs with trigger, identity/version and expected receiver state (including material refusals/retries). Link observed evidence and revision; intended or manually bypassed transitions are not verified. Attach reasons, limits and rejected alternatives to the relevant anchors. Follow module contracts to code/tests.
 
-Recover one active or retained journey in the existing Candidate. Preserve ids, sources, obligations and rollback. Qualify unknown/conflicting links. Before shared cutover, independently probe two natural requests and reverse contract impact against sources, excluding unrelated siblings. Keep uncovered scope explicit.
+Recover one active or retained journey at a time in the existing Candidate. Reconcile planned outcomes and retained successes with observed handoffs. Preserve ids, sources, obligations and rollback. Merge equivalent assertions; retain superseded reasons and rejected alternatives as history, not active instructions. Qualify unknown/conflicting links. Before shared cutover, independently probe two natural requests and reverse contract impact against sources, excluding unrelated siblings. Compare obligations and packet size before and after unrelated growth. Keep uncovered scope explicit.
 
 ### MEM-01 - <short atomic title>
 - Type / status: `<INVARIANT / REQUIREMENT / DECISION / LESSON / COMMITMENT / IDEA / POINTER> / <ACTIVE / PROVISIONAL / CONFLICT>`
