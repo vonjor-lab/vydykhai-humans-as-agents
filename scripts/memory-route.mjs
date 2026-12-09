@@ -172,8 +172,16 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   ancestors();
   const activeJourneys = new Set([...expanded, ...roots]);
-  const selected = new Map(nodes.filter(n => current(n) && ids(n.fields.get("About")).some(id => retrievalScope.has(id)))
-    .map(n => [n.id, n]));
+  const selected = new Map();
+  // Shared goals and implementation modules explain a path, not every local decision.
+  const direct = new Set([...roots, ...expanded, ...operations]);
+  function applicable(n) {
+    const about = ids(n.fields.get("About"));
+    if (!about.some(id => retrievalScope.has(id))) return false;
+    if (!operations.size || n.status !== "ACTIVE" || !["LESSON", "IDEA"].includes(n.type)) return true;
+    return about.some(id => direct.has(id) || (retrievalScope.has(id) &&
+      !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
+  }
   const gaps = [];
   for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
     gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
@@ -210,7 +218,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   // Close declared obligations, not composite children or successive consumer trees.
   let changed = true;
   while (changed) {
-    const before = scope.size + retrievalScope.size + selected.size;
+    const before = scope.size + retrievalScope.size + selected.size + direct.size;
     for (const r of routes) {
       if (["serves", "part-of", "depends-on", "stored-in"].includes(r[1])) {
         if (r[1] === "depends-on" && kinds.get(r[0]) === "JOURNEY" &&
@@ -218,17 +226,20 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         if (retrievalScope.has(r[0])) include(r, r[2]);
         else if (scope.has(r[0])) {scope.add(r[2]); edges.add(r);}
       }
-      if (r[1] === "constrains" && scope.has(r[2])) include(r, r[0]);
+      if (r[1] === "constrains" && scope.has(r[2])) {
+        include(r, r[0]);
+        direct.add(r[0]);
+      }
     }
     for (const n of nodes.filter(current)) {
       const incoming = relations(n).some(r => r.kind === "constrains" && r.targets.some(id => retrievalScope.has(id) || selected.has(id)));
-      if (incoming || ids(n.fields.get("About")).some(id => retrievalScope.has(id))) selected.set(n.id, n);
+      if (incoming || applicable(n)) selected.set(n.id, n);
     }
     for (const n of selected.values()) {
       // Association retains navigation and coverage, not every sibling's full text.
       ids(n.fields.get("About")).forEach(id => scope.add(id));
       for (const relation of relations(n).filter(r => r.kind === "requires")) for (const id of relation.targets) {
-        if (id.startsWith("ENT-")) {scope.add(id); retrievalScope.add(id);}
+        if (id.startsWith("ENT-")) {scope.add(id); retrievalScope.add(id); direct.add(id);}
         else {
           const dependency = nodes.find(candidate => candidate.id === id && current(candidate));
           if (dependency) selected.set(id, dependency);
@@ -236,7 +247,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         }
       }
     }
-    changed = scope.size + retrievalScope.size + selected.size !== before;
+    changed = scope.size + retrievalScope.size + selected.size + direct.size !== before;
   }
   for (const r of edges) if (!retrievalScope.has(r[0]) && r[1] !== "constrains") {
     gaps.push(`Associated route ${r[0]} ${r[1]} ${r[2]} requires applicability review.`);
