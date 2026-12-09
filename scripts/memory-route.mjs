@@ -129,7 +129,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     })) : [];
   if (inferred.length === 1) matched.push(inferred[0]);
   const weakLiteral = !exact?.length && matched.length === 1 && !triggerAnchors.size &&
-    !["OPERATION","JOURNEY","CAPABILITY","CONTRACT"].includes(matched[0][1]) &&
+    !["OPERATION","JOURNEY","CAPABILITY","CONTRACT","MODULE"].includes(matched[0][1]) &&
     matched[0][2].split(/\s*[/;]\s*/).every(alias => !matches(query, normalize(alias)) || termsOf(alias).size < 2);
   // An inflected reference to an isolated object can be context, not the action.
   const isolated = inferred.length === 1 && inferred[0][1] === "CONTRACT" &&
