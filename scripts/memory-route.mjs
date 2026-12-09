@@ -25,7 +25,7 @@ function describedAction(anchors, routes, terms) {
   scores.sort((a,b) => b.hits.length - a.hits.length);
   const [best, next] = scores;
   if (!best || best.hits.length === next?.hits.length) return;
-  return actions.get(best.id);
+  return {anchor:actions.get(best.id), hits:best.hits.length};
 }
 const validExplicitScope = scope => Array.isArray(scope) && scope.length > 0 &&
   new Set(scope).size === scope.length &&
@@ -103,8 +103,13 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const weakLiteral = matched.length === 1 && !triggerAnchors.size &&
     !["OPERATION","JOURNEY","CAPABILITY","CONTRACT"].includes(matched[0][1]) &&
     matched[0][2].split(/\s*[/;]\s*/).every(alias => !matches(query, normalize(alias)) || termsOf(alias).size < 2);
-  const described = !explicitRoots && !inferred.length && (!matched.length || weakLiteral)
+  // An inflected reference to an isolated object can be context, not the action.
+  const isolated = inferred.length === 1 && inferred[0][1] === "CONTRACT" &&
+    !routes.some(([,rel,to]) => to === inferred[0][0] && ["consumes","produces"].includes(rel));
+  const candidate = !explicitRoots && (isolated || (!inferred.length && (!matched.length || weakLiteral)))
     ? describedAction(anchors, routes, terms) : null;
+  const described = candidate && (!isolated || candidate.hits >
+    [...termsOf(inferred[0][2])].filter(w => terms.has(w)).length) ? candidate.anchor : null;
   if (described) matched.push(described);
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
@@ -216,6 +221,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
   }
   const gaps = [];
+  if (isolated && !described) gaps.push("Isolated inflected reference: resolve the action before use.");
   if (described) gaps.push("Confirm the action inferred from its description and handoff conditions before use.");
   for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
     gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
