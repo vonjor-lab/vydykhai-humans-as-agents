@@ -666,6 +666,21 @@ test("compact references preserve mandatory text and unresolved source coverage"
   assert.deepEqual(compact.routes.map(withoutSource), full.routes.map(withoutSource));
 });
 
+test("rule lookup carries explicit prerequisites without claiming action readiness", () => {
+  const content = graph([
+    node("MEM-ARCHIVE","DECISION","ENT-OTHER, ENT-QUOTE","Archive", {
+      "Applies / exceptions":"передача архива", Because:"смена владельца",
+      Relations:"about -> ENT-OTHER, ENT-QUOTE; requires -> MEM-RATE"}),
+    node("MEM-AUDIT","REQUIREMENT","ENT-OTHER","Preserve audit",
+      {Relations:"about -> ENT-OTHER; constrains -> MEM-ARCHIVE"})
+  ]);
+  const result = deriveMemoryRoute(content, "inventory: передача архива при смене владельца");
+  assert.equal(result.status, "NEEDS_DISCOVERY");
+  assert.match(result.gaps.join(" "), /Rule lookup only/);
+  for (const id of ["MEM-ARCHIVE","MEM-RATE","MEM-AUDIT"]) assert.ok(result.items.some(n => n.id === id));
+  assert.equal(result.admission, "NOT_GRANTED");
+});
+
 test("partial wording suggests a boundary without claiming a match", () => {
   const result = deriveMemoryRoute(graph(), "supplier");
   assert.equal(result.reason, "NO_ANCHOR_MATCH");
