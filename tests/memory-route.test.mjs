@@ -584,6 +584,29 @@ test("large multipart graph keeps bounded ordinary recall and never drops an ove
   assert.equal(await readFile(file, "utf8"), oversized);
 });
 
+test("Russian inflection and reordered words require a unique complete alias", () => {
+  const content = graph().replace("supplier offer", "supplier offer / проверенный документ");
+  const query = "У документа проверенного изменился срок";
+  assert.deepEqual(deriveMemoryRoute(content, query).roots, ["ENT-QUOTE"]);
+  const clash = content.replace("| inventory |", "| inventory / проверенные документы |");
+  assert.equal(deriveMemoryRoute(clash, query).reason, "NO_ANCHOR_MATCH");
+  assert.equal(deriveMemoryRoute(content, "Документы").reason, "NO_ANCHOR_MATCH");
+});
+
+test("a policy on an associated-only anchor stays visible but not executable", () => {
+  const content = graph([
+    node("MEM-SHARED", "LESSON", "ENT-QUOTE; ENT-OTHER", "Related", {Relations:"about -> ENT-QUOTE, ENT-OTHER"}),
+    node("MEM-POLICY", "REQUIREMENT", "ENT-OTHER", "Inventory ".repeat(8000),
+      {Relations:"about -> ENT-OTHER; constrains -> ENT-OTHER"})
+  ]);
+  const r = deriveMemoryRoute(content, "Use quotation");
+  assert.ok(r.navigationCandidates.some(n => n.id === "MEM-POLICY"));
+  assert.equal(r.status, "NEEDS_DISCOVERY");
+  assert.equal(deriveMemoryRoute(content, "inventory").reason, "RECALL_PACKET_TOO_LARGE");
+  assert.equal(deriveMemoryRoute(content.replace("about -> ENT-QUOTE, ENT-OTHER",
+    "about -> ENT-QUOTE, ENT-OTHER; requires -> MEM-POLICY"), "Use quotation").reason, "RECALL_PACKET_TOO_LARGE");
+});
+
 test("partial wording suggests a boundary without claiming a match", () => {
   const result = deriveMemoryRoute(graph(), "supplier");
   assert.equal(result.reason, "NO_ANCHOR_MATCH");
