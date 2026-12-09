@@ -27,13 +27,15 @@ function describedBoundary(anchors, routes, terms, kinds, children) {
   if (!best) return;
   if (best.hits.length === next?.hits.length) {
     const tied = scores.filter(s => s.hits.length === best.hits.length).map(s => s.id);
-    if (!tied.every(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id)))) return;
+    const peers = tied.every(id => kinds.get(id) === "OPERATION");
+    if (!peers && !tied.every(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id)))) return;
     const paths = tied.map(id => {
       const seen = new Set([id]);
       for (const parent of seen) for (const [child] of children.get(parent) || []) seen.add(child);
       return seen;
     });
-    const common = anchors.filter(([id,kind]) => kind === "OPERATION" && paths.every(p => p.has(id)));
+    const common = anchors.filter(([id,kind]) => kind === "OPERATION" &&
+      (peers ? tied.includes(id) : paths.every(p => p.has(id))));
     if (common.length === 1) return {anchor:common[0], hits:best.hits.length, tied};
     // Expose an actual transfer shared by all alternatives, never a preferred branch.
     if (!common.length) return;
@@ -184,9 +186,23 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
     // Rank navigation only. Shared words never authorize a guessed boundary.
-    const suggestions = anchors.map(([id, kind, name, description]) => ({
-      id, kind, name, overlap: [...termsOf(name + " " + description)].filter(w => terms.has(w))
-    })).filter(a => a.overlap.length).sort((a,b) => b.overlap.length - a.overlap.length).slice(0,5);
+    const hints = new Map(anchors.map(([id, kind, name, description]) => [id, {
+      id, kind, name, scope:description, overlap: [...termsOf(name + " " + description)].filter(w => terms.has(w))
+    }]));
+    // Either end may describe the transfer. Never rank by private rule bodies.
+    for (const [from, relation, to, qualification] of routes) {
+      const overlap = [...termsOf(qualification)].filter(w => w.length >= 4 && terms.has(w));
+      if (!overlap.length) continue;
+      for (const id of [from,to]) {
+        const hint = hints.get(id);
+        if (!hint) continue;
+        const score = new Set([...hint.overlap, ...overlap]).size;
+        if (score < 2 || score <= (hint.transfer?.score || 0)) continue;
+        hint.transfer = {from, relation, to, qualification, score};
+      }
+    }
+    const rank = a => a.transfer?.score || a.overlap.length;
+    const suggestions = [...hints.values()].filter(rank).sort((a,b) => rank(b) - rank(a)).slice(0,5);
     const result = {...base, ...identity, status: "NEEDS_DISCOVERY", reason: "NO_ANCHOR_MATCH",
     roots, gaps: ["Resolve the request against the public anchor index; do not guess a module."],
     index: anchors.map(a => ({id: a[0], kind: a[1], name: a[2]})), ...(suggestions.length ? {suggestions} : {})};
