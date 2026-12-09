@@ -710,15 +710,46 @@ test("action description plus qualified handoff locates a candidate, not an auth
   assert.deepEqual(deriveMemoryRoute(isolated, "проверенный документ сохраняет подпись заявки").roots, ["ENT-ID"]);
 });
 
+test("mentioning a sibling in an input rule does not execute sibling policies", () => {
+  const content = graph([
+    node("MEM-SHARED","REQUIREMENT","ENT-DATA, ENT-OTHER","Preserve format"),
+    node("MEM-LOCAL","DECISION","ENT-OTHER","Other action", {
+      Relations:"about -> ENT-OTHER; constrains -> ENT-OTHER"})
+  ]);
+  const read = deriveMemoryRoute(content, "accepted quotation record");
+  assert.ok(read.items.some(n => n.id === "MEM-SHARED"));
+  assert.ok(read.navigationCandidates.some(n => n.id === "MEM-LOCAL"));
+  assert.ok(!read.items.some(n => n.id === "MEM-LOCAL"));
+  const required = content.replace("Relations: about -> ENT-DATA, ENT-OTHER",
+    "Relations: about -> ENT-DATA, ENT-OTHER; requires -> ENT-OTHER");
+  assert.ok(deriveMemoryRoute(required, "accepted quotation record").items.some(n => n.id === "MEM-LOCAL"));
+});
+
+test("module input, output and purpose retain their safeguards and missing evidence", () => {
+  const content = graph([node("MEM-LIMIT", "INVARIANT", "ENT-OTHER", "Keep limit")])
+    .replace("| EVIDENCE_ONLY | independent fixture", "| UNAVAILABLE | missing");
+  for (const edge of [["ENT-OTHER","constrains","ENT-GOAL"], ["ENT-OTHER","constrains","ENT-DATA"],
+    ["ENT-DATA","stored-in","ENT-OTHER"], ["ENT-DATA","depends-on","ENT-OTHER"]]) {
+    for (const role of ["produces", "consumes"]) {
+      const r = deriveMemoryRoute(addRoutes(content.replace("produces", role), [edge]), "quotation");
+      assert.equal(r.status, "NEEDS_DISCOVERY");
+      assert.ok(r.items.some(n => n.id === "MEM-LIMIT"));
+      assert.match(r.gaps.join(" "), /UNAVAILABLE/);
+    }
+  }
+});
+
 test("compact references preserve mandatory text and unresolved source coverage", () => {
   const content = graph().replace("accepted decision / revision-2", "source ".repeat(12000))
-    .replace("| COVERED | none | fixture reviewer |", "| UNAVAILABLE | missing | fixture reviewer |");
+    .replace("| COVERED | none | fixture reviewer |", "| UNAVAILABLE | missing | fixture reviewer |")
+    .replace("| artifact | revision-2 | ENT-DATA | none | EVIDENCE_ONLY", "| decision-0 | revision-3 | ENT-DATA | none | UNAVAILABLE");
   const full = deriveMemoryRoute(content, "quotation", {maxBytes:200000});
   const compact = deriveMemoryRoute(content, "quotation");
   assert.equal(compact.status, "NEEDS_DISCOVERY");
   assert.equal(compact.graphSha256, full.graphSha256);
   assert.deepEqual(compact.anchors.map(a => a.scope), full.anchors.map(a => a.scope));
   assert.match(compact.gaps.join(" "), /UNAVAILABLE/);
+  assert.equal(compact.gaps.filter(g => /^L#\d+: UNAVAILABLE/.test(g)).length, 2);
   const withoutSource = ({source, ...rest}) => rest;
   assert.deepEqual(compact.items.map(withoutSource), full.items.map(withoutSource));
   assert.deepEqual(compact.routes.map(withoutSource), full.routes.map(withoutSource));

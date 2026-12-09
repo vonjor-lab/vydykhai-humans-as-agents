@@ -272,7 +272,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const associations = new Set();
   const appliesTo = id => direct.has(id) || associations.has(id);
   for (const [from, rel, to] of edges) {
-    if (!fork && operations.has(from) && ["consumes", "produces"].includes(rel)) direct.add(to);
+    if (!fork && (operations.has(from) || roots.includes(from)) && ["consumes", "produces"].includes(rel)) direct.add(to);
     if (!fork && rel === "consumes" && consumerFrontier.has(to)) direct.add(from);
   }
   function applicable(n) {
@@ -340,14 +340,15 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         if (retrievalScope.has(r[0])) include(r, r[2]);
         else if (scope.has(r[0])) {scope.add(r[2]); edges.add(r);}
       }
-      if (r[1] === "constrains" && appliesTo(r[2])) {
+      if (r[1] === "constrains" && (appliesTo(r[2]) ||
+          (retrievalScope.has(r[2]) && kinds.get(r[2]) === "OUTCOME"))) {
         include(r, r[0]);
         direct.add(r[0]);
       }
     }
     for (const n of active) {
       const incoming = n.relations.some(r => r.kind === "constrains" && r.targets.some(id =>
-        scope.has(id) || selected.has(id)));
+        appliesTo(id) || selected.has(id)));
       if (incoming || applicable(n)) selected.set(n.id, n);
     }
     for (const n of selected.values()) {
@@ -395,7 +396,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   for (const [i,r] of rows(content, headings[3], /^Source \/ participant$/i).entries()) {
     if ((ids(r[2]).some(id => scope.has(id)) || ids(r[3]).some(id => selected.has(id))) &&
         ["PARTIAL", "CONFLICT", "UNAVAILABLE"].includes(r[4])) {
-      const gap = `Source coverage ${r[0]}: ${r[4]}`;
+      const gap = `Source coverage ${r[0]}: ${r[4]} (L#${i+1})`;
       gaps.push(gap);
       coverageRefs.set(gap, `L#${i+1}: ${r[4]}`);
     }
