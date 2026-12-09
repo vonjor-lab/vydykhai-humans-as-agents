@@ -619,6 +619,14 @@ test("action description plus qualified handoff locates a candidate, not an auth
   assert.equal(result.status, "NEEDS_DISCOVERY");
   assert.equal(result.admission, "NOT_GRANTED");
   assert.equal(deriveMemoryRoute(content, "Где подпись?").reason, "NO_ANCHOR_MATCH");
+  const isolated = content.replace("Declared anchors: 6","Declared anchors: 7").replace("## Entity Routes",
+    "| ENT-ID | CONTRACT | проверенный документ | context | public | source |\n## Entity Routes");
+  const request = "Для проверенного документа сохраняет подпись заявки";
+  const combined = deriveMemoryRoute(isolated, request);
+  assert.deepEqual(combined.roots, ["ENT-ID", "ENT-SIGN"]);
+  assert.equal(combined.status, "NEEDS_DISCOVERY");
+  assert.deepEqual(deriveMemoryRoute(isolated, request, {scope:["ENT-ID"]}).roots, ["ENT-ID"]);
+  assert.deepEqual(deriveMemoryRoute(isolated, "проверенный документ сохраняет подпись заявки").roots, ["ENT-ID"]);
 });
 
 test("compact references preserve mandatory text and unresolved source coverage", () => {
