@@ -114,8 +114,11 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     return {...base, ...identity, status: "NEEDS_DISCOVERY", reason: "COMMITMENT_ANCHOR_UNRESOLVED"};
   }
   // Known scope replaces alias guesses, not declared commitment triggers.
+  const exact = !explicitRoots && query && anchors.filter(a =>
+    a[2].split(/\s*[/;]\s*/).some(alias => normalize(alias) === query));
   const matched = anchors.filter(a => triggerAnchors.has(a[0]) || (explicitRoots
     ? explicitRoots.has(a[0])
+    : exact?.length ? exact.includes(a)
     : a[2].split(/\s*[/;]\s*/).some(alias => matches(query, normalize(alias)))));
   const terms = termsOf(query);
   const inferred = !explicitRoots && !matched.length ? anchors.filter(a =>
@@ -125,7 +128,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         && [...words].every(w => terms.has(w));
     })) : [];
   if (inferred.length === 1) matched.push(inferred[0]);
-  const weakLiteral = matched.length === 1 && !triggerAnchors.size &&
+  const weakLiteral = !exact?.length && matched.length === 1 && !triggerAnchors.size &&
     !["OPERATION","JOURNEY","CAPABILITY","CONTRACT"].includes(matched[0][1]) &&
     matched[0][2].split(/\s*[/;]\s*/).every(alias => !matches(query, normalize(alias)) || termsOf(alias).size < 2);
   // An inflected reference to an isolated object can be context, not the action.

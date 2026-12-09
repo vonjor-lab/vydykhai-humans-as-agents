@@ -464,6 +464,9 @@ test("explicit supersession inconsistency and conflicts require reconciliation, 
 
 test("overlapping aliases require resolution while explicitly named distinct boundaries remain possible", () => {
   const overlap = graph().replace("invoice projection |", "invoice projection / offer |");
+  assert.deepEqual(deriveMemoryRoute(overlap, "Supplier Offer").roots, ["ENT-QUOTE"]);
+  assert.deepEqual(deriveMemoryRoute(overlap, "offer").roots, ["ENT-DOWNSTREAM"]);
+  assert.deepEqual(deriveMemoryRoute(overlap, "supplier offer and offer").roots, ["ENT-QUOTE","ENT-DOWNSTREAM"]);
   assert.equal(deriveMemoryRoute(overlap, "Use supplier offer").status, "NEEDS_DISCOVERY");
   const explicit = deriveMemoryRoute(graph(), "Connect quotation and invoice projection");
   assert.equal(explicit.status, "RECALL_CANDIDATE");
