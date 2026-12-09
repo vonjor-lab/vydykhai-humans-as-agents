@@ -725,6 +725,31 @@ test("mentioning a sibling in an input rule does not execute sibling policies", 
   assert.ok(deriveMemoryRoute(required, "accepted quotation record").items.some(n => n.id === "MEM-LOCAL"));
 });
 
+test("inherit scenario safeguards without starting a parent's transfers or a sibling procedure", () => {
+  const content = graph([
+    node("MEM-SHARED","REQUIREMENT","ENT-QUOTE, ENT-CLEAN","Shared"),
+    node("MEM-CLEAN","DECISION","ENT-CLEAN","Cleanup", {Relations:"about -> ENT-CLEAN; constrains -> ENT-CLEAN"}),
+    node("MEM-SHIP","INVARIANT","ENT-SHIP","Publish signed package"),
+    node("MEM-LIMIT","INVARIANT","ENT-OTHER","Keep limit"),
+    node("MEM-SAFE","REQUIREMENT","ENT-DOWNSTREAM","Protect goal", {
+      Relations:"about -> ENT-DOWNSTREAM; constrains -> ENT-GOAL; requires -> MEM-LIMIT"})
+  ]).replace("Declared anchors: 5","Declared anchors: 9").replace("## Entity Routes", [
+    "| ENT-J | JOURNEY | review | product | public brief | brief |",
+    "| ENT-OP | OPERATION | open record | technical | public flow | source |",
+    "| ENT-CLEAN | OPERATION | cleanup | technical | public flow | source |",
+    "| ENT-SHIP | CONTRACT | shipment | boundary | public contract | contract |",
+    "## Entity Routes"].join("\n")).replace("| EVIDENCE_ONLY | independent fixture", "| UNAVAILABLE | missing");
+  const g = addRoutes(content, [["ENT-OP","part-of","ENT-J"], ["ENT-OP","depends-on","ENT-QUOTE"],
+    ["ENT-J","serves","ENT-GOAL"], ["ENT-OTHER","constrains","ENT-J"], ["ENT-SHIP","constrains","ENT-GOAL"]]);
+  const r = deriveMemoryRoute(g, "open record");
+  assert.ok(r.items.some(n => n.id === "MEM-SAFE"));
+  assert.ok(r.routes.some(e => e.from === "ENT-OTHER" && e.to === "ENT-J"));
+  assert.match(r.gaps.join(" "), /UNAVAILABLE/);
+  assert.ok(r.navigationCandidates.some(n => n.id === "MEM-SHIP"));
+  assert.ok(deriveMemoryRoute(g, "approved commercial work").items.some(n => n.id === "MEM-SHIP"));
+  assert.ok(deriveMemoryRoute(g, "quotation").navigationCandidates.some(n => n.id === "MEM-CLEAN"));
+});
+
 test("module input, output and purpose retain their safeguards and missing evidence", () => {
   const content = graph([node("MEM-LIMIT", "INVARIANT", "ENT-OTHER", "Keep limit")])
     .replace("| EVIDENCE_ONLY | independent fixture", "| UNAVAILABLE | missing");
