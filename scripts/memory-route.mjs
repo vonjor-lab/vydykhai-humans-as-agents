@@ -271,6 +271,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const modules = new Set(roots.filter(id => kinds.get(id) === "MODULE"));
   const associations = new Set();
   const appliesTo = id => direct.has(id) || associations.has(id);
+  // Inherit safeguards from the product path without starting its other actions.
+  const inherits = id => retrievalScope.has(id) && ["OUTCOME","JOURNEY","CAPABILITY"].includes(kinds.get(id));
+  const safeguard = n => !["DECISION","LESSON","IDEA"].includes(n.type) || n.status !== "ACTIVE";
   for (const [from, rel, to] of edges) {
     if (!fork && (operations.has(from) || roots.includes(from)) && ["consumes", "produces"].includes(rel)) direct.add(to);
     if (!fork && rel === "consumes" && consumerFrontier.has(to)) direct.add(from);
@@ -338,17 +341,21 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         if (direct.has(r[0]) && r[1] === "depends-on") direct.add(r[2]);
         if (!appliesTo(r[0]) && ["depends-on", "stored-in"].includes(r[1])) continue;
         if (retrievalScope.has(r[0])) include(r, r[2]);
-        else if (scope.has(r[0])) {scope.add(r[2]); edges.add(r);}
+        else if (associations.has(r[0])) {scope.add(r[2]); edges.add(r);}
       }
-      if (r[1] === "constrains" && (appliesTo(r[2]) ||
-          (retrievalScope.has(r[2]) && kinds.get(r[2]) === "OUTCOME"))) {
-        include(r, r[0]);
-        direct.add(r[0]);
+      if (r[1] === "constrains" && (appliesTo(r[2]) || inherits(r[2]))) {
+        // A transfer attached to a parent is not evidence this step uses it.
+        if (!appliesTo(r[2]) && ["CONTRACT","OPERATION"].includes(kinds.get(r[0]))) {
+          edges.add(r); scope.add(r[0]);
+        } else {
+          include(r, r[0]);
+          if (appliesTo(r[2])) direct.add(r[0]);
+        }
       }
     }
     for (const n of active) {
       const incoming = n.relations.some(r => r.kind === "constrains" && r.targets.some(id =>
-        appliesTo(id) || selected.has(id)));
+        appliesTo(id) || selected.has(id) || (inherits(id) && safeguard(n))));
       if (incoming || applicable(n)) selected.set(n.id, n);
     }
     for (const n of selected.values()) {
@@ -356,7 +363,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       const review = n.about.some(id => modules.has(id));
       for (const id of n.about) {
         scope.add(id);
-        if (review) associations.add(id);
+        if (review && kinds.get(id) === "MODULE") associations.add(id);
       }
       for (const relation of n.relations.filter(r => r.kind === "requires")) for (const id of relation.targets) {
         if (id.startsWith("ENT-")) {scope.add(id); retrievalScope.add(id); direct.add(id);}
@@ -369,7 +376,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
     changed = scope.size + retrievalScope.size + selected.size + direct.size + associations.size !== before;
   }
-  for (const r of edges) if (!retrievalScope.has(r[0]) && !provenance.has(r[0]) && r[1] !== "constrains") {
+  for (const r of edges) if (!retrievalScope.has(r[0]) && !provenance.has(r[0])) {
     gaps.push(`Associated route ${r[0]} ${r[1]} ${r[2]} requires applicability review.`);
   }
   const navigationCandidates = active.filter(n => !selected.has(n.id) &&
