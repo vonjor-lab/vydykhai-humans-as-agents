@@ -144,6 +144,15 @@ test("nested journeys share a capability without expanding an unrelated branch",
   const incomplete = deriveMemoryRoute(addRoutes(partial,[...links,["ENT-LOAD","part-of","ENT-OPEN"]]),"alias TOP");
   assert.equal(incomplete.status,"NEEDS_DISCOVERY");
   assert.ok(incomplete.gaps.some(g => g.includes("ENT-LOAD")));
+  const fork = partial.replace("alias NEW | area", "alias NEW | передача документа")
+    .replace("alias SHARED | area", "alias SHARED | передача документа");
+  const participants = [...links, ["ENT-LOAD","part-of","ENT-SHARED"],["ENT-LOAD","depends-on","ENT-OTHER"]];
+  const choose = rel => deriveMemoryRoute(addRoutes(fork,[...participants,["ENT-LOAD",rel,"ENT-DATA"]]), "передача документа");
+  assert.equal(choose("consumes").reason, "NO_ANCHOR_MATCH");
+  const bridge = choose("produces");
+  assert.deepEqual(bridge.roots, ["ENT-DATA"]);
+  assert.equal(bridge.status, "NEEDS_DISCOVERY");
+  assert.match(bridge.gaps.join(" "), /No action selected: ENT-SAVE, ENT-LOAD/);
 });
 
 test("explicit scope works without aliases and does not guess sibling roots", () => {

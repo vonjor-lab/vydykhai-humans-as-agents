@@ -34,8 +34,21 @@ function describedBoundary(anchors, routes, terms, kinds, children) {
       return seen;
     });
     const common = anchors.filter(([id,kind]) => kind === "OPERATION" && paths.every(p => p.has(id)));
-    if (common.length !== 1) return;
-    return {anchor:common[0], hits:best.hits.length, tied};
+    if (common.length === 1) return {anchor:common[0], hits:best.hits.length, tied};
+    // Expose an actual transfer shared by all alternatives, never a preferred branch.
+    if (!common.length) return;
+    const handoffs = new Map();
+    for (const [from,rel,to] of routes) {
+      if (kinds.get(to) !== "CONTRACT" || !["produces","consumes"].includes(rel) ||
+          !common.some(([id]) => id === from)) continue;
+      if (!handoffs.has(to)) handoffs.set(to, {produces:new Set(),consumes:new Set()});
+      handoffs.get(to)[rel].add(from);
+    }
+    const shared = [...handoffs].filter(([,h]) => h.produces.size && h.consumes.size &&
+      new Set([...h.produces,...h.consumes]).size === common.length);
+    if (shared.length !== 1) return;
+    return {anchor:anchors.find(a => a[0] === shared[0][0]), hits:best.hits.length, tied,
+      alternatives:common.map(a => a[0])};
   }
   return {anchor:anchors.find(a => a[0] === best.id), hits:best.hits.length};
 }
@@ -235,7 +248,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
   }
   const gaps = [];
-  if (described && candidate.tied) gaps.push(`Shared operation only; unresolved boundaries: ${candidate.tied.join(", ")}.`);
+  if (described && candidate.tied) gaps.push(`Shared boundary only; unresolved boundaries: ${candidate.tied.join(", ")}.`);
+  if (described && candidate.alternatives) gaps.push(`No action selected: ${candidate.alternatives.join(", ")}.`);
   if (isolated && described) gaps.push(`${inferred[0][0]}: unlinked inferred reference, navigation only; verify applicability.`);
   if (isolated && !described) gaps.push("Isolated inflected reference: resolve the action before use.");
   if (described) gaps.push("Confirm the boundary inferred from its description and handoff conditions before use.");
