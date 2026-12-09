@@ -148,14 +148,17 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     ? describedBoundary(anchors, routes, terms, kinds, children) : null;
   // A question about a rule is not an instruction to run every process it mentions.
   const broad = matched.every(a => !["OPERATION","JOURNEY","CAPABILITY","CONTRACT"].includes(a[1]));
-  if (!explicitRoots && !triggerAnchors.size && !inferred.length && broad &&
+  if (!explicitRoots && !triggerAnchors.size && broad &&
       !matched.some(a => a[2].split(/\s*[/;]\s*/).some(alias => normalize(alias) === query))) {
     const fields = ["Recall when","Apply","Applies / exceptions","Avoid","Because","Verify","Owner gate","Return / close when"];
     const rules = nodes.filter(n => n.status === "ACTIVE" && n.type !== "POINTER").map(n => {
       const words = termsOf([n.heading.slice(n.id.length), ...fields.map(k => n.fields.get(k))].join(" "));
       const targets = ids(n.fields.get("About"));
-      return {n,targets,hits:[...terms].filter(w => w.length >= 4 && words.has(w)).length};
-    }).filter(r => r.hits >= 2 && r.hits > (candidate?.hits || 0) && r.targets.length &&
+      const subject = termsOf([n.heading.slice(n.id.length),n.fields.get("Applies / exceptions"),
+        ...anchors.filter(a => targets.includes(a[0])).map(a => a[2])].join(" "));
+      const hits = [...terms].filter(w => w.length >= 4 && words.has(w));
+      return {n,targets,hits:hits.length, grounded:hits.some(w => subject.has(w))};
+    }).filter(r => r.grounded && r.hits >= 2 && r.hits > (candidate?.hits || 0) && r.targets.length &&
       r.targets.every(id => declaredAnchors.has(id)) &&
       (!matched.length || matched.some(a => r.targets.includes(a[0])))).sort((a,b) => b.hits - a.hits);
     if (rules.length && rules[0].hits !== rules[1]?.hits) {
@@ -255,18 +258,22 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   // Shared goals and implementation modules explain a path, not every local decision.
   const direct = new Set(fork ? roots : [...actionRoots, ...expanded, ...operations]);
   // Only an action or a declared prerequisite can activate another business process.
-  const appliesTo = id => operations.size || candidate?.rule ? direct.has(id) : scope.has(id);
+  // Whole module reviews cover the module's cross-boundary associations. A role,
+  // artifact or data lookup does not put every associated system under review.
+  const scoped = operations.size > 0 || !roots.some(id => kinds.get(id) === "MODULE");
+  const appliesTo = id => scoped || candidate?.rule ? direct.has(id) : scope.has(id);
   for (const [from, rel, to] of edges) {
     if (!fork && operations.has(from) && ["consumes", "produces"].includes(rel)) direct.add(to);
+    if (!fork && rel === "consumes" && consumerFrontier.has(to)) direct.add(from);
   }
   function applicable(n) {
     const about = ids(n.fields.get("About"));
     if (!about.some(id => retrievalScope.has(id))) return false;
     if (fork && !about.some(id => direct.has(id))) return about.some(id => fork.includes(id)) &&
       ["INVARIANT","REQUIREMENT","COMMITMENT"].includes(n.type);
-    if (operations.size && n.status === "ACTIVE" && n.type === "DECISION" &&
+    if (scoped && n.status === "ACTIVE" && n.type === "DECISION" &&
         !about.some(id => direct.has(id))) return false;
-    if (!operations.size || n.status !== "ACTIVE" || !["LESSON", "IDEA"].includes(n.type)) return true;
+    if (!scoped || n.status !== "ACTIVE" || !["LESSON", "IDEA"].includes(n.type)) return true;
     return about.some(id => direct.has(id) || (retrievalScope.has(id) &&
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
   }
@@ -318,7 +325,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         if (r[1] === "depends-on" && kinds.get(r[0]) === "JOURNEY" &&
             kinds.get(r[2]) === "CAPABILITY" && !activeJourneys.has(r[0])) continue;
         if (direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) direct.add(r[2]);
-        if (operations.size && !direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) continue;
+        if (scoped && !direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) continue;
         if (retrievalScope.has(r[0])) include(r, r[2]);
         else if (scope.has(r[0]) && !candidate?.rule) {scope.add(r[2]); edges.add(r);}
       }
@@ -329,13 +336,13 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
     for (const n of nodes.filter(current)) {
       const incoming = relations(n).some(r => r.kind === "constrains" && r.targets.some(id =>
-        (operations.size ? direct.has(id) : retrievalScope.has(id)) || selected.has(id)));
+        (scoped ? direct.has(id) : retrievalScope.has(id)) || selected.has(id)));
       if (incoming || applicable(n)) selected.set(n.id, n);
     }
     for (const n of selected.values()) {
       // Association retains navigation and coverage, not every sibling's full text.
       for (const id of ids(n.fields.get("About"))) {
-        if (operations.size && !retrievalScope.has(id)) provenance.add(id);
+        if (scoped && !retrievalScope.has(id)) provenance.add(id);
         else scope.add(id);
       }
       for (const relation of relations(n).filter(r => r.kind === "requires")) for (const id of relation.targets) {
