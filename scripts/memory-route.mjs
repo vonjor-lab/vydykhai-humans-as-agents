@@ -6,10 +6,27 @@ import {section, tableRows, bulletFields} from "./artifact-markdown.mjs";
 const ids = value => value?.match(/(?:ENT|MEM)-[A-Za-z0-9_-]+/g) || [];
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const matches = (request, alias) => alias && ` ${request} `.includes(` ${alias} `);
-// Only whole multi-word aliases can recover an inflected or reordered phrase.
 const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" ")
-  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|ть|ли|ет|ит|ют|ят|[аеиоуыюя])$/, "$1"))
+  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|ть|ли|ет|ит|ют|ят|[аеиоуыюя])(?:ся|сь)?$/, "$1"))
   .filter(word => word.length >= 3));
+
+// Find a candidate from public action descriptions and their own handoffs only.
+function describedAction(anchors, routes, terms) {
+  const actions = new Map(anchors.filter(a => a[1] === "OPERATION").map(a => [a[0], a]));
+  const fields = new Map([...actions].map(([id,a]) => [id, [a[2], a[3]]]));
+  for (const [from,rel,,condition] of routes) {
+    if (["produces","consumes","depends-on"].includes(rel)) fields.get(from)?.push(condition);
+  }
+  const scores = [];
+  for (const [id, parts] of fields) {
+    const hits = [...termsOf(parts.join(" "))].filter(w => w.length >= 4 && terms.has(w));
+    if (hits.length >= 2) scores.push({id,hits});
+  }
+  scores.sort((a,b) => b.hits.length - a.hits.length);
+  const [best, next] = scores;
+  if (!best || best.hits.length === next?.hits.length) return;
+  return actions.get(best.id);
+}
 const validExplicitScope = scope => Array.isArray(scope) && scope.length > 0 &&
   new Set(scope).size === scope.length &&
   [...scope].every(id => typeof id === "string" && /^ENT-[A-Za-z0-9_-]+$/.test(id));
@@ -83,6 +100,12 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         && [...words].every(w => terms.has(w));
     })) : [];
   if (inferred.length === 1) matched.push(inferred[0]);
+  const weakLiteral = matched.length === 1 && !triggerAnchors.size &&
+    !["OPERATION","JOURNEY","CAPABILITY","CONTRACT"].includes(matched[0][1]) &&
+    matched[0][2].split(/\s*[/;]\s*/).every(alias => !matches(query, normalize(alias)) || termsOf(alias).size < 2);
+  const described = !explicitRoots && !inferred.length && (!matched.length || weakLiteral)
+    ? describedAction(anchors, routes, terms) : null;
+  if (described) matched.push(described);
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
     // Rank navigation only. Shared words never authorize a guessed boundary.
@@ -193,6 +216,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
   }
   const gaps = [];
+  if (described) gaps.push("Confirm the action inferred from its description and handoff conditions before use.");
   for (const id of expanded) if (kinds.get(id) === "JOURNEY" && !children.has(id))
     gaps.push(`${id}: scenario decomposition missing; recover the handoff before dependent work.`);
   // A cycle in containment is not an executable loop. Only inspect the requested composition.

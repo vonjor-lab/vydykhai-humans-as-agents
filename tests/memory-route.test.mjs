@@ -609,6 +609,31 @@ test("a policy on an associated-only anchor stays visible but not executable", (
     "about -> ENT-QUOTE, ENT-OTHER; requires -> MEM-POLICY"), "Use quotation").reason, "RECALL_PACKET_TOO_LARGE");
 });
 
+test("action description plus qualified handoff locates a candidate, not an authorization", () => {
+  const content = addRoutes(graph().replace("Declared anchors: 5","Declared anchors: 6")
+    .replace("## Entity Routes", "| ENT-SIGN | OPERATION | sign | подтверждение заявки | public | source |\n## Entity Routes"),
+    [["ENT-SIGN","depends-on","ENT-QUOTE"], ["ENT-SIGN","produces","ENT-DATA"]])
+    .replace("produces | ENT-DATA | fixture", "produces | ENT-DATA | сохраняет подпись");
+  const result = deriveMemoryRoute(content, "Где подпись для заявки?");
+  assert.deepEqual(result.roots, ["ENT-SIGN"]);
+  assert.equal(result.status, "NEEDS_DISCOVERY");
+  assert.equal(result.admission, "NOT_GRANTED");
+  assert.equal(deriveMemoryRoute(content, "Где подпись?").reason, "NO_ANCHOR_MATCH");
+});
+
+test("compact references preserve mandatory text and unresolved source coverage", () => {
+  const content = graph().replace("accepted decision / revision-2", "source ".repeat(12000))
+    .replace("| COVERED | none | fixture reviewer |", "| UNAVAILABLE | missing | fixture reviewer |");
+  const full = deriveMemoryRoute(content, "quotation", {maxBytes:200000});
+  const compact = deriveMemoryRoute(content, "quotation");
+  assert.equal(compact.status, "NEEDS_DISCOVERY");
+  assert.equal(compact.graphSha256, full.graphSha256);
+  assert.match(compact.gaps.join(" "), /UNAVAILABLE/);
+  const withoutSource = ({source, ...rest}) => rest;
+  assert.deepEqual(compact.items.map(withoutSource), full.items.map(withoutSource));
+  assert.deepEqual(compact.routes.map(withoutSource), full.routes.map(withoutSource));
+});
+
 test("partial wording suggests a boundary without claiming a match", () => {
   const result = deriveMemoryRoute(graph(), "supplier");
   assert.equal(result.reason, "NO_ANCHOR_MATCH");
