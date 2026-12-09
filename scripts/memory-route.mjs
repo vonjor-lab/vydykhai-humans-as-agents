@@ -138,6 +138,23 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   for (const r of routes) if (roots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
   const consumerFrontier = new Set(scope);
   for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
+  // Follow inputs upstream without widening the downstream consumer frontier.
+  const upstream = new Map();
+  for (const row of routes) {
+    const [op, relation, input] = row;
+    if (kinds.get(op) !== "OPERATION") continue;
+    const producer = relation === "produces";
+    if (!producer && relation !== "consumes" && relation !== "depends-on") continue;
+    const key = producer ? input : op;
+    if (!upstream.has(key)) upstream.set(key, []);
+    upstream.get(key).push([producer ? op : input, row]);
+  }
+  const inputs = new Set(operations);
+  for (const id of inputs) for (const [next, row] of upstream.get(id) || []) {
+    include(row, next);
+    if (kinds.get(next) === "OPERATION") operations.add(next);
+    if (row[1] !== "depends-on" || kinds.get(next) === "OPERATION") inputs.add(next);
+  }
   ancestors();
   const selected = new Map(nodes.filter(n => current(n) && ids(n.fields.get("About")).some(id => retrievalScope.has(id)))
     .map(n => [n.id, n]));
