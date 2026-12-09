@@ -684,6 +684,21 @@ test("rule lookup carries explicit prerequisites without claiming action readine
   assert.equal(result.admission, "NOT_GRANTED");
 });
 
+test("stored input retains access limits without activating store maintenance", () => {
+  const content = graph([
+    node("MEM-ACCESS","INVARIANT","ENT-STORE","Check reader access"),
+    node("MEM-PURGE","DECISION","ENT-CLEAN","Maintenance only")
+  ]).replace("Declared anchors: 5","Declared anchors: 7").replace("## Entity Routes", [
+    "| ENT-STORE | SYSTEM | vault | storage | public | source |",
+    "| ENT-CLEAN | OPERATION | rotation | maintenance | public | source |", "## Entity Routes"].join("\n"));
+  const g = addRoutes(content, [["ENT-DATA","stored-in","ENT-STORE"],["ENT-CLEAN","constrains","ENT-STORE"]]);
+  const read = deriveMemoryRoute(g, "accepted quotation record");
+  assert.ok(read.routes.some(r => r.relation === "stored-in"));
+  assert.ok(read.items.some(i => i.id === "MEM-ACCESS"));
+  assert.ok(!read.items.some(i => i.id === "MEM-PURGE"));
+  assert.ok(deriveMemoryRoute(g, "vault").items.some(i => i.id === "MEM-PURGE"));
+});
+
 test("partial wording suggests a boundary without claiming a match", () => {
   const result = deriveMemoryRoute(graph(), "supplier");
   assert.equal(result.reason, "NO_ANCHOR_MATCH");

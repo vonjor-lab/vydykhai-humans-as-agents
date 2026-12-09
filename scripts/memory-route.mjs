@@ -327,7 +327,10 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       if (["serves", "part-of", "depends-on", "stored-in"].includes(r[1])) {
         if (r[1] === "depends-on" && kinds.get(r[0]) === "JOURNEY" &&
             kinds.get(r[2]) === "CAPABILITY" && !activeJourneys.has(r[0])) continue;
-        if (direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) direct.add(r[2]);
+        // Knowing where an input lives is not a request to operate its store.
+        // Keep the storage edge, local safeguards and coverage; only an explicit
+        // dependency or a query about the store activates its own processes.
+        if (direct.has(r[0]) && r[1] === "depends-on") direct.add(r[2]);
         if (scoped && !direct.has(r[0]) && ["depends-on", "stored-in"].includes(r[1])) continue;
         if (retrievalScope.has(r[0])) include(r, r[2]);
         else if (scope.has(r[0]) && !candidate?.rule) {scope.add(r[2]); edges.add(r);}
@@ -388,7 +391,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
         ["PARTIAL", "CONFLICT", "UNAVAILABLE"].includes(r[4])) {
       const gap = `Source coverage ${r[0]}: ${r[4]}`;
       gaps.push(gap);
-      coverageRefs.set(gap, `Source Coverage Ledger#${i+1}: ${r[4]}`);
+      coverageRefs.set(gap, `L#${i+1}: ${r[4]}`);
     }
   }
   for (const r of pending) {
@@ -426,7 +429,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       contracts: contracts.map(c => ({...c, source:ref(c.source, `graph#${c.anchor}`)})),
       gaps: result.gaps.map(gap => coverageRefs.get(gap) || gap),
       anchors: result.anchors.map(({id, kind, name}) => ({id, kind, name:name.split(/\s*[/;]\s*/,1)[0]})),
-      routes: [...edges].map((row,i) => ({...result.routes[i],source:`Entity Routes#${rowIndex.get(row)}`}))};
+      routes: [...edges].map((row,i) => ({...result.routes[i],source:`R#${rowIndex.get(row)}`}))};
     if (Buffer.byteLength(JSON.stringify(compact)) <= maxBytes) return compact;
     const refused = {...base, ...identity, roots, status: "NEEDS_DISCOVERY",
       reason: "RECALL_PACKET_TOO_LARGE", stats: result.stats,
