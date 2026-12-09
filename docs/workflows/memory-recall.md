@@ -1,6 +1,6 @@
 # Read-Only Memory Recall
 
-Compact sources resolve only inside the returned graphSha256: graph#ID names the node or anchor's source field; R#N (Entity Routes) and L#N (Source Coverage Ledger) count data rows from one, excluding headers. A missing or mismatched graph is a gap, never evidence.
+Compact sources resolve only inside the returned graphSha256. graph#ID names the node or anchor's source field. R#N (Entity Routes) and L#N (Source Coverage Ledger) each count parsed data rows from one across the entire reassembled section, continuing through repeated tables and file parts without resetting. Skip headers, dividers and template rows. A missing or mismatched graph is a gap, never evidence.
 
 On CLI overflow with `page`, the preparer retains the first response's route and gaps and follows `page.next` as `--cursor` on the same command until null. Require the same digest, contiguous offsets from zero and all `total` whole records in order. Restart on drift. Review these in bounded parts; never forward a page alone as complete. No page grants admission or clears gaps. An indivisible oversize record still requires source review.
 
