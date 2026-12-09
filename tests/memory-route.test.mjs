@@ -153,6 +153,16 @@ test("nested journeys share a capability without expanding an unrelated branch",
   assert.deepEqual(bridge.roots, ["ENT-DATA"]);
   assert.equal(bridge.status, "NEEDS_DISCOVERY");
   assert.match(bridge.gaps.join(" "), /No action selected: ENT-SAVE, ENT-LOAD/);
+  const peers = addRoutes(partial, [...participants,["ENT-LOAD","produces","ENT-DATA"]])
+    .replaceAll(/(ENT-(?:LOAD|SAVE) \| OPERATION \| [^|]+\| )[^|]+/g, "$1передача документа ");
+  const shared = deriveMemoryRoute(peers, "передача документа");
+  assert.deepEqual(shared.roots, ["ENT-DATA"]);
+  assert.match(shared.gaps.join(" "), /No action selected/);
+  assert.equal(shared.admission, "NOT_GRANTED");
+  const ambiguous = addRoutes(peers.replace("Declared anchors: 11","Declared anchors: 12")
+    .replace("## Entity Routes","| ENT-SECOND | CONTRACT | another | boundary | public | source |\n## Entity Routes"),
+    [["ENT-LOAD","produces","ENT-SECOND"],["ENT-SAVE","consumes","ENT-SECOND"]]);
+  assert.equal(deriveMemoryRoute(ambiguous, "передача документа").reason, "NO_ANCHOR_MATCH");
 });
 
 test("explicit scope works without aliases and does not guess sibling roots", () => {
@@ -840,6 +850,11 @@ test("stored input retains access limits without activating store maintenance", 
 });
 
 test("partial wording suggests a boundary without claiming a match", () => {
+  const handoff = addRoutes(graph(), [["ENT-DATA","stored-in","ENT-OTHER"]])
+    .replace("stored-in | ENT-OTHER | fixture", "stored-in | ENT-OTHER | immutable snapshot");
+  const miss = deriveMemoryRoute(handoff, "immutable snapshot");
+  assert.equal(miss.reason, "NO_ANCHOR_MATCH");
+  assert.deepEqual(miss.suggestions.map(h => h.id).sort(), ["ENT-DATA","ENT-OTHER"]);
   const large = graph().replace("supplier offer", "supplier offer " + "extra ".repeat(600));
   assert.ok(Buffer.byteLength(JSON.stringify(deriveMemoryRoute(large, "supplier", {maxBytes:1400}))) <= 1400);
   const result = deriveMemoryRoute(graph(), "supplier");
