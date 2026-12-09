@@ -164,10 +164,13 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     if (!upstream.has(key)) upstream.set(key, []);
     upstream.get(key).push([producer ? op : input, row]);
   }
+  // Reading a contract needs its provenance, not execution of its producer.
+  // Keep the entire chain in the projection; explicit dependencies still close below.
+  const provenance = new Set();
   const inputs = new Set(operations);
   for (const id of inputs) for (const [next, row] of upstream.get(id) || []) {
-    include(row, next);
-    if (kinds.get(next) === "OPERATION") operations.add(next);
+    edges.add(row);
+    provenance.add(next);
     if (row[1] !== "depends-on" || kinds.get(next) === "OPERATION") inputs.add(next);
   }
   ancestors();
@@ -249,7 +252,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
     changed = scope.size + retrievalScope.size + selected.size + direct.size !== before;
   }
-  for (const r of edges) if (!retrievalScope.has(r[0]) && r[1] !== "constrains") {
+  for (const r of edges) if (!retrievalScope.has(r[0]) && !provenance.has(r[0]) && r[1] !== "constrains") {
     gaps.push(`Associated route ${r[0]} ${r[1]} ${r[2]} requires applicability review.`);
   }
   const navigationCandidates = nodes.filter(n => current(n) && !selected.has(n.id) &&
@@ -297,7 +300,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     relations: n.fields.get("Relations"), source: n.fields.get("Source / checked"),
     ...(n.type === "POINTER" ? {protectedPointer: n.fields.get("Protected pointer (POINTER only)") ?? null} : {})}));
   const result = {...base, ...identity, status: gaps.length ? "NEEDS_DISCOVERY" : "RECALL_CANDIDATE",
-    roots, anchors: anchors.filter(a => scope.has(a[0])).map(a => ({id:a[0], kind:a[1], name:a[2], scope:a[3], source:a[5]})),
+    roots, anchors: anchors.filter(a => scope.has(a[0]) || provenance.has(a[0])).map(a => ({id:a[0], kind:a[1], name:a[2], scope:a[3], source:a[5]})),
     routes: [...edges].map(r => ({from:r[0], relation:r[1], to:r[2], qualification:r[3], source:r[4]})),
     contracts, items, ...(navigationCandidates.length ? {navigationCandidates} : {}),
     gaps:[...new Set(gaps)], stats: {relevantItems: items.length, relevantAnchors: scope.size}};
