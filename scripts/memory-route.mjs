@@ -288,10 +288,13 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     if (n.status !== "ACTIVE") gaps.push(`${n.id}: ${n.status} requires source reconciliation`);
     if (n.type === "POINTER") gaps.push(`${n.id}: protected evidence requires its authorized retrieval boundary`);
   }
-  for (const r of rows(content, headings[3], /^Source \/ participant$/i)) {
+  const coverageRefs = new Map();
+  for (const [i,r] of rows(content, headings[3], /^Source \/ participant$/i).entries()) {
     if ((ids(r[2]).some(id => scope.has(id)) || ids(r[3]).some(id => selected.has(id))) &&
         ["PARTIAL", "CONFLICT", "UNAVAILABLE"].includes(r[4])) {
-      gaps.push(`Source coverage ${r[0]}: ${r[4]}`);
+      const gap = `Source coverage ${r[0]}: ${r[4]}`;
+      gaps.push(gap);
+      coverageRefs.set(gap, `Source Coverage Ledger#${i+1}: ${r[4]}`);
     }
   }
   for (const r of pending) {
@@ -321,7 +324,13 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     // The pinned graph already contains the alias dictionary and source ledger.
     // Keep every selected obligation and handoff qualification, not duplicate index text.
     const rowIndex = new Map(routes.map((row,i) => [row,i+1]));
+    const ref = (source, address) => source && Buffer.byteLength(source) > address.length ? address : source;
+    const nodeRef = n => ({...n, source:ref(n.source, `graph#${n.id}`)});
     const compact = {...result,
+      items: items.map(nodeRef),
+      ...(navigationCandidates.length ? {navigationCandidates:navigationCandidates.map(nodeRef)} : {}),
+      contracts: contracts.map(c => ({...c, source:ref(c.source, `graph#${c.anchor}`)})),
+      gaps: result.gaps.map(gap => coverageRefs.get(gap) || gap),
       anchors: result.anchors.map(({id, kind, name}) => ({id, kind, name:name.split(/\s*[/;]\s*/,1)[0]})),
       routes: [...edges].map((row,i) => ({...result.routes[i],source:`Entity Routes#${rowIndex.get(row)}`}))};
     if (Buffer.byteLength(JSON.stringify(compact)) <= maxBytes) return compact;
