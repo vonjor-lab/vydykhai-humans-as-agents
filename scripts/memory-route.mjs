@@ -186,6 +186,8 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   function applicable(n) {
     const about = ids(n.fields.get("About"));
     if (!about.some(id => retrievalScope.has(id))) return false;
+    if (operations.size && n.status === "ACTIVE" && n.type === "DECISION" &&
+        !about.some(id => direct.has(id))) return false;
     if (!operations.size || n.status !== "ACTIVE" || !["LESSON", "IDEA"].includes(n.type)) return true;
     return about.some(id => direct.has(id) || (retrievalScope.has(id) &&
       !["OUTCOME", "JOURNEY", "MODULE", "SYSTEM"].includes(kinds.get(id))));
@@ -316,6 +318,13 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     contracts, items, ...(navigationCandidates.length ? {navigationCandidates} : {}),
     gaps:[...new Set(gaps)], stats: {relevantItems: items.length, relevantAnchors: scope.size}};
   if (Buffer.byteLength(JSON.stringify(result)) > maxBytes) {
+    // The pinned graph already contains the alias dictionary and source ledger.
+    // Keep every selected obligation and handoff qualification, not duplicate index text.
+    const rowIndex = new Map(routes.map((row,i) => [row,i+1]));
+    const compact = {...result,
+      anchors: result.anchors.map(({id, kind, name}) => ({id, kind, name:name.split(/\s*[/;]\s*/,1)[0]})),
+      routes: [...edges].map((row,i) => ({...result.routes[i],source:`Entity Routes#${rowIndex.get(row)}`}))};
+    if (Buffer.byteLength(JSON.stringify(compact)) <= maxBytes) return compact;
     const refused = {...base, ...identity, roots, status: "NEEDS_DISCOVERY",
       reason: "RECALL_PACKET_TOO_LARGE", stats: result.stats,
       gaps: ["Navigation only. Resolve obligations at the public boundary before use."]};
