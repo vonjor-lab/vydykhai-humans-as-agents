@@ -25,6 +25,7 @@ async function fixture(t) {
 test("ordinary install automatically exposes an actionable plan, not readiness", async t => {
   const f = await fixture(t), output = f.run(["install", f.target]);
   assert.match(output, /Activation: UNPROVEN_BY_INSTALLER/);
+  assert.match(output, /Maintenance retains delivery until reviewer receipt or verdict.*Active orchestrator:.*shared project record/);
   assert.match(output, /Finish on accepted adoption evidence, not kit readback or dispatch/);
   const plan = JSON.parse(f.run(["adoption-plan", "--json"], f.installed));
   assert.equal(plan.id, (await f.get(".vydykhai-lock.json")).adoptionPlan.id);

@@ -646,18 +646,41 @@ test("Russian inflection and reordered words require a unique complete alias", (
   assert.equal(deriveMemoryRoute(content, "Документы").reason, "NO_ANCHOR_MATCH");
 });
 
-test("a policy on an associated-only anchor stays visible but not executable", () => {
+test("associations navigate but explicit constraints and prerequisites are mandatory", () => {
   const content = graph([
     node("MEM-SHARED", "LESSON", "ENT-QUOTE; ENT-OTHER", "Related", {Relations:"about -> ENT-QUOTE, ENT-OTHER"}),
     node("MEM-POLICY", "REQUIREMENT", "ENT-OTHER", "Inventory ".repeat(8000),
-      {Relations:"about -> ENT-OTHER; constrains -> ENT-OTHER"})
+      {Relations:"about -> ENT-OTHER"})
   ]);
   const r = deriveMemoryRoute(content, "Use quotation");
   assert.ok(r.navigationCandidates.some(n => n.id === "MEM-POLICY"));
   assert.equal(r.status, "NEEDS_DISCOVERY");
   assert.equal(deriveMemoryRoute(content, "inventory").reason, "RECALL_PACKET_TOO_LARGE");
+  assert.equal(deriveMemoryRoute(content.replace("Relations: about -> ENT-OTHER",
+    "Relations: about -> ENT-OTHER; constrains -> ENT-OTHER"), "Use quotation").reason, "RECALL_PACKET_TOO_LARGE");
   assert.equal(deriveMemoryRoute(content.replace("about -> ENT-QUOTE, ENT-OTHER",
     "about -> ENT-QUOTE, ENT-OTHER; requires -> MEM-POLICY"), "Use quotation").reason, "RECALL_PACKET_TOO_LARGE");
+});
+
+test("adding a caller never hides the requested module's cross-boundary obligations", () => {
+  const content = graph([
+    node("MEM-SHARED", "REQUIREMENT", "ENT-QUOTE, ENT-OTHER", "Shared"),
+    node("MEM-LIMIT", "INVARIANT", "ENT-OTHER", "Keep limit", {
+      Relations: "about -> ENT-OTHER; constrains -> ENT-OTHER"}),
+    node("MEM-OP", "REQUIREMENT", "ENT-OP", "Open record")
+  ]).replace("Declared anchors: 5", "Declared anchors: 6")
+    .replace("## Entity Routes", "| ENT-OP | OPERATION | open record | technical | public flow | source |\n## Entity Routes")
+    .replace("| EVIDENCE_ONLY | independent fixture", "| UNAVAILABLE | missing");
+  for (const target of ["ENT-DOWNSTREAM", "ENT-QUOTE"]) {
+    const g = addRoutes(content, [["ENT-OP", "depends-on", target]]);
+    for (const scope of [["ENT-QUOTE"], ["ENT-QUOTE", "ENT-OP"]]) {
+      const r = deriveMemoryRoute(g, "read", {scope});
+      assert.equal(r.status, "NEEDS_DISCOVERY");
+      assert.ok(r.items.some(n => n.id === "MEM-LIMIT"));
+      assert.ok(r.contracts.some(c => c.anchor === "ENT-OTHER"));
+      assert.match(r.gaps.join(" "), /UNAVAILABLE/);
+    }
+  }
 });
 
 test("action description plus qualified handoff locates a candidate, not an authorization", () => {
@@ -694,15 +717,16 @@ test("compact references preserve mandatory text and unresolved source coverage"
   const compact = deriveMemoryRoute(content, "quotation");
   assert.equal(compact.status, "NEEDS_DISCOVERY");
   assert.equal(compact.graphSha256, full.graphSha256);
+  assert.deepEqual(compact.anchors.map(a => a.scope), full.anchors.map(a => a.scope));
   assert.match(compact.gaps.join(" "), /UNAVAILABLE/);
   const withoutSource = ({source, ...rest}) => rest;
   assert.deepEqual(compact.items.map(withoutSource), full.items.map(withoutSource));
   assert.deepEqual(compact.routes.map(withoutSource), full.routes.map(withoutSource));
 });
 
-test("rule lookup carries explicit prerequisites without claiming action readiness", () => {
+test("only public boundaries can select rules, including their explicit prerequisites", () => {
   const content = graph([
-    node("MEM-ARCHIVE","DECISION","ENT-OTHER, ENT-QUOTE","Archive", {
+    node("MEM-ARCHIVE","DECISION","ENT-OTHER, ENT-QUOTE","Archive CANARY", {
       "Applies / exceptions":"передача архива", Because:"смена владельца",
       Relations:"about -> ENT-OTHER, ENT-QUOTE; requires -> MEM-RATE"}),
     node("MEM-AUDIT","REQUIREMENT","ENT-OTHER","Preserve audit",
@@ -710,7 +734,10 @@ test("rule lookup carries explicit prerequisites without claiming action readine
   ]);
   const result = deriveMemoryRoute(content, "inventory: передача архива при смене владельца");
   assert.equal(result.status, "NEEDS_DISCOVERY");
-  assert.match(result.gaps.join(" "), /Rule lookup only/);
+  assert.deepEqual(result.roots, ["ENT-OTHER"]);
+  const miss = deriveMemoryRoute(content, "передача архива при смене владельца");
+  assert.equal(miss.reason, "NO_ANCHOR_MATCH");
+  assert.doesNotMatch(JSON.stringify(miss), /CANARY|MEM-ARCHIVE/);
   for (const id of ["MEM-ARCHIVE","MEM-RATE","MEM-AUDIT"]) assert.ok(result.items.some(n => n.id === id));
   assert.equal(result.admission, "NOT_GRANTED");
 });
@@ -734,6 +761,8 @@ test("stored input retains access limits without activating store maintenance", 
 });
 
 test("partial wording suggests a boundary without claiming a match", () => {
+  const large = graph().replace("supplier offer", "supplier offer " + "extra ".repeat(600));
+  assert.ok(Buffer.byteLength(JSON.stringify(deriveMemoryRoute(large, "supplier", {maxBytes:1400}))) <= 1400);
   const result = deriveMemoryRoute(graph(), "supplier");
   assert.equal(result.reason, "NO_ANCHOR_MATCH");
   assert.deepEqual(result.roots, []);
