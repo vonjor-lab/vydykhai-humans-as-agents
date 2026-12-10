@@ -21,9 +21,17 @@ function visibleEnvironment(env) {
 }
 export function visibleChatArgs({work, role, spawnProfile, target, title, prompt}) {
   if (!validProfile(spawnProfile)) throw Error("Explicit selected profile required");
+  const suffix = typeof title === "string" && typeof work === "string" ? title.slice(work.length) : "";
+  const modes = new Set(["DISCOVERY", "LAB", "MAINT", "REVIEW"]);
+  const track = /^\s+\[([^\[\]]+)\]\s+(.+)$/u.exec(suffix);
+  const remainder = track?.[2].trim() || "";
+  const mode = /^\[([^\[\]]+)\](?:\s+|$)/u.exec(remainder);
+  const outcome = remainder.slice(mode?.[0].length || 0);
   if (!text(work) || !text(role) || !text(title) || !title.startsWith(work + " ") ||
-      (/^(?:#?\d+|\[#\d+\])$/.test(work) && !/^\s+\[([^\[\]]+)\]\s+\S/.exec(title.slice(work.length))?.[1].trim()) ||
-      ((role === "DISCOVERY") !== /^\s+\[[^\]]+\]\s+\[DISCOVERY\](?:\s|$)/.test(title.slice(work.length))))
+      (/^(?:#?\d+|\[#\d+\])$/.test(work) && (!track?.[1].trim() || modes.has(track[1].trim()) ||
+        (mode && !modes.has(mode[1])) || outcome.startsWith("[") || !/[\p{L}\p{N}]/u.test(outcome))) ||
+      ((role === "DISCOVERY") !== (mode?.[1] === "DISCOVERY")) ||
+      (modes.has(role) && mode?.[1] !== role))
     throw Error("Visible title must identify the assigned work and mode");
   // A projectless chat is already local. Never discard worktree, profile or other intent.
   if (target?.type === "projectless" && keys(target.environment, ["type"]) && target.environment.type === "local") {

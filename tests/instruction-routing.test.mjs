@@ -26,8 +26,13 @@ test("visible chat formatter produces native arguments or refuses before dispatc
   const named = run({...base,target:{...target,directoryName:"review",environment:{type:"local"}}});
   for (const work of ["#42","[#42]","42"]) {
     assert.equal(run({...base,work,title:work+" [PRODUCT] — Decide"}).status,0);
-    for (const title of [work+" Decide",work+" [ ] — Decide","#142 [PRODUCT] — Decide"])
+    for (const title of [work+" Decide",work+" [ ] — Decide",work+" [PRODUCT] —",work+" [DISCOVERY] — Decide","#142 [PRODUCT] — Decide"])
       assert.notEqual(run({...base,work,title}).status,0);
+    for (const role of ["DISCOVERY","LAB","MAINT","REVIEW"]) {
+      assert.equal(run({...base,role,work,title:work+" [PRODUCT] ["+role+"] — Decide"}).status,0);
+      assert.notEqual(run({...base,role,work,title:work+" [PRODUCT] ["+role+"] —"}).status,0);
+      assert.notEqual(run({...base,work,title:work+" ["+role+"] — Decide"}).status,0);
+    }
   }
   assert.equal(run({...base,title:"Q-1 [PILOT] — Document [DISCOVERY] results"}).status,0);
   assert.equal(named.status,0,named.stderr);

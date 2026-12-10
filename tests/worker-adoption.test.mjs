@@ -28,7 +28,7 @@ async function snapshot(root) {
   }
   await visit(); return files;
 }
-async function fixture(t) {
+async function fixture(t, initOptions = []) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "vydykhai-worker-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const target = path.join(root, "accepted"), worker = path.join(root, "worker");
@@ -37,7 +37,7 @@ async function fixture(t) {
     const r = run(process.execPath, [cli, "install", dir], root);
     assert.equal(r.status, 0, r.stderr);
   }
-  git(worker, "init", "-q");
+  git(worker, "init", "-q", ...initOptions);
   await writeFile(path.join(worker, "product.txt"), "accepted product\n");
   git(worker, "add", ".");
   git(worker, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "accepted fixture");
@@ -88,6 +88,13 @@ test("resuming a known worker compares its real checkout with the accepted produ
   assert.notEqual(compare("HEAD").status, 0);
   assert.deepEqual(await snapshot(f.worker), before);
   assert.equal(git(f.worker, "rev-parse", "HEAD"), old);
+});
+
+test("a 40-character abbreviation in a SHA-256 worker is not an accepted commit identity", async t => {
+  const f = await fixture(t, ["--object-format=sha256"]), head = git(f.worker, "rev-parse", "HEAD");
+  assert.equal(head.length, 64);
+  assert.equal((await checkWorkerAdoption(f.target, f.worker, head)).status, "KIT_MATCH");
+  assert.equal((await checkWorkerAdoption(f.target, f.worker, head.slice(0, 40))).reason, "WORKER_BASE_UNVERIFIED");
 });
 
 for (const [version, revision] of [
