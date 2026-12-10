@@ -75,6 +75,14 @@ export function assessUpdateAcceptance(target, receipt) {
       ? row.status : "NOT_CHECKED";
     if (status === "NOT_APPLICABLE" && (id === "installation" || !filled(row.reason))) status = "NOT_CHECKED";
     if (id === "installation" && target.integrity === false) status = "NOT_DONE";
+    const observed=row?.ownerReadback;
+    const reconciled=supported && workspaceMatches && status==="CONFIRMED" &&
+      filled(target.ownerHandoff?.id) && observed?.handoffId===target.ownerHandoff.id && observed?.status==="OWNER_READBACK_ONLY" &&
+      target.ownerHandoff.before?.work===observed.work && target.ownerHandoff.before?.session===observed.session &&
+      target.ownerHandoff.before?.source===observed.source && filled(observed.source) &&
+      filled(observed?.work) && observed.work===observed.expectedWork && /^[a-f0-9]{64}$/.test(observed.sourceSha256) &&
+      /^codex:\/\/threads\/[a-f0-9-]{36}$/i.test(row.owner) && row.owner==="codex://threads/"+observed.session;
+    const pendingHandoff = id === "continuation" && (target.guardLimited === true || (target.ownerHandoff && !reconciled));
     let coverage;
     if (id === "work-hygiene") {
       coverage = resourceCoverage(current ? row.areas : undefined, current ? receipt.resourceSources : undefined,
@@ -112,6 +120,8 @@ export function assessUpdateAcceptance(target, receipt) {
         } else roleCoverage = "OBSERVED";
       }
     }
+    if (pendingHandoff) return {id,status:"NOT_DONE",owner:"active orchestrator",evidence:"Current Guard setup LIMITED",
+      reason:"OWNER_HANDOFF_PENDING",next:"In your own workspace now, compare the pre-update work key with guard-foreground --expect-work <key>. Reconcile its registered Return, existing acceptance or actual gate; never substitute the displayed task or repeat accepted work."};
     return { id, status, evidence: row?.evidence || null, owner: row?.owner || null,
       ...(coverage ? {coverage} : {}),
       ...(id === "manager" ? {roleCoverage} : {}),
@@ -492,5 +502,5 @@ export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRe
     releaseCoverage: reviewFromVersion === null ? "UNKNOWN_BASELINE_REVIEW_ALL_DECLARED" : releases.length ? "DECLARED_CHANGELOG_RANGE" : "REVIEW_RELEASE_GAP_OR_SAME_VERSION",
     requirements: requirements.filter(r => compare(r.since, manifest.version) <= 0),
     activeUse: "UNPROVEN_BY_INSTALLER", progressOwner: "Project State",
-    next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: at the safe checkpoint, retrieve the shared project record and apply ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"} to current Project State. After kit readback, reconcile the open product action and outstanding Returns from that State and its registered inbox, including those received during installation or after a wait. Apply the current verdict or take the authorized next step with its existing owner; preserve pauses and never replay uncertain work. Finish on accepted adoption evidence, not kit readback or dispatch. If genuinely blocked, record the owner, obstacle and next checkpoint; leave adoption open.` };
+    next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: at the safe checkpoint, retrieve the shared project record and apply ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"} to current Project State. After kit readback, reconcile the open product action and outstanding Returns from that State and its registered inbox, including those received during installation or after a wait. Return any LIMITED continuation row to the active owner on this turn; compare the pre-update work, reconcile its Return or existing acceptance without substituting another task, and preserve pauses. Finish on accepted adoption evidence, not kit readback or dispatch. If genuinely blocked, record the owner, obstacle and next checkpoint; leave adoption open.` };
 }

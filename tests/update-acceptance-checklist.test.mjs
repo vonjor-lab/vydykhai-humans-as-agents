@@ -27,6 +27,13 @@ test("complete receipt is documentary, not host verification", () => {
   assert.equal(r.status, "DOCUMENTED_COMPLETE"); assert.match(r.assurance, /NOT_HOST/);
   assert.equal(r.checks.find(r=>r.id==="manager").roleCoverage,"NOT_REQUESTED");
 });
+test("LIMITED setup retains continuation with the active owner even with a complete prior export", () => {
+  const r=assessUpdateAcceptance({...target,guardLimited:true},receipt());
+  assert.equal(r.status,"INCOMPLETE");
+  assert.deepEqual(r.checks.filter(row=>row.status!=="CONFIRMED").map(row=>[row.id,row.reason,row.owner]),
+    [["continuation","OWNER_HANDOFF_PENDING","active orchestrator"]]);
+  assert.match(r.checks.find(row=>row.id==="continuation").next,/--expect-work/);
+});
 
 test("resource coverage cannot be waived globally, guessed from Git, or override observed drift", () => {
   const r=receipt(), row=r.checks.find(c=>c.id==="work-hygiene");
@@ -162,6 +169,44 @@ test("known broken integrity overrides a positive receipt; unknown revision cann
   assert.equal(assessUpdateAcceptance({...target, integrity: false}, receipt()).checks[0].status, "NOT_DONE");
   assert.equal(assessUpdateAcceptance({...target, sourceRevision: "unknown"},
     {...receipt(), sourceRevision: "unknown"}).status, "INCOMPLETE");
+});
+test("LIMITED update remains pending on offline reads until the owner's matching readback is exported", () => {
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),"limited-handoff-")));
+  const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url)),source=fileURLToPath(new URL("..",import.meta.url));
+  const session="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",owner="codex://threads/"+session;
+  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:dir,encoding:"utf8",env:{...process.env,CODEX_THREAD_ID:session}});
+  try{
+    assert.equal(run("install",dir).status,0);
+    const hooks=join(dir,".codex/hooks.json");writeFileSync(hooks,'{"hooks":{"Stop":[]}}');
+    const next={schemaVersion:1,id:"wait",work:"A",owner,state:"WAITING",action:"receive review",evidence:"review dispatched",resumeWhen:"verdict"};
+    writeFileSync(join(dir,"PROJECT_STATE.md"),["Orchestrator health: HEALTHY | Context: "+owner+" | Profile: selected","Human attention: NONE",
+      "## Execution Leases","| Work | State | Owner / context |","| A | WAITING | executor |","## Pending Return Inbox",
+      "## Next-Best-Action","```json",JSON.stringify(next),"```","<!-- vydykhai:project-state:end -->"].join("\n"));
+    const d=JSON.parse(run("doctor",dir,"--offline","--json").stdout);
+    const r={...receipt(),workspace:dir,sourceRevision:d.sourceRevision,version:d.installedVersion};
+    const file=join(dir,"receipt.json"),save=()=>writeFileSync(file,JSON.stringify(r));save();
+    assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
+    const checks=()=>["doctor","adoption-plan"].map(command=>run(command,dir,"--offline","--receipt",file,"--json").status);
+    assert.deepEqual(checks(),[2,2]);assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
+    assert.deepEqual(checks(),[2,2]);
+    const stateFile=join(dir,"PROJECT_STATE.md"),a=readFileSync(stateFile,"utf8");
+    writeFileSync(stateFile,a.replace('| A |','| B |').replace('"work":"A"','"work":"B"'));
+    const other=run("guard-foreground",dir,"--expect-work","B");
+    assert.equal(other.status,2);assert.equal(JSON.parse(other.stdout).reason,"PRE_UPDATE_WORK_UNCONFIRMED");
+    const marker=()=>JSON.parse(readFileSync(join(dir,".vydykhai-lock.json"),"utf8")).ownerHandoff;
+    const original=marker();
+    assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
+    assert.deepEqual(marker(),original);assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
+    writeFileSync(stateFile,a);
+    const row=r.checks.find(c=>c.id==="continuation");
+    row.owner=owner;row.ownerReadback=JSON.parse(run("guard-foreground",dir,"--expect-work","A").stdout);
+    assert.deepEqual(checks(),[2,2],"read alone is not a recorded owner decision");
+    save();assert.deepEqual(checks(),[0,0]);assert.equal(readFileSync(hooks,"utf8"),'{"hooks":{"Stop":[]}}');
+    const accepted=row.ownerReadback;row.ownerReadback={...accepted,work:'B',expectedWork:'B'};
+    save();assert.deepEqual(checks(),[2,2]);row.ownerReadback=accepted;save();
+    assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
+    assert.deepEqual(checks(),[2,2],"old readback cannot settle a new LIMITED handoff");
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 test("installed doctor and adoption share the checklist without changing integrity exit semantics", () => {
   const dir = mkdtempSync(join(tmpdir(), "acceptance-cli-"));

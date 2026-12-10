@@ -41,6 +41,8 @@ function effectivePause(route,paused){
   if(flags.length===1 && /^Project Guard: RESUME[ \t]*$/.test(flags[0]))return false;
   return Boolean(paused);
 }
+const clearForReadback=(route,paused)=>!effectivePause(route,paused) &&
+  route.match(/^Human attention:.*$/gm)?.length===1 && /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route);
 // A readback is a decision for the existing owner, never authority to run a task.
 async function openHandoff(project,current,parse){
   const {work,id:actionId,state}=current.value;
@@ -74,7 +76,19 @@ async function updatedPlan(project){
   return p?.schema==='vydykhai.adoption-plan.v1' && p.target?.version===lock.installedVersion &&
     sha(p.id) && sha(p.supersedesPlanId) && p.id!==p.supersedesPlanId?p.id:null;
 }
-export async function foregroundState(project,{session,url,readContinuation,parse,fetchState=githubState,launchInput=false}){
+export async function preUpdateWork(project,session,readContinuation,fetchState=githubState){
+  try{
+    project=await realpath(project);
+    const b=JSON.parse(await localText(project,sourceFile)||'null');
+    if(b && (!sessionId(b.generation) || !sessionId(b.session) || !issuePath(b.url) || b.session!==session))return null;
+    const route=b?await fetchState(project,b):await localText(project,'PROJECT_STATE.md');
+    const current=readContinuation(route),native=routeOwner(route).native;
+    if(!current.key || !native || (b && b.session!==native) || current.orchestrator!=='codex://threads/'+native ||
+       current.value.work.length>256)return null;
+    return {source:b?.url||'PROJECT_STATE.md',session:native,work:current.value.work};
+  }catch{return null;} // Unavailable prior State cannot be inferred after installation.
+}
+export async function foregroundState(project,{session,url,readContinuation,parse,fetchState=githubState,launchInput=false,expectWork}){
   project=await realpath(project);
   if(!sessionId(session))throw Error('actual owner session required');
   const raw=await localText(project,sourceFile), prior=raw?JSON.parse(raw):null;
@@ -85,6 +99,22 @@ export async function foregroundState(project,{session,url,readContinuation,pars
   const current=readContinuation(route);
   if(!current.key || routeOwner(route).native!==session ||
       current.orchestrator!=='codex://threads/'+session)throw Error('State or current owner/action unresolved');
+  // Owner readback does not install a callback, bind a locator or authorize a launch.
+  if(expectWork!==undefined){
+    if(launchInput || typeof expectWork!=='string' || !expectWork.trim() || expectWork.length>256 ||
+       /[\r\n]/.test(expectWork))throw Error('expected work key required for read-only owner handoff');
+    const source=binding?.url||'PROJECT_STATE.md', work=current.value.work;
+    const evidence={source,sourceSha256:digestText(route),work,executionAuthorized:false};
+    if(work!==expectWork)return {...evidence,status:'LIMITED',reason:'WORK_MISMATCH',expectedWork:expectWork};
+    const marker=JSON.parse(await localText(project,'.vydykhai-lock.json')||'{}').ownerHandoff;
+    if(marker && (!marker.before || marker.before.work!==work || marker.before.session!==session || marker.before.source!==source))
+      return {...evidence,status:'LIMITED',reason:'PRE_UPDATE_WORK_UNCONFIRMED',expectedWork:expectWork};
+    const local=JSON.parse(await localText(project,'.vydykhai/guard-foreground.json')||'{}');
+    const clear=clearForReadback(route,local.paused);
+    const handoffId=marker?.id;
+    return {...evidence,status:'OWNER_READBACK_ONLY',session,expectedWork:expectWork,...(handoffId?{handoffId}:{}),
+      handoff:clear?await openHandoff(project,current,parse):{next:'HOLD'}};
+  }
   const expected=hookConfigs(project).expected;
   if(JSON.stringify(JSON.parse(await localText(project,'.codex/hooks.json')||'null'))!==JSON.stringify(expected))throw Error('managed Stop is not installed; custom hooks preserved');
   const dir=path.join(project,'.vydykhai');
@@ -109,8 +139,7 @@ export async function foregroundState(project,{session,url,readContinuation,pars
   }
   const last=state.lastOwnerStop?.session===session && state.lastOwnerStop.source===source &&
     state.lastOwnerStop.generation===(binding?.generation||null)?state.lastOwnerStop:null;
-  const canReconcile=!effectivePause(route,state.paused) && route.match(/^Human attention:.*$/gm)?.length===1 &&
-    /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route);
+  const canReconcile=clearForReadback(route,state.paused);
   return {status:'CONFIGURED_STATE_BOUND',source,session,work:current.value.work,actionId:current.value.id,state:current.value.state,
     ...(parse?{handoff:canReconcile?await openHandoff(project,current,parse):{next:'HOLD'}}:{}),
     sourceSha256,lastObservedStop:last,callbackEvidence:!last?'UNOBSERVED':last.sourceSha256===sourceSha256?'LOCAL_RECORD_CURRENT':'LOCAL_RECORD_HISTORICAL'};

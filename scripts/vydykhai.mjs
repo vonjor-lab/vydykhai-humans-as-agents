@@ -2,8 +2,8 @@
 
 import {versionParts,compareVersions} from "./framework-version.mjs";
 import {waitForReturn,prepareNativeWait,preflightDispatch,retiredWorkerResume} from "./manager-event-wait.mjs";
-import {portableGuard,installOpenHook,foregroundState} from "./project-guard-open.mjs";
-import { createHash } from "node:crypto";
+import {portableGuard,installOpenHook,foregroundState,preUpdateWork} from "./project-guard-open.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
@@ -15,6 +15,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   stat,
   writeFile,
@@ -88,7 +89,7 @@ Usage:
   node scripts/vydykhai.mjs guard-check --state <project-state.md> --graph <project-memory-graph.md> [--outbox <durable-outbox.md>] [--activity <fresh-observation.json>] [--accepted-incident <semantic-id>] [--woken-incident <semantic-id>] [--repair-incident <semantic-id> --repair-attempts <count>] [--json]
   node scripts/vydykhai.mjs guard-check --mode checkpoints --state <project-state.md> --graph <project-memory-graph.md> --outbox <durable-outbox.md> [--woken-incident <id> --notice-at <UTC-time> | --uncertain-incident <id>] [--accepted-incident <id>] [--json]
   node scripts/vydykhai.mjs memory-brief-compile --input <brief-input.json>
-  node scripts/vydykhai.mjs guard-foreground [target] [--state <authoritative-github-issue-url>]
+  node scripts/vydykhai.mjs guard-foreground [target] [--state <authoritative-github-issue-url>] [--expect-work <current-work-key>]
   node scripts/vydykhai.mjs memory-brief-validate --envelope <brief-envelope.json> --receipt <application-receipt.json>
   node scripts/vydykhai.mjs memory-storage plan --input <current-graph> --candidate <next-graph> --limit <number|unknown> --unit <utf8-bytes|unicode-points|utf16-units>
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
@@ -138,6 +139,10 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const value = argv[i];
+    if (value === "--expect-work") {
+      if(flags.expectWork!==undefined || !argv[i+1] || argv[i+1].startsWith('--')) throw Error('--expect-work requires one work key');
+      flags.expectWork=argv[++i]; continue;
+    }
     if (value === "--worker-spawn") { flags.codexSpawn = true; continue; }
     if (value === "--worker-resume") { flags.workerResume = true; continue; }
     if (value === "--guard-background-approved" || value === "--guard-background-declined") {
@@ -546,7 +551,7 @@ export async function checkWorkerAdoption(targetRoot, workerRoot, acceptedBase =
   return { ...result, ...kit };
 }
 
-async function installFrom(sourceRoot, targetRoot, { force = false, approveTransition = null, automaticMajor = null } = {}) {
+async function installFrom(sourceRoot, targetRoot, { force = false, approveTransition = null, automaticMajor = null } = {},receipt) {
   const sourceReal = await realpath(sourceRoot);
   const targetReal = await realpath(targetRoot);
   if (sourceReal === targetReal) throw new Error("Refusing to install the framework into its canonical source repository");
@@ -615,6 +620,10 @@ async function installFrom(sourceRoot, targetRoot, { force = false, approveTrans
     throw new Error(`Refusing to overwrite locally modified framework files:\n- ${conflicts.join("\n- ")}\nReview them or rerun with --force.`);
   }
 
+  const pending=oldLock?.ownerHandoff && assessUpdateAcceptance({version:oldLock.installedVersion,
+    sourceRevision:oldLock.sourceRevision,workspace:targetReal,ownerHandoff:oldLock.ownerHandoff},receipt)
+    .checks.find(c=>c.id==="continuation").reason==="OWNER_HANDOFF_PENDING";
+  const before=!pending && manifest.projectGuardPolicy?await preUpdateWork(targetReal,process.env.CODEX_THREAD_ID,readProductionContinuation):null;
   for (const relative of files) {
     const targetFile = path.join(targetRoot, relative);
     await mkdir(path.dirname(targetFile), { recursive: true });
@@ -629,6 +638,7 @@ async function installFrom(sourceRoot, targetRoot, { force = false, approveTrans
 
   const lock = {
     schemaVersion: 1,
+    ...(pending ? {ownerHandoff:oldLock.ownerHandoff} : {}),
     framework: manifest.name,
     installedVersion: manifest.version,
     creator: manifest.creator,
@@ -644,7 +654,7 @@ async function installFrom(sourceRoot, targetRoot, { force = false, approveTrans
   };
   await writeFile(path.join(targetRoot, LOCK_FILE), `${JSON.stringify(lock, null, 2)}\n`, "utf8");
 
-  return { manifest, lock, files, conflicts, staleFiles, fresh: !installed };
+  return { manifest, lock, files, conflicts, staleFiles, fresh: !installed, before };
 }
 
 function printAdoption(plan, details = false) {
@@ -851,6 +861,7 @@ async function doctor(targetRoot, { offline = false, acceptedBase = null } = {})
     upstreamVersion,
     updateAvailable: Boolean(upstreamVersion && compareVersions(upstreamVersion, installedVersion) > 0),
     sourceRevision: lock?.sourceRevision || (await sourceRevision(targetRoot)),
+    ...(lock?.ownerHandoff ? {ownerHandoff:lock.ownerHandoff} : {}),
     branchBase: await observeBranchBase(targetRoot, acceptedBase),
     workspaceSpace: await observeWorkspaceSpace(targetRoot),
     agentProfilePolicy: manifest.defaultAgentProfile,
@@ -886,15 +897,18 @@ async function workspaceEvidence(flags, setup) {
   return {receipt, resourceInventory};
 }
 
-async function checkInstalledWorkspace(target, flags, {receipt, resourceInventory}, setup = false) {
+async function checkInstalledWorkspace(target, flags, {receipt, resourceInventory}, setup = false, guardLimited = false) {
   const result = await doctor(target, {...flags, offline:setup || flags.offline});
   result.resourceInventory = resourceInventory;
   result.updateAcceptance = assessUpdateAcceptance({version:result.installedVersion, sourceRevision:result.sourceRevision,
-    integrity:result.ok, workspace:await realpath(target), resourceInventory:result.resourceInventory},
+    integrity:result.ok, workspace:await realpath(target), resourceInventory:result.resourceInventory,guardLimited,ownerHandoff:result.ownerHandoff},
     receipt);
   if (!result.ok) process.exitCode = 1;
   else if (flags.receipt && result.updateAcceptance.status !== "DOCUMENTED_COMPLETE") process.exitCode = 2;
-  if (setup) printResourceHealth(result);
+  if (setup) {
+    printResourceHealth(result);
+    if(guardLimited) console.log('Update handoff: '+JSON.stringify(result.updateAcceptance.checks.find(c=>c.id==='continuation')));
+  }
   return result;
 }
 
@@ -3325,9 +3339,21 @@ async function activatePrivateControl(argv) {
     projectReadiness: "NOT_CERTIFIED"};
 }
 
+async function retainLimitedHandoff(target,result){
+  if(result.lock.ownerHandoff)return;
+  const file=path.join(target,LOCK_FILE),tmp=file+'.'+randomUUID();
+  const ownerHandoff={id:randomUUID(),before:result.before};
+  try{
+    await writeFile(tmp,JSON.stringify({...result.lock,ownerHandoff},null,2)+'\n',{flag:'wx',mode:0o600});
+    await assertNoTargetSymlink(target,LOCK_FILE);
+    if(JSON.stringify(await loadLock(target))!==JSON.stringify(result.lock))throw Error('Install lock changed before owner handoff; reconcile without retry');
+    await rename(tmp,file);
+  }finally{await rm(tmp,{force:true});}
+}
 async function reportGuardSetup(target,result,flags){
   if(!result.manifest.projectGuardPolicy)return;
   try{
+    target=await realpath(target);
     const {setupProjectGuard,backgroundGrant}=await import('./guard-setup.mjs');
     // Withdraw external authority even when local state or hook configuration is broken.
     if(flags.guardDecision==='DECLINED')await backgroundGrant(target,'DECLINED');
@@ -3344,10 +3370,12 @@ async function reportGuardSetup(target,result,flags){
         console.log('Stop State: '+proof.status+'; callback: '+proof.callbackEvidence);
         if(proof.handoff)console.log('Owner checkpoint (not execution authority): '+JSON.stringify(proof.handoff));
       }catch{
-        console.log('Stop State: LIMITED. The actual owner must verify its authoritative State with guard-foreground; for an origin GitHub issue use --state <verified-issue-url>.');
+        console.log('Stop State: UNVERIFIED by installer. The active owner reads guard-foreground --expect-work <pre-update-work-key>; for an origin GitHub issue add --state <verified-issue-url>.');
+        // A separate installer cannot attest an owner callback. Do not equate that with setup failure.
       }
     }
-  }catch(e){console.log('Project Guard: LIMITED (kit installed; '+e.message+')');}
+    return [status,hook,local.status].some(s=>s.startsWith('LIMITED'));
+  }catch(e){console.log('Project Guard: LIMITED (kit installed; '+e.message+')');return true;}
 }
 
 const dispatchInput=async()=>{
@@ -3362,6 +3390,7 @@ const dispatchInput=async()=>{
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
+  if(rest.includes('--expect-work') && command!=='guard-foreground')throw Error('--expect-work is a read-only guard-foreground option');
   if (command === "action-receipt" && rest[0] === "--visible-chat-args") {
     if (rest.length === 2 && rest[1] === "--help") {
       console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.`); return;
@@ -3448,9 +3477,11 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
 
   const { positionals, flags } = parseArgs(rest);
   if(command==='guard-foreground'){
-    if(positionals.length>1 || rest.some(s=>s.startsWith('--') && s!=='--state'))throw Error('guard-foreground accepts target and optional --state only');
-    console.log(JSON.stringify(await foregroundState(path.resolve(positionals[0]||'.'),{
-      session:process.env.CODEX_THREAD_ID,url:flags.state,readContinuation:readProductionContinuation,parse:parseDurableOutboxComment}),null,2));
+    if(positionals.length>1 || rest.some(s=>s.startsWith('--') && !['--state','--expect-work'].includes(s)))throw Error('invalid guard-foreground option');
+    const proof=await foregroundState(path.resolve(positionals[0]||'.'),{
+      session:process.env.CODEX_THREAD_ID,url:flags.state,expectWork:flags.expectWork,readContinuation:readProductionContinuation,parse:parseDurableOutboxComment});
+    console.log(JSON.stringify(proof,null,2));
+    if(proof.status==='LIMITED')process.exitCode=2;
     return;
   }
   if ((flags.host || flags.candidate) && command !== "action-receipt") {
@@ -3470,12 +3501,13 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const target = path.resolve(positionals[0]);
     if (!existsSync(target)) throw new Error(`Target repository does not exist: ${target}`);
     const evidence = await workspaceEvidence(flags, true);
-    const result = await installFrom(SCRIPT_ROOT, target, flags);
+    const result = await installFrom(SCRIPT_ROOT, target, flags,evidence.receipt);
     console.log(`Installed Vydykhai ${result.manifest.version} into ${target}`);
     console.log(`Managed files: ${result.files.length}; project-specific files were preserved.`);
     printAdoption(result.lock.adoptionPlan);
-    await reportGuardSetup(target, result, flags);
-    await checkInstalledWorkspace(target, flags, evidence, true);
+    const guardLimited=await reportGuardSetup(target, result, flags);
+    if(guardLimited)await retainLimitedHandoff(target,result);
+    await checkInstalledWorkspace(target, flags, evidence, true,guardLimited);
     return;
   }
 
@@ -3585,7 +3617,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
         requireSharedGraph: compareVersions(manifest.version, "2.2.1") >= 0 });
     }
     plan.updateAcceptance = assessUpdateAcceptance({version: manifest.version, sourceRevision: lock.sourceRevision,
-      workspace: await realpath(target), ...(plan.workerCheck ? {workerCheck: plan.workerCheck} : {})},
+      workspace: await realpath(target), ownerHandoff:lock.ownerHandoff, ...(plan.workerCheck ? {workerCheck: plan.workerCheck} : {})},
       flags.receipt ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : undefined);
     if (flags.receipt && plan.updateAcceptance.status !== "DOCUMENTED_COMPLETE" && !process.exitCode) process.exitCode = 2;
     if (flags.json) console.log(JSON.stringify(plan, null, 2));
@@ -3703,14 +3735,15 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       if (!canSetup && flags.guardDecision) {
         throw new Error(`Cannot apply a Guard decision from a different runtime. ${sourceCli} Repeat the explicit Guard flag there.`);
       }
-      const result = await installFrom(source, target, { ...flags, automaticMajor });
+      const result = await installFrom(source, target, { ...flags, automaticMajor },evidence.receipt);
       console.log(`Updated Vydykhai to ${result.manifest.version} in ${target}`);
       printAdoption(result.lock.adoptionPlan);
-      if (canSetup) await reportGuardSetup(targetRoot, result, flags);
-      else if (result.manifest.projectGuardPolicy) {
+      const guardLimited=canSetup ? await reportGuardSetup(targetRoot,result,flags) : Boolean(result.manifest.projectGuardPolicy);
+      if (!canSetup && result.manifest.projectGuardPolicy) {
         console.log(`Project Guard: LIMITED (kit copied; setup not run). ${sourceCli}`);
       }
-      await checkInstalledWorkspace(targetRoot, flags, evidence, true);
+      if(guardLimited)await retainLimitedHandoff(targetRoot,result);
+      await checkInstalledWorkspace(targetRoot, flags, evidence, true,guardLimited);
     } finally {
       if (temporary) await rm(temporary.parent, { recursive: true, force: true });
     }

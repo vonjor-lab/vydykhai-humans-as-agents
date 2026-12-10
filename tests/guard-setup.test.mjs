@@ -96,7 +96,9 @@ test('ordinary install and updates reconcile the host without replay or disturbi
   assert.equal(registrations,0);
   paused=false;
   dropEnsure=true;
-  assert.match(await update(),/Project Guard: LIMITED/);
+  const limited=await update();
+  assert.match(limited,/Project Guard: LIMITED/);
+  assert.match(limited,/Update handoff: .*OWNER_HANDOFF_PENDING/);
   assert.equal(registrations,1);
   assert.match(await update(),/Project Guard: ACTIVE/);
   assert.match(await update(),/Project Guard: ACTIVE/);

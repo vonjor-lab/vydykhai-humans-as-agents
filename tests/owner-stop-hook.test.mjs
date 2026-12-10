@@ -169,6 +169,29 @@ function localReport(receipt,source='work / executor / candidate'){
     memoryCandidates:'keep decision sources',artifactDisposition:'retain findings',recommendedNextAction:'review findings'});
 }
 
+test('LIMITED owner can identify a delayed Return without configuring hooks or claiming a different action',async t=>{
+  const root=await project(t),dir=path.join(root,'.vydykhai');
+  await mkdir(dir);
+  const next={schemaVersion:1,id:'wait',work:'A',owner,state:'WAITING',action:'receive verdict',evidence:'accepted review',resumeWhen:'verdict'};
+  const state=['Orchestrator health: HEALTHY | Context: '+owner+' | Profile: selected','Human attention: NONE',
+    '## Execution Leases','| Work | State | Owner / context |','| A | WAITING | executor |',
+    '## Pending Return Inbox','## Next-Best-Action','```json',JSON.stringify(next),'```','<!-- vydykhai:project-state:end -->'].join('\n');
+  const source='https://github.com/example/project/issues/9';
+  const options={session,url:source,readContinuation,fetchState:async()=>state,parse};
+  await writeFile(path.join(dir,'guard-outbox.md'),localReport('late','A / executor / candidate'));
+  const mismatch=await foregroundState(root,{...options,expectWork:'B',parse:()=>assert.fail('wrong inbox')});
+  assert.equal(mismatch.reason,'WORK_MISMATCH');assert.equal(mismatch.handoff,undefined);
+  const matched=await foregroundState(root,{...options,expectWork:'A'});
+  assert.equal(matched.status,'OWNER_READBACK_ONLY');assert.equal(matched.executionAuthorized,false);
+  assert.deepEqual(matched.handoff.candidates,['late']);
+  const paused=await foregroundState(root,{...options,expectWork:'A',fetchState:async()=>state+'\nProject Guard: PAUSED'});
+  assert.deepEqual(paused.handoff,{next:'HOLD'});
+  await assert.rejects(foregroundState(root,{...options,session:'bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee',expectWork:'A'}),/unresolved/);
+  await assert.rejects(foregroundState(root,{...options,launchInput:true,expectWork:'A'}),/read-only/);
+  await assert.rejects(foregroundState(root,options),/not installed/);
+  for(const name of ['guard-state-source.json','guard-foreground.json'])await assert.rejects(readFile(path.join(dir,name)),{code:'ENOENT'});
+});
+
 test('local Return preflight rejects current and historical receipts without consuming other reports',async t=>{
   const root=await project(t),dir=path.join(root,'.vydykhai'),receipt='target';
   await mkdir(dir);
