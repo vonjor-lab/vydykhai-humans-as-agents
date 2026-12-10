@@ -920,7 +920,9 @@ function printDoctor(result, asJson) {
     return;
   }
   console.log(`Vydykhai ${result.installedVersion} (${result.mode})`);
-  console.log(`Integrity: ${result.ok ? "OK" : "FAILED"}`);
+  const acceptance = result.updateAcceptance.status;
+  const next = acceptance === "INCOMPLETE" && result.ok ? "; on update, resume the existing adoption-plan at its safe checkpoint" : "";
+  console.log(`Integrity: ${result.ok ? "OK" : "FAILED"} (kit); Update acceptance: ${acceptance} (declared evidence)${next}.`);
   printResourceHealth(result);
   const {refCounts, checkoutCounts, acceptedBase, comparison, current} = result.branchBase;
   const refs = refCounts ? `${refCounts.localHeads} local heads, ${refCounts.cachedRemoteHeads} cached remote-tracking refs, ${refCounts.symbolicRefs} symbolic refs` : "ref counts unknown";
@@ -939,7 +941,6 @@ function printDoctor(result, asJson) {
     const checkedOut = checkoutCounts ? `; ${checkoutCounts.listedAsCheckedOut} local heads listed as checked out` : "";
     console.log(`Current branch ${current.branch ?? "(none)"}: UNKNOWN (${detail}${checkedOut}).`);
   }
-  console.log(`Update acceptance: ${result.updateAcceptance.status}; declared evidence. Branch disposition and demo recovery: see Work Hygiene Check, not kit integrity.`);
   for (const row of result.updateAcceptance.checks) console.log(`  ${row.id}: ${row.status}`);
   const routing = result.agentRoutingPolicy;
   console.log(`Agent routing: ${routing.selectionPolicy || routing.modelPolicy} / ${routing.policy}`);

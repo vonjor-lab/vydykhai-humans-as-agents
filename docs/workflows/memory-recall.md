@@ -6,16 +6,16 @@ On CLI overflow with `page`, the preparer retains the first response's route and
 
 The locator also matches a current COMMITMENT's complete `Recall when` phrase after case/separator normalization, even without its original entity name. Its `About` anchors enter the same bounded traversal; source, owner gate and return condition remain attached. This is literal navigation, not paraphrase understanding, automatic applicability, permission or proof of complete recall. Missing semantic matches still use scoped Memory Understanding Escalation. Do not revive dormant records or drop graph links to make a probe pass.
 
-This is the factual locator within [Context Route](context-route.md), not another memory store, role or authorization mechanism. Start from the ordinary request, not a manually chosen memory-node list:
+Use the factual locator from the accepted kit's verified path, not whichever reader the chat's cwd contains. Start [Context Route](context-route.md) from the ordinary request:
 
 ```sh
-node scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request "<ordinary request>"
+node /accepted-project/scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request "<ordinary request>"
 ```
 
 When the accepted task or module boundary already supplies exact anchor IDs from the graph's Anchor Index, pass them as authoritative roots alongside the ordinary request:
 
 ```sh
-node scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request "<ordinary request>" --scope ENT-MODULE,ENT-CONTRACT
+node /accepted-project/scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request "<ordinary request>" --scope ENT-MODULE,ENT-CONTRACT
 ```
 
 Use `--scope` once with one or more comma-separated, case-sensitive `ENT-...` IDs and no spaces (API: `deriveMemoryRoute(content, request, {scope: ["ENT-MODULE", "ENT-CONTRACT"]})`). Unknown, malformed or duplicate IDs block recall instead of falling back to aliases. Without a scope, names and aliases still locate roots. With a scope, incidental alias words do not add roots; matching literal commitment return conditions still do. The same traversal follows declared ancestors, dependencies, `requires` and `constrains` without adding unrelated siblings to the packet. Rejected alternatives, supersession links, conflicts and applicable pending events retain their existing treatment. A broad outcome alone still needs Discovery.
