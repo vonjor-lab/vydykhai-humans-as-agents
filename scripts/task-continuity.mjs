@@ -22,6 +22,7 @@ function visibleEnvironment(env) {
 export function visibleChatArgs({work, role, spawnProfile, target, title, prompt}) {
   if (!validProfile(spawnProfile)) throw Error("Explicit selected profile required");
   if (!text(work) || !text(role) || !text(title) || !title.startsWith(work + " ") ||
+      (/^(?:#?\d+|\[#\d+\])$/.test(work) && !/^\s+\[([^\[\]]+)\]\s+\S/.exec(title.slice(work.length))?.[1].trim()) ||
       ((role === "DISCOVERY") !== /^\s+\[[^\]]+\]\s+\[DISCOVERY\](?:\s|$)/.test(title.slice(work.length))))
     throw Error("Visible title must identify the assigned work and mode");
   // A projectless chat is already local. Never discard worktree, profile or other intent.
