@@ -99,6 +99,11 @@ export async function foregroundState(project,{session,url,readContinuation,pars
   const current=readContinuation(route);
   if(!current.key || routeOwner(route).native!==session ||
       current.orchestrator!=='codex://threads/'+session)throw Error('State or current owner/action unresolved');
+  const marker=!launchInput && JSON.parse(await localText(project,'.vydykhai-lock.json')||'{}').ownerHandoff;
+  if(marker && !url && expectWork===undefined){
+    if(!marker.before?.work)return {status:'LIMITED',reason:'PRE_UPDATE_WORK_UNCONFIRMED',executionAuthorized:false};
+    expectWork=marker.before.work;
+  }
   // Owner readback does not install a callback, bind a locator or authorize a launch.
   if(expectWork!==undefined){
     if(launchInput || typeof expectWork!=='string' || !expectWork.trim() || expectWork.length>256 ||
@@ -106,7 +111,6 @@ export async function foregroundState(project,{session,url,readContinuation,pars
     const source=binding?.url||'PROJECT_STATE.md', work=current.value.work;
     const evidence={source,sourceSha256:digestText(route),work,executionAuthorized:false};
     if(work!==expectWork)return {...evidence,status:'LIMITED',reason:'WORK_MISMATCH',expectedWork:expectWork};
-    const marker=JSON.parse(await localText(project,'.vydykhai-lock.json')||'{}').ownerHandoff;
     if(marker && (!marker.before || marker.before.work!==work || marker.before.session!==session || marker.before.source!==source))
       return {...evidence,status:'LIMITED',reason:'PRE_UPDATE_WORK_UNCONFIRMED',expectedWork:expectWork};
     const local=JSON.parse(await localText(project,'.vydykhai/guard-foreground.json')||'{}');
@@ -141,7 +145,8 @@ export async function foregroundState(project,{session,url,readContinuation,pars
     state.lastOwnerStop.generation===(binding?.generation||null)?state.lastOwnerStop:null;
   const canReconcile=clearForReadback(route,state.paused);
   return {status:'CONFIGURED_STATE_BOUND',source,session,work:current.value.work,actionId:current.value.id,state:current.value.state,
-    ...(parse?{handoff:canReconcile?await openHandoff(project,current,parse):{next:'HOLD'}}:{}),
+    ...(marker && url?{handoff:{next:'OWNER_HANDOFF_PENDING',executionAuthorized:false}}:
+      parse?{handoff:canReconcile?await openHandoff(project,current,parse):{next:'HOLD'}}:{}),
     sourceSha256,lastObservedStop:last,callbackEvidence:!last?'UNOBSERVED':last.sourceSha256===sourceSha256?'LOCAL_RECORD_CURRENT':'LOCAL_RECORD_HISTORICAL'};
 }
 

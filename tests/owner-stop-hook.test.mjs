@@ -190,6 +190,13 @@ test('LIMITED owner can identify a delayed Return without configuring hooks or c
   await assert.rejects(foregroundState(root,{...options,launchInput:true,expectWork:'A'}),/read-only/);
   await assert.rejects(foregroundState(root,options),/not installed/);
   for(const name of ['guard-state-source.json','guard-foreground.json'])await assert.rejects(readFile(path.join(dir,name)),{code:'ENOENT'});
+  const lock=path.join(root,'.vydykhai-lock.json'),unknown=JSON.stringify({ownerHandoff:{id:'pending',before:null}});
+  await writeFile(lock,unknown);await installOpenHook(root);
+  const enrolled=await foregroundState(root,options);
+  assert.equal(enrolled.status,'CONFIGURED_STATE_BOUND');assert.equal(enrolled.handoff.next,'OWNER_HANDOFF_PENDING');
+  assert.equal(JSON.parse(await readFile(path.join(dir,'guard-state-source.json'))).url,source);
+  assert.equal((await foregroundState(root,{...options,url:undefined})).reason,'PRE_UPDATE_WORK_UNCONFIRMED');
+  assert.equal(await readFile(lock,'utf8'),unknown);
 });
 
 test('local Return preflight rejects current and historical receipts without consuming other reports',async t=>{

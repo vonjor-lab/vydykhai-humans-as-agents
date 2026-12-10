@@ -193,13 +193,16 @@ test("LIMITED update remains pending on offline reads until the owner's matching
     writeFileSync(stateFile,a.replace('| A |','| B |').replace('"work":"A"','"work":"B"'));
     const other=run("guard-foreground",dir,"--expect-work","B");
     assert.equal(other.status,2);assert.equal(JSON.parse(other.stdout).reason,"PRE_UPDATE_WORK_UNCONFIRMED");
+    const ordinary=run("guard-foreground",dir);
+    assert.equal(ordinary.status,2);assert.equal(JSON.parse(ordinary.stdout).reason,"WORK_MISMATCH");
     const marker=()=>JSON.parse(readFileSync(join(dir,".vydykhai-lock.json"),"utf8")).ownerHandoff;
     const original=marker();
     assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
     assert.deepEqual(marker(),original);assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
     writeFileSync(stateFile,a);
     const row=r.checks.find(c=>c.id==="continuation");
-    row.owner=owner;row.ownerReadback=JSON.parse(run("guard-foreground",dir,"--expect-work","A").stdout);
+    row.owner=owner;row.ownerReadback=JSON.parse(run("guard-foreground",dir).stdout);
+    assert.equal(row.ownerReadback.expectedWork,"A");
     assert.deepEqual(checks(),[2,2],"read alone is not a recorded owner decision");
     save();assert.deepEqual(checks(),[0,0]);assert.equal(readFileSync(hooks,"utf8"),'{"hooks":{"Stop":[]}}');
     const accepted=row.ownerReadback;row.ownerReadback={...accepted,work:'B',expectedWork:'B'};
