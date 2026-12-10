@@ -41,7 +41,40 @@ function effectivePause(route,paused){
   if(flags.length===1 && /^Project Guard: RESUME[ \t]*$/.test(flags[0]))return false;
   return Boolean(paused);
 }
-export async function foregroundState(project,{session,url,readContinuation,fetchState=githubState,launchInput=false}){
+// A readback is a decision for the existing owner, never authority to run a task.
+async function openHandoff(project,current,parse){
+  const {work,id:actionId,state}=current.value;
+  const lease=current.binding?.leaseIdentity, base={work,actionId,state};
+  if(!lease || ['CLOSED','OUTCOME_UNKNOWN'].includes(lease.state) || !parse)return {...base,next:'RECONCILE_STATE'};
+  const out=parse(await localText(project,'.vydykhai/guard-outbox.md'));
+  if(out.issues.some(issue=>!/^Durable outbox: return .* requires routing$/.test(issue)))
+    return {...base,next:'RECONCILE_OUTBOX'};
+  const applied=new Set(out.routes.filter(r=>r.valid && r.application).map(r=>r.id));
+  const receipts=out.returns.filter(r=>{
+    const source=r.fields['Task / context / PR / commit / artifact'];
+    let w,actor;
+    if(source?.startsWith('[')){
+      try{
+        const tuple=JSON.parse(source);
+        if(!Array.isArray(tuple) || tuple.length!==4 || !tuple.every(x=>typeof x==='string' && x.length))return false;
+        [w,,actor]=tuple;
+      }catch{return false;}
+    }else [w,actor]=(source||'').split(/\s+\/\s+/);
+    return r.valid && ownerId(r.id) && !applied.has(r.id) && w===work && lease.owner.split(/\s+\/\s+/).includes(actor);
+  });
+  // Matching work and actor locates evidence, not the current assignment.
+  // Fingerprint the entire outstanding set; a retained older item must not mask arrivals.
+  if(receipts.length)return {...base,next:'CHECK_RETURN_BINDINGS',count:receipts.length,
+    candidates:receipts.slice(-4).map(r=>r.id),digest:digestText(JSON.stringify(receipts.map(r=>r.sha256).sort()))};
+  return {...base,next:state==='WAITING'?'CHECK_RESUME_CONDITION':state==='WORKING'?'RETAIN_OWNER':'RECONCILE_ACTION'};
+}
+async function updatedPlan(project){
+  const lock=JSON.parse(await localText(project,'.vydykhai-lock.json')||'null'), p=lock?.adoptionPlan;
+  const sha=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
+  return p?.schema==='vydykhai.adoption-plan.v1' && p.target?.version===lock.installedVersion &&
+    sha(p.id) && sha(p.supersedesPlanId) && p.id!==p.supersedesPlanId?p.id:null;
+}
+export async function foregroundState(project,{session,url,readContinuation,parse,fetchState=githubState,launchInput=false}){
   project=await realpath(project);
   if(!sessionId(session))throw Error('actual owner session required');
   const raw=await localText(project,sourceFile), prior=raw?JSON.parse(raw):null;
@@ -76,7 +109,10 @@ export async function foregroundState(project,{session,url,readContinuation,fetc
   }
   const last=state.lastOwnerStop?.session===session && state.lastOwnerStop.source===source &&
     state.lastOwnerStop.generation===(binding?.generation||null)?state.lastOwnerStop:null;
+  const canReconcile=!effectivePause(route,state.paused) && route.match(/^Human attention:.*$/gm)?.length===1 &&
+    /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route);
   return {status:'CONFIGURED_STATE_BOUND',source,session,work:current.value.work,actionId:current.value.id,state:current.value.state,
+    ...(parse?{handoff:canReconcile?await openHandoff(project,current,parse):{next:'HOLD'}}:{}),
     sourceSha256,lastObservedStop:last,callbackEvidence:!last?'UNOBSERVED':last.sourceSha256===sourceSha256?'LOCAL_RECORD_CURRENT':'LOCAL_RECORD_HISTORICAL'};
 }
 
@@ -179,7 +215,7 @@ function admitWait(opened,grant,event,route){
   live.used=true;
   return {status:'ADMITTED',updatedInput:{...input,timeout_ms:Math.min(input.timeout_ms,live.deadline-now)}};
 }
-export async function portableGuard(project,{parse,session,decision,receipt,bindingOnly=false,event,nativeGrant,checkNativeWait=false,readContinuation,fetchState=githubState,expectedStateSha256,localReturn}={}){
+export async function portableGuard(project,{parse,readOutbox,session,decision,receipt,bindingOnly=false,event,nativeGrant,checkNativeWait=false,readContinuation,fetchState=githubState,expectedStateSha256,localReturn}={}){
   project=await realpath(project);
   const dir=path.join(project,'.vydykhai');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)throw Error('redirected project state');
@@ -308,7 +344,7 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
     }
     if(decision)state.background=decision;
     // An unbound or foreign session must not acknowledge the owner's notices.
-    let continueOwner=false,ownerRoute;
+    let continueOwner=false,ownerRoute,handoff;
     if(owner && owner===session && event && typeof readContinuation==='function' &&
         validTurn(event.turn_id)){
       const turn=event.turn_id, current=readContinuation(route);
@@ -328,6 +364,19 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
           opened.prior!==current.value.id && current.value.state==='READY' &&
           ['PREPARED','RETURNED','WAITING'].includes(current.binding.leaseIdentity?.state) &&
           noAttention);
+      }
+      const onEntry=event.hook_event_name==='UserPromptSubmit';
+      const onStop=stop && event.stop_hook_active===false && opened?.session===session && opened.turn===turn &&
+        opened.source===source && opened.generation===generation && opened.work===current.value?.work;
+      if(valid && native===session && noAttention && (onStop || onEntry) && readOutbox){
+        const plan=await updatedPlan(project), next=await openHandoff(project,current,readOutbox);
+        const key=digestText(JSON.stringify([session,source,generation]));
+        const prior=state.ownerHandoff?.key===key?state.ownerHandoff:{key};
+        const late=next.next==='CHECK_RETURN_BINDINGS'?next.digest:null;
+        if((plan && plan!==prior.plan) || (late && (onEntry || late!==prior.late))){
+          handoff=next;
+          if(onStop){state.ownerHandoff={key,plan,late};continueOwner=true;}
+        }
       }
       if(event.hook_event_name==='Stop' && current.key && native===session){
         state.lastOwnerStop={source,session,turn,generation:binding?.generation||null,actionId:current.value.id,state:current.value.state,
@@ -392,7 +441,7 @@ export async function portableGuard(project,{parse,session,decision,receipt,bind
       if(state.seen.some(([id])=>id===receipt))return {status:'LIMITED',reason:'observed return missing from current outbox; reconcile retained evidence'};
     }
     return {status:state.paused?'PAUSED':continueOwner?'OWNER_STEP_READY':changed.length?'CHANGED':'QUIET',background:state.background,changed,...(managerView?{managerView}:{}),
-      ...(ownerRoute && !state.cursor?.pending?.length ? {ownerRoute} : {})};
+      ...(handoff?{handoff}:{}),...(ownerRoute && !state.cursor?.pending?.length ? {ownerRoute} : {})};
   }finally{await rm(lock,{recursive:true});}
 }
 function hookConfigs(project){

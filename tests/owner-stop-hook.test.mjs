@@ -365,6 +365,30 @@ test('installed callback uses fresh owner progress once, without granting author
   }
   await state('unchanged',{guard:'RESUME'});invoke('UserPromptSubmit');
   assert.deepEqual(invoke('Stop'),{});
+  const outbox=path.join(root,'.vydykhai/guard-outbox.md');
+  await state('unchanged',{guard:'RESUME',status:'WAITING',lease:'WAITING'});
+  const lock={installedVersion:'2.2.2',adoptionPlan:{schema:'vydykhai.adoption-plan.v1',
+    target:{version:'2.2.2'},id:'a'.repeat(64),supersedesPlanId:'b'.repeat(64)}};
+  invoke('UserPromptSubmit');await writeFile(path.join(root,'.vydykhai-lock.json'),JSON.stringify(lock));
+  assert.match(invoke('Stop').reason,/CHECK_RESUME_CONDITION/,'kit changed while the task did not');
+  invoke('UserPromptSubmit');assert.deepEqual(invoke('Stop'),{});
+  const foreign=localReport('foreign','B / executor / candidate');
+  await writeFile(outbox,foreign);invoke('UserPromptSubmit');
+  const source=JSON.stringify(['A','rev','executor','worker-chat']);
+  await writeFile(outbox,foreign+'\n'+localReport('late',source));
+  const late=invoke('Stop');assert.equal(late.decision,'block');
+  assert.match(late.reason,/"next":"CHECK_RETURN_BINDINGS","count":1,"candidates":\["late"\]/);
+  assert.deepEqual(invoke('Stop'),{});
+  assert.match(invoke('UserPromptSubmit').hookSpecificOutput.additionalContext,/CHECK_RETURN_BINDINGS/);
+  assert.deepEqual(invoke('Stop'),{},'no repeated Stop block for the same Return');
+  invoke('UserPromptSubmit');
+  await writeFile(outbox,[foreign,localReport('late',source),
+    localReport('rebrief',JSON.stringify(['A','rev2','executor','replacement']))].join('\n'));
+  const second=invoke('Stop');
+  assert.match(second.reason,/"count":2,"candidates":\["late","rebrief"\]/);
+  assert.doesNotMatch(second.reason,/RECONCILE_RETURN|EXECUTE/,'neither assignment was authenticated by the callback');
+  await state('unchanged',{guard:'PAUSED',status:'WAITING',lease:'WAITING'});
+  assert.deepEqual(invoke('UserPromptSubmit'),{});assert.deepEqual(invoke('Stop'),{});
 });
 
 test('fresh hook and exact previous kit config include Stop; custom hooks are preserved',async t=>{
