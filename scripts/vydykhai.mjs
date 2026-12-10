@@ -2,7 +2,7 @@
 
 import {versionParts,compareVersions} from "./framework-version.mjs";
 import {waitForReturn,prepareNativeWait,preflightDispatch,retiredWorkerResume} from "./manager-event-wait.mjs";
-import {portableGuard,installOpenHook,foregroundState,preUpdateWork} from "./project-guard-open.mjs";
+import {portableGuard,installOpenHook,foregroundState,preUpdateWork,historicalLocalWork,savedAcceptance} from "./project-guard-open.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -89,7 +89,7 @@ Usage:
   node scripts/vydykhai.mjs guard-check --state <project-state.md> --graph <project-memory-graph.md> [--outbox <durable-outbox.md>] [--activity <fresh-observation.json>] [--accepted-incident <semantic-id>] [--woken-incident <semantic-id>] [--repair-incident <semantic-id> --repair-attempts <count>] [--json]
   node scripts/vydykhai.mjs guard-check --mode checkpoints --state <project-state.md> --graph <project-memory-graph.md> --outbox <durable-outbox.md> [--woken-incident <id> --notice-at <UTC-time> | --uncertain-incident <id>] [--accepted-incident <id>] [--json]
   node scripts/vydykhai.mjs memory-brief-compile --input <brief-input.json>
-  node scripts/vydykhai.mjs guard-foreground [target] [--state <authoritative-github-issue-url>] [--expect-work <current-work-key>]
+  node scripts/vydykhai.mjs guard-foreground [target] [--state <authoritative-github-issue-url>] [--expect-work <current-work-key>] [--receipt <update-acceptance.json>]
   node scripts/vydykhai.mjs memory-brief-validate --envelope <brief-envelope.json> --receipt <application-receipt.json>
   node scripts/vydykhai.mjs memory-storage plan --input <current-graph> --candidate <next-graph> --limit <number|unknown> --unit <utf8-bytes|unicode-points|utf16-units>
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
@@ -101,6 +101,7 @@ Usage:
   node scripts/vydykhai.mjs context-prepare estimate --input <cost-estimate.json>
   node scripts/vydykhai.mjs context-prepare measure --input <actual-context-usage.json>
   node scripts/vydykhai.mjs update [target-repo] [--from <framework-repo>] [--force] [--approve-transition <from-version>:<to-version>]
+    Recovery only: --pre-update-commit <full SHA of owner-verified authoritative local State immediately before the pending update>
 
 Major changes and downgrades require explicit human approval of the exact pair.
 For update, --approve-transition also requires --from. --force only resolves file conflicts.
@@ -139,6 +140,10 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const value = argv[i];
+    if(value==='--pre-update-commit'){
+      if(flags.preUpdateCommit || !/^[a-f0-9]{40}$/.test(argv[i+1]||''))throw Error('expected full pre-update commit SHA');
+      flags.preUpdateCommit=argv[++i];continue;
+    }
     if (value === "--expect-work") {
       if(flags.expectWork!==undefined || !argv[i+1] || argv[i+1].startsWith('--')) throw Error('--expect-work requires one work key');
       flags.expectWork=argv[++i]; continue;
@@ -551,7 +556,7 @@ export async function checkWorkerAdoption(targetRoot, workerRoot, acceptedBase =
   return { ...result, ...kit };
 }
 
-async function installFrom(sourceRoot, targetRoot, { force = false, approveTransition = null, automaticMajor = null } = {},receipt) {
+async function installFrom(sourceRoot, targetRoot, { force = false, approveTransition = null, automaticMajor = null, preUpdateCommit } = {},receipt) {
   const sourceReal = await realpath(sourceRoot);
   const targetReal = await realpath(targetRoot);
   if (sourceReal === targetReal) throw new Error("Refusing to install the framework into its canonical source repository");
@@ -620,10 +625,31 @@ async function installFrom(sourceRoot, targetRoot, { force = false, approveTrans
     throw new Error(`Refusing to overwrite locally modified framework files:\n- ${conflicts.join("\n- ")}\nReview them or rerun with --force.`);
   }
 
+  if(oldLock?.ownerHandoff && receipt===undefined)receipt=await savedAcceptance(targetReal);
   const pending=oldLock?.ownerHandoff && assessUpdateAcceptance({version:oldLock.installedVersion,
     sourceRevision:oldLock.sourceRevision,workspace:targetReal,ownerHandoff:oldLock.ownerHandoff},receipt)
     .checks.find(c=>c.id==="continuation").reason==="OWNER_HANDOFF_PENDING";
   const before=!pending && manifest.projectGuardPolicy?await preUpdateWork(targetReal,process.env.CODEX_THREAD_ID,readProductionContinuation):null;
+  let retained=oldLock?.ownerHandoff;
+  const githubBound=manifest.projectGuardPolicy && await lstat(path.join(targetReal,'.vydykhai/guard-state-source.json')).catch(e=>{
+    if(e.code!=='ENOENT')throw e;
+  });
+  if(githubBound && ((!pending && !before) || preUpdateCommit))
+    throw Error('Authoritative GitHub pre-update work required; local history is not a substitute');
+  if(preUpdateCommit){
+    if(!pending || retained.before!==null)throw Error('Recovery requires a pending handoff with unknown prior work');
+    const git=(...args)=>execFileSync('git',['-C',targetReal,...args],{encoding:'utf8',timeout:5000});
+    git('merge-base','--is-ancestor',preUpdateCommit,'HEAD');
+    if(git('rev-parse','--show-toplevel').trim()!==targetReal ||
+       git('ls-tree',preUpdateCommit,'--','.vydykhai/guard-state-source.json').trim() ||
+       !/^100644 blob /.test(git('ls-tree',preUpdateCommit,'--','PROJECT_STATE.md')))
+      throw Error('Recovery requires historical local State at the project root');
+    if(git('ls-tree',preUpdateCommit,'--','.vydykhai-lock.json').trim() &&
+       JSON.parse(git('show',preUpdateCommit+':.vydykhai-lock.json')).ownerHandoff?.id===retained.id)
+      throw Error('Historical commit already contains this handoff');
+    retained={...retained,before:historicalLocalWork(git('show',preUpdateCommit+':PROJECT_STATE.md'),
+      process.env.CODEX_THREAD_ID,readProductionContinuation),preUpdateCommit};
+  }
   for (const relative of files) {
     const targetFile = path.join(targetRoot, relative);
     await mkdir(path.dirname(targetFile), { recursive: true });
@@ -638,7 +664,7 @@ async function installFrom(sourceRoot, targetRoot, { force = false, approveTrans
 
   const lock = {
     schemaVersion: 1,
-    ...(pending ? {ownerHandoff:oldLock.ownerHandoff} : {}),
+    ...(pending ? {ownerHandoff:retained} : {}),
     framework: manifest.name,
     installedVersion: manifest.version,
     creator: manifest.creator,
@@ -3391,6 +3417,7 @@ const dispatchInput=async()=>{
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if(rest.includes('--expect-work') && command!=='guard-foreground')throw Error('--expect-work is a read-only guard-foreground option');
+  if(rest.includes('--pre-update-commit') && command!=='update')throw Error('--pre-update-commit requires update');
   if (command === "action-receipt" && rest[0] === "--visible-chat-args") {
     if (rest.length === 2 && rest[1] === "--help") {
       console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.`); return;
@@ -3477,9 +3504,9 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
 
   const { positionals, flags } = parseArgs(rest);
   if(command==='guard-foreground'){
-    if(positionals.length>1 || rest.some(s=>s.startsWith('--') && !['--state','--expect-work'].includes(s)))throw Error('invalid guard-foreground option');
+    if(positionals.length>1 || rest.some(s=>s.startsWith('--') && !['--state','--expect-work','--receipt'].includes(s)))throw Error('invalid guard-foreground option');
     const proof=await foregroundState(path.resolve(positionals[0]||'.'),{
-      session:process.env.CODEX_THREAD_ID,url:flags.state,expectWork:flags.expectWork,readContinuation:readProductionContinuation,parse:parseDurableOutboxComment});
+      receipt:flags.receipt?await readJson(path.resolve(flags.receipt)):undefined,session:process.env.CODEX_THREAD_ID,url:flags.state,expectWork:flags.expectWork,readContinuation:readProductionContinuation,parse:parseDurableOutboxComment});
     console.log(JSON.stringify(proof,null,2));
     if(proof.status==='LIMITED')process.exitCode=2;
     return;

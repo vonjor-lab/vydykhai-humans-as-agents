@@ -185,6 +185,22 @@ test("LIMITED update remains pending on offline reads until the owner's matching
     const d=JSON.parse(run("doctor",dir,"--offline","--json").stdout);
     const r={...receipt(),workspace:dir,sourceRevision:d.sourceRevision,version:d.installedVersion};
     const file=join(dir,"receipt.json"),save=()=>writeFileSync(file,JSON.stringify(r));save();
+    const git=(...args)=>{
+      const p=spawnSync("git",args,{cwd:dir,encoding:"utf8"});assert.equal(p.status,0,p.stderr);return p.stdout.trim();
+    };
+    git("init");git("add","PROJECT_STATE.md");
+    git("-c","user.name=test","-c","user.email=test@example.invalid","commit","-m","prior State");
+    const historical=git("rev-parse","HEAD");
+    const locator=join(dir,".vydykhai/guard-state-source.json"),lockPath=join(dir,".vydykhai-lock.json");
+    const priorLock=readFileSync(lockPath,"utf8");
+    writeFileSync(locator,"null");
+    assert.match(run("guard-foreground",dir,"--expect-work","A").stderr,/Invalid State binding/);
+    assert.notEqual(run("update",dir,"--from",source).status,0);
+    assert.equal(readFileSync(lockPath,"utf8"),priorLock);
+    writeFileSync(locator,JSON.stringify({generation:session,session,url:"https://github.com/example/project/issues/1"}));
+    const unavailable=run("update",dir,"--from",source);
+    assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/GitHub pre-update work required/);
+    assert.equal(readFileSync(lockPath,"utf8"),priorLock);rmSync(locator);
     assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
     const checks=()=>["doctor","adoption-plan"].map(command=>run(command,dir,"--offline","--receipt",file,"--json").status);
     assert.deepEqual(checks(),[2,2]);assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
@@ -199,6 +215,12 @@ test("LIMITED update remains pending on offline reads until the owner's matching
     const original=marker();
     assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
     assert.deepEqual(marker(),original);assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
+    const lockFile=join(dir,".vydykhai-lock.json"),lock=JSON.parse(readFileSync(lockFile));
+    lock.ownerHandoff.before=null;writeFileSync(lockFile,JSON.stringify(lock));
+    assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
+    assert.equal(run("update",dir,"--from",source,"--receipt",file,"--pre-update-commit",historical).status,2);
+    assert.equal(marker().id,original.id);assert.deepEqual(marker().before,original.before);
+    assert.equal(run("guard-foreground",dir,"--expect-work","B").status,2);
     writeFileSync(stateFile,a);
     const row=r.checks.find(c=>c.id==="continuation");
     row.owner=owner;row.ownerReadback=JSON.parse(run("guard-foreground",dir).stdout);
@@ -207,7 +229,16 @@ test("LIMITED update remains pending on offline reads until the owner's matching
     save();assert.deepEqual(checks(),[0,0]);assert.equal(readFileSync(hooks,"utf8"),'{"hooks":{"Stop":[]}}');
     const accepted=row.ownerReadback;row.ownerReadback={...accepted,work:'B',expectedWork:'B'};
     save();assert.deepEqual(checks(),[2,2]);row.ownerReadback=accepted;save();
-    assert.equal(run("update",dir,"--from",source,"--receipt",file).status,2);
+    writeFileSync(stateFile,a.replace('| A |','| B |').replace('"work":"A"','"work":"B"'));
+    const b=run("guard-foreground",dir,"--receipt",file);
+    assert.equal(b.status,0,b.stderr);assert.equal(JSON.parse(b.stdout).work,"B");
+    assert.equal(JSON.parse(b.stdout).handoffId,undefined);
+    writeFileSync(join(dir,".vydykhai/update-acceptance.json"),JSON.stringify(r));
+    assert.deepEqual(JSON.parse(run("guard-foreground",dir).stdout),JSON.parse(b.stdout));
+    run("update",dir,"--from",source);
+    assert.notEqual(marker().id,original.id);
+    assert.equal(marker().before.work,"B");
+    assert.equal(JSON.parse(run("guard-foreground",dir).stdout).handoffId,marker().id);
     assert.deepEqual(checks(),[2,2],"old readback cannot settle a new LIMITED handoff");
   }finally{rmSync(dir,{recursive:true,force:true});}
 });

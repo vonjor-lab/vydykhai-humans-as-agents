@@ -606,12 +606,20 @@ test("fresh next-task recall reads integrated correction, preserves obligations 
     assert.equal((await memoryRecallCommand(["--graph", file, "--request", "Connect quotation to a new consumer"], services)).status, "NEEDS_DISCOVERY");
     const integrated = graph().replace("Watermark: event-2", "Watermark: event-3")
       .replace("Use accepted rounded cents, not the old floating rate", "Use integer cents and half-even rounding; the old floating rate stays rejected")
+      .replace(/### MEM-RATE[^#]+/, record => record
+        .replace("Avoid: copying the algorithm", "Avoid: Never issue a quote without a currency")
+        .replace("Verify: public consumer result", "Verify: missing currency is rejected before billing"))
       .replaceAll("revision-2", "revision-3");
     await writeFile(file, integrated);
     const next = await memoryRecallCommand(["--graph", file, "--request", "Connect quotation to a new consumer"], services);
     assert.equal(next.status, "RECALL_CANDIDATE"); assert.equal(next.watermark, "event-3");
     assert.notEqual(next.graphSha256, first.graphSha256);
     assert.match(next.items.find(n=>n.id === "MEM-RATE").apply, /half-even rounding/);
+    const policy = next.items.find(n=>n.id === "MEM-RATE");
+    assert.match(policy.avoid, /without a currency/);
+    assert.match(policy.verify, /rejected before billing/);
+    assert.match(policy.source, /revision-3/);
+    assert.ok(!next.anchors.some(a=>a.id==="ENT-OTHER"));
     assert.ok(next.items.some(n=>n.id === "MEM-RETURN"));
     assert.equal(next.admission, "NOT_GRANTED");
     assert.equal(await readFile(file, "utf8"), integrated);

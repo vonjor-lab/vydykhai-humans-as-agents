@@ -28,11 +28,12 @@ export function visibleChatArgs({work, role, spawnProfile, target, title, prompt
   const mode = /^\[([^\[\]]+)\](?:\s+|$)/u.exec(remainder);
   const outcome = remainder.slice(mode?.[0].length || 0);
   if (!text(work) || !text(role) || !text(title) || !title.startsWith(work + " ") ||
-      (/^(?:#?\d+|\[#\d+\])$/.test(work) && (!track?.[1].trim() || modes.has(track[1].trim()) ||
-        (mode && !modes.has(mode[1])) || outcome.startsWith("[") || !/[\p{L}\p{N}]/u.test(outcome))) ||
-      ((role === "DISCOVERY") !== (mode?.[1] === "DISCOVERY")) ||
-      (modes.has(role) && mode?.[1] !== role))
+      (!track?.[1].trim() || modes.has(track[1].trim()) ||
+        (mode && !modes.has(mode[1])) || outcome.startsWith("[") || !/[\p{L}\p{N}]/u.test(outcome)) ||
+      mode?.[1] !== (modes.has(role) ? role : undefined))
     throw Error("Visible title must identify the assigned work and mode");
+  if (/^(?:#?\d+|\[#\d+\])$/.test(work) && target?.type !== "project")
+    throw Error("Resolve the owning project before opening a GitHub task chat");
   // A projectless chat is already local. Never discard worktree, profile or other intent.
   if (target?.type === "projectless" && keys(target.environment, ["type"]) && target.environment.type === "local") {
     const {environment, ...destination} = target;

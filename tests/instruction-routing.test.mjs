@@ -25,16 +25,21 @@ test("visible chat formatter produces native arguments or refuses before dispatc
   }
   const named = run({...base,target:{...target,directoryName:"review",environment:{type:"local"}}});
   for (const work of ["#42","[#42]","42"]) {
-    assert.equal(run({...base,work,title:work+" [PRODUCT] — Decide"}).status,0);
+    assert.notEqual(run({...base,work,title:work+" [PRODUCT] — Decide"}).status,0);
+    const baseProject = {type:"project",projectId:"saved-project",environment:{type:"local"}};
+    const runProject = packet => run({...packet,target:baseProject});
+    assert.equal(runProject({...base,work,title:work+" [PRODUCT] — Decide"}).status,0);
     for (const title of [work+" Decide",work+" [ ] — Decide",work+" [PRODUCT] —",work+" [DISCOVERY] — Decide","#142 [PRODUCT] — Decide"])
-      assert.notEqual(run({...base,work,title}).status,0);
+      assert.notEqual(runProject({...base,work,title}).status,0);
     for (const role of ["DISCOVERY","LAB","MAINT","REVIEW"]) {
-      assert.equal(run({...base,role,work,title:work+" [PRODUCT] ["+role+"] — Decide"}).status,0);
-      assert.notEqual(run({...base,role,work,title:work+" [PRODUCT] ["+role+"] —"}).status,0);
-      assert.notEqual(run({...base,work,title:work+" ["+role+"] — Decide"}).status,0);
+      assert.equal(runProject({...base,role,work,title:work+" [PRODUCT] ["+role+"] — Decide"}).status,0);
+      assert.notEqual(runProject({...base,work,title:work+" [PRODUCT] ["+role+"] — Decide"}).status,0);
+      assert.notEqual(runProject({...base,role,work,title:work+" [PRODUCT] ["+role+"] —"}).status,0);
+      assert.notEqual(runProject({...base,work,title:work+" ["+role+"] — Decide"}).status,0);
     }
   }
   assert.equal(run({...base,title:"Q-1 [PILOT] — Document [DISCOVERY] results"}).status,0);
+  assert.notEqual(run({...base,title:"Q-1 Decide"}).status,0);
   assert.equal(named.status,0,named.stderr);
   assert.deepEqual(JSON.parse(named.stdout).target,{type:"projectless",directoryName:"review"});
   for (const environment of [{type:"local"},{type:"worktree"},{type:"worktree",startingState:{type:"working-tree"}},

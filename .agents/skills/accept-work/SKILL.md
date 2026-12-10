@@ -17,6 +17,8 @@ Always self-check the complete Candidate. On the ordinary route apply the shared
 
 Compare the Accepted Baseline, current Candidate, module intent, latest human direction, complete applicable obligations and exact current-code evidence. Check affected risks and promised user loop, including independent consumer proof for packaging. Resolve ordinary failures inside scope; consult on new authority or module boundaries. A Lab pass does not grant production transfer.
 
+For changed cross-module behavior or promised knowledge transfer, return the verified conclusion, its limits and revision evidence to the graph owner, not a shared-memory edit. Under [Memory Understanding Escalation](../../../docs/workflows/memory-recall.md#memory-understanding-escalation), compare the source, stored meaning, reachable relations and actual recall before choosing a repair. Finding the answer manually does not close the transfer. The orchestrator owns independent review and publication of the smallest supported repair in the authorized scope; keep transfer pending until a fresh consumer on another copy of that revision retrieves the conclusion and limits in their own words, without source hints.
+
 ## Finish
 
 Use `docs/workflows/task-context-handoff-template.md#return-authorization` and the accept-work verdicts. Write the marked Return Sync to the authorized durable outbox before one permitted notification. Unknown external outcomes require reconciliation before replay. Readiness is evidence, not human acceptance or parent closure.
