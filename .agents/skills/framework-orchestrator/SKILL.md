@@ -9,7 +9,7 @@ Task contexts own implementation and proof. The orchestrator owns the project go
 
 ## Read route
 
-For an ordinary current-contract continuation, use the latest relevant event and its lease only while its outcome, worker checkout, accepted kit, prepared context and delivery target are still current. Otherwise reuse the owner, not the old assignment: qualify the actual worker at `docs/workflows/framework-activation.md#worker-kit-at-first-use` before product work. A user-reported failure of the open outcome is new evidence, not a new task, pause or grant. For a cold decision, use the current control snapshot and `docs/workflows/framework-orchestrator.md#role-contract`; on update, resume the existing adoption-plan even if the kit already matches. Read managed rules once in `AGENTS.md`; the full framework is not a routine prerequisite.
+For an ordinary current-contract continuation, use the latest relevant event and its lease while the outcome, checkout, kit, prepared context and delivery target are current. Otherwise qualify the same owner at `docs/workflows/framework-activation.md#worker-kit-at-first-use`. A reported failure is evidence, not a new task, pause or grant. For a cold decision, use the control snapshot and `docs/workflows/framework-orchestrator.md#role-contract`. On update resume the adoption-plan even if the kit matches: recover the open product action and its owner's latest Return, including one received during installation or after a wait. Kit readback settles installation, not that action. Read managed rules once in `AGENTS.md`; the full framework is not a routine prerequisite.
 
 ## Per outcome
 

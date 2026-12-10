@@ -921,7 +921,7 @@ function printDoctor(result, asJson) {
   }
   console.log(`Vydykhai ${result.installedVersion} (${result.mode})`);
   const acceptance = result.updateAcceptance.status;
-  const next = acceptance === "INCOMPLETE" && result.ok ? "; on update, resume the existing adoption-plan at its safe checkpoint" : "";
+  const next = acceptance === "INCOMPLETE" && result.ok ? "; on update, resume the existing adoption-plan: active owner reads guard-foreground for its current work and pending Return" : "";
   console.log(`Integrity: ${result.ok ? "OK" : "FAILED"} (kit); Update acceptance: ${acceptance} (declared evidence)${next}.`);
   printResourceHealth(result);
   const {refCounts, checkoutCounts, acceptedBase, comparison, current} = result.branchBase;
@@ -3340,8 +3340,9 @@ async function reportGuardSetup(target,result,flags){
     console.log('Project Guard: '+status+'; project-local foreground '+(local.status==='PAUSED'?'paused':'available')+'; opening hook: '+hook);
     if(hook.startsWith('CONFIGURED') && process.env.CODEX_THREAD_ID){
       try{
-        const proof=await foregroundState(target,{session:process.env.CODEX_THREAD_ID,readContinuation:readProductionContinuation});
+        const proof=await foregroundState(target,{session:process.env.CODEX_THREAD_ID,readContinuation:readProductionContinuation,parse:parseDurableOutboxComment});
         console.log('Stop State: '+proof.status+'; callback: '+proof.callbackEvidence);
+        if(proof.handoff)console.log('Owner checkpoint (not execution authority): '+JSON.stringify(proof.handoff));
       }catch{
         console.log('Stop State: LIMITED. The actual owner must verify its authoritative State with guard-foreground; for an origin GitHub issue use --state <verified-issue-url>.');
       }
@@ -3449,7 +3450,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   if(command==='guard-foreground'){
     if(positionals.length>1 || rest.some(s=>s.startsWith('--') && s!=='--state'))throw Error('guard-foreground accepts target and optional --state only');
     console.log(JSON.stringify(await foregroundState(path.resolve(positionals[0]||'.'),{
-      session:process.env.CODEX_THREAD_ID,url:flags.state,readContinuation:readProductionContinuation}),null,2));
+      session:process.env.CODEX_THREAD_ID,url:flags.state,readContinuation:readProductionContinuation,parse:parseDurableOutboxComment}),null,2));
     return;
   }
   if ((flags.host || flags.candidate) && command !== "action-receipt") {
