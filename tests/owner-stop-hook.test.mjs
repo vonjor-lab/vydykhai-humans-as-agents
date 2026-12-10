@@ -18,6 +18,12 @@ async function project(t){
   t.after(()=>rm(root,{recursive:true,force:true}));
   return root;
 }
+test('empty source locator cannot bind a local owner',async t=>{
+  const root=await project(t), dir=path.join(root,'.vydykhai');
+  await mkdir(dir);await writeFile(path.join(dir,'guard-state-source.json'),'');
+  await writeFile(path.join(root,'PROJECT_STATE.md'),'Orchestrator health: HEALTHY | Context: '+owner+' | Profile: selected');
+  await assert.rejects(portableGuard(root,{session,receipt:'r',bindingOnly:true}),/Invalid State binding/);
+});
 test('state-selected launch consumes the pinned receipt, never the separate waiting lease',async t=>{
   const root=await project(t), dir=path.join(root,'.vydykhai');
   await mkdir(dir);await installOpenHook(root);

@@ -76,11 +76,24 @@ async function updatedPlan(project){
   return p?.schema==='vydykhai.adoption-plan.v1' && p.target?.version===lock.installedVersion &&
     sha(p.id) && sha(p.supersedesPlanId) && p.id!==p.supersedesPlanId?p.id:null;
 }
+export function historicalLocalWork(route,session,readContinuation){
+  const current=readContinuation(route);
+  if(!sessionId(session) || routeOwner(route).native!==session || !current.key ||
+     current.orchestrator!=='codex://threads/'+session || current.value.work.length>256)throw Error('Historical owner/work unresolved');
+  return {source:'PROJECT_STATE.md',session,work:current.value.work};
+}
+async function stateBinding(project){
+  const raw=await localText(project,sourceFile);
+  if(!raw && !await lstat(path.join(project,sourceFile)).catch(e=>{if(e.code!=='ENOENT')throw e;}))return null;
+  const b=JSON.parse(raw||'null');
+  if(!b || !sessionId(b.generation) || !sessionId(b.session) || !issuePath(b.url))throw Error('Invalid State binding; reconcile current owner/source');
+  return b;
+}
 export async function preUpdateWork(project,session,readContinuation,fetchState=githubState){
   try{
     project=await realpath(project);
-    const b=JSON.parse(await localText(project,sourceFile)||'null');
-    if(b && (!sessionId(b.generation) || !sessionId(b.session) || !issuePath(b.url) || b.session!==session))return null;
+    const b=await stateBinding(project);
+    if(b && b.session!==session)return null;
     const route=b?await fetchState(project,b):await localText(project,'PROJECT_STATE.md');
     const current=readContinuation(route),native=routeOwner(route).native;
     if(!current.key || !native || (b && b.session!==native) || current.orchestrator!=='codex://threads/'+native ||
@@ -88,10 +101,14 @@ export async function preUpdateWork(project,session,readContinuation,fetchState=
     return {source:b?.url||'PROJECT_STATE.md',session:native,work:current.value.work};
   }catch{return null;} // Unavailable prior State cannot be inferred after installation.
 }
-export async function foregroundState(project,{session,url,readContinuation,parse,fetchState=githubState,launchInput=false,expectWork}){
+export async function savedAcceptance(project){
+  const raw=await localText(project,'.vydykhai/update-acceptance.json');
+  return raw?JSON.parse(raw):undefined;
+}
+export async function foregroundState(project,{session,url,readContinuation,parse,fetchState=githubState,launchInput=false,expectWork,receipt}){
   project=await realpath(project);
   if(!sessionId(session))throw Error('actual owner session required');
-  const raw=await localText(project,sourceFile), prior=raw?JSON.parse(raw):null;
+  const prior=await stateBinding(project);
   const binding=url?{session,url,generation:prior?.generation||randomUUID()}:prior;
   if(binding && (!sessionId(binding.generation) || !issuePath(binding.url) || binding.session!==session ||
       (prior && (prior.url!==binding.url || prior.session!==session))))throw Error('State binding conflict; reconcile current owner/source');
@@ -99,7 +116,14 @@ export async function foregroundState(project,{session,url,readContinuation,pars
   const current=readContinuation(route);
   if(!current.key || routeOwner(route).native!==session ||
       current.orchestrator!=='codex://threads/'+session)throw Error('State or current owner/action unresolved');
-  const marker=!launchInput && JSON.parse(await localText(project,'.vydykhai-lock.json')||'{}').ownerHandoff;
+  const lock=!launchInput && JSON.parse(await localText(project,'.vydykhai-lock.json')||'{}');
+  let marker=lock?.ownerHandoff;
+  if(marker && receipt===undefined)receipt=await savedAcceptance(project);
+  if(marker && receipt && (await import('./adoption-plan.mjs')).assessUpdateAcceptance({version:lock.installedVersion,sourceRevision:lock.sourceRevision,
+    workspace:project,ownerHandoff:marker},receipt).checks.find(c=>c.id==='continuation').status==='CONFIRMED'){
+    marker=null;
+    if(!url && expectWork===undefined)expectWork=current.value.work;
+  }
   if(marker && !url && expectWork===undefined){
     if(!marker.before?.work)return {status:'LIMITED',reason:'PRE_UPDATE_WORK_UNCONFIRMED',executionAuthorized:false};
     expectWork=marker.before.work;
@@ -220,8 +244,8 @@ function rememberStop(state,session,turn){
   return true;
 }
 async function interruptContendedStop(project,session,turn){
-  const locator=await localText(project,sourceFile);
-  const owner=locator?JSON.parse(locator)?.session:routeOwner(await localText(project,'PROJECT_STATE.md')).owner;
+  const binding=await stateBinding(project);
+  const owner=binding?binding.session:routeOwner(await localText(project,'PROJECT_STATE.md')).owner;
   if(owner!==session)return;
   // Independent of the Guard lock. A new revision invalidates prior fences even if an older turn ID recurs.
   await writeAtomic(path.join(project,stopMarkerFile),{session,turn,revision:randomUUID()});
@@ -280,8 +304,7 @@ export async function portableGuard(project,{parse,readOutbox,session,decision,r
       if(stop)rememberStop(state,session,event.turn_id);
       delete state.ownerTurn;await writeAtomic(file,state);
     }
-    const locator=await localText(project,sourceFile), binding=locator?JSON.parse(locator):null;
-    if(locator && (!binding || !sessionId(binding.generation) || !sessionId(binding.session) || !issuePath(binding.url)))throw Error('invalid State locator');
+    const binding=await stateBinding(project);
     if(stop && binding && binding.session===session && rememberStop(state,session,event.turn_id))await writeAtomic(file,state);
     const before=JSON.stringify(state);
     if(!selfRead && event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
