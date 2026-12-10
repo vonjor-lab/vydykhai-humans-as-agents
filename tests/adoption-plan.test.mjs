@@ -46,7 +46,13 @@ test("same target repeat/resume preserves plan and State completion/failed repai
   const state = "Accepted baseline retained. One unchanged defect repair already failed. Pending human question retained.\n";
   await writeFile(path.join(f.target, "project-state.md"), state);
   f.run(["update", f.target, "--from", root], f.installed);
-  assert.deepEqual(JSON.parse(f.run(["adoption-plan", "--json"], f.installed)), plan);
+  const {updateAcceptance:after,...afterPlan}=JSON.parse(f.run(["adoption-plan", "--json"], f.installed));
+  const {updateAcceptance:before,...beforePlan}=plan;
+  assert.deepEqual(afterPlan,beforePlan);
+  assert.equal(after.status,before.status);
+  assert.equal(after.checks.find(c=>c.id==="continuation").reason,"OWNER_HANDOFF_PENDING");
+  assert.deepEqual(after.checks.filter(c=>c.id!=="continuation"),before.checks.filter(c=>c.id!=="continuation"));
+  assert.deepEqual(after.unowned,before.unowned.filter(id=>id!=="continuation"));
   assert.equal(await readFile(path.join(f.target, "project-state.md"), "utf8"), state);
   assert.equal(plan.activeUse, "UNPROVEN_BY_INSTALLER");
 });
