@@ -1,6 +1,8 @@
 # Framework Efficiency Transition
 
-Candidate: at the next material resume, verify the owner uses the current brief and scenario in the accepted environment. Local kit and ancestry checks do not prove this field behavior.
+## 2.2.2: resume a visible owner on the accepted base
+
+At the next material resume, verify the owner uses the current brief and scenario in the accepted environment. Local kit and ancestry checks do not prove this field behavior.
 
 ## 2.2.1: keep shared recall usable
 

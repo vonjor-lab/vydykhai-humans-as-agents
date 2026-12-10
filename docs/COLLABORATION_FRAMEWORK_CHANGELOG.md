@@ -1,6 +1,8 @@
 # Collaboration Framework Changelog
 
-Candidate: retain the visible owner on resume, not the assumptions of the old assignment. Verify its actual kit, project base, context and delivery target before product work.
+## 2.2.2 - 2026-12-10
+
+Retain the visible owner on resume, not the assumptions of the old assignment. Verify its actual kit, project base, context and delivery target before product work.
 
 ## 2.2.1 - 2026-12-09
 

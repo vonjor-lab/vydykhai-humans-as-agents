@@ -526,8 +526,8 @@ export async function checkWorkerAdoption(targetRoot, workerRoot, acceptedBase =
   if (acceptedBase !== null && !shaPattern.test(acceptedBase)) throw new Error("Worker comparison requires an exact accepted commit ID");
   if (acceptedBase !== null && kit.status === "KIT_MATCH") {
     try {
-      if ((await branchGit(workerRoot, ["cat-file", "-t", acceptedBase])).output.trim() !== "commit")
-        throw new Error("Not a commit");
+      if ((await branchGit(workerRoot, ["rev-parse", "--verify", acceptedBase + "^{commit}"])).output.trim() !== acceptedBase)
+        throw new Error("Not an exact commit ID");
       const { code } = await branchGit(workerRoot, ["merge-base", "--is-ancestor", acceptedBase, result.checkout.head], [0, 1]);
       if (code && (await branchGit(workerRoot, ["rev-parse", "--is-shallow-repository"])).output.trim() !== "false")
         throw new Error("Incomplete history");
