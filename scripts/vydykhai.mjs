@@ -95,7 +95,7 @@ Usage:
   node scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
-  node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo>] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
+  node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
   node scripts/vydykhai.mjs context-prepare <plan|confirm|read|ack|bind> --output <task-local-dir> ...
   node scripts/vydykhai.mjs context-prepare estimate --input <cost-estimate.json>
   node scripts/vydykhai.mjs context-prepare measure --input <actual-context-usage.json>
@@ -502,7 +502,7 @@ async function observedKit(root) {
   return kitIdentity(manifest, hashes, sha256(block));
 }
 
-export async function checkWorkerAdoption(targetRoot, workerRoot) {
+export async function checkWorkerAdoption(targetRoot, workerRoot, acceptedBase = null) {
   const result = { target: null, worker: null, checkout: null, readOnly: true, activeUse: "UNPROVEN_BY_KIT_CHECK" };
   const failed = (reason, error) => ({ ...result, status: "BLOCKED", reason,
     detail: ["KIT_MANIFEST_INVALID", "KIT_LOCK_MISMATCH", "KIT_FILE_SET_MISMATCH", "MANAGED_FILES_CHANGED", "MANAGED_CORE_CHANGED"].includes(error.message)
@@ -514,16 +514,27 @@ export async function checkWorkerAdoption(targetRoot, workerRoot) {
   try { result.worker = await observedKit(workerRoot); }
   catch (error) { return failed("WORKER_KIT_INVALID", error); }
   const checkout = async () => {
-    const git = args => execFileSync("git", ["-C", workerRoot, ...args], {
-      encoding: "utf8", timeout: 3000, maxBuffer: 65536, stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    const repository = await realpath(git(["rev-parse", "--show-toplevel"]));
+    const git = async args => (await branchGit(workerRoot, args)).output.trim();
+    const repository = await realpath(await git(["rev-parse", "--show-toplevel"]));
     if (repository !== workerRoot) throw new Error("WORKER_NOT_REPOSITORY_ROOT");
-    const head = git(["rev-parse", "HEAD"]), branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
+    const head = await git(["rev-parse", "HEAD"]), branch = await git(["rev-parse", "--abbrev-ref", "HEAD"]);
     return { workspace: workerRoot, head, branch };
   };
   try { result.checkout = await checkout(); }
   catch { return { ...result, status: "LIMITED", reason: "CHECKOUT_IDENTITY_UNAVAILABLE" }; }
+  const kit = assessWorkerAdoption(result.target, result.worker);
+  if (acceptedBase !== null && !shaPattern.test(acceptedBase)) throw new Error("Worker comparison requires an exact accepted commit ID");
+  if (acceptedBase !== null && kit.status === "KIT_MATCH") {
+    try {
+      if ((await branchGit(workerRoot, ["cat-file", "-t", acceptedBase])).output.trim() !== "commit")
+        throw new Error("Not a commit");
+      const { code } = await branchGit(workerRoot, ["merge-base", "--is-ancestor", acceptedBase, result.checkout.head], [0, 1]);
+      if (code && (await branchGit(workerRoot, ["rev-parse", "--is-shallow-repository"])).output.trim() !== "false")
+        throw new Error("Incomplete history");
+      result.acceptedBase = acceptedBase;
+      if (code) return { ...result, status: "REVIEW_REQUIRED", reason: "WORKER_BASE_NOT_INCORPORATED" };
+    } catch { return { ...result, status: "LIMITED", reason: "WORKER_BASE_UNVERIFIED" }; }
+  }
   // Reconcile after reading checkout identity; never certify a kit changed during this check.
   try {
     if (JSON.stringify(await observedKit(targetRoot)) !== JSON.stringify(result.target)) throw new Error("MANAGED_FILES_CHANGED");
@@ -532,7 +543,7 @@ export async function checkWorkerAdoption(targetRoot, workerRoot) {
   try {
     if (JSON.stringify(await checkout()) !== JSON.stringify(result.checkout)) throw new Error("CHECKOUT_CHANGED");
   } catch { return { ...result, status: "LIMITED", reason: "CHECKOUT_CHANGED_DURING_CHECK" }; }
-  return { ...result, ...assessWorkerAdoption(result.target, result.worker) };
+  return { ...result, ...kit };
 }
 
 async function installFrom(sourceRoot, targetRoot, { force = false, approveTransition = null, automaticMajor = null } = {}) {
@@ -3448,7 +3459,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     throw new Error("--approve-transition is only supported by install/update");
   }
   if (flags.worker && command !== "adoption-plan") throw new Error("--worker is only supported by adoption-plan");
-  if (flags.acceptedBase !== null && command !== "doctor") throw new Error("--accepted-base is only supported by doctor");
+  if (flags.acceptedBase !== null && command !== "doctor" && !(command === "adoption-plan" && flags.worker))
+    throw new Error("--accepted-base requires doctor or adoption-plan --worker");
   if ((flags.mode || flags.uncertainIncident || flags.noticeAt) && command !== "guard-check") throw new Error("checkpoint options are only supported by guard-check");
 
   if (command === "install") {
@@ -3558,7 +3570,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
         if (e.code === "ENOENT") return ""; throw e;
       }) });
     if (flags.worker) {
-      plan.workerCheck = await checkWorkerAdoption(target, path.resolve(flags.worker));
+      plan.workerCheck = await checkWorkerAdoption(target, path.resolve(flags.worker), flags.acceptedBase);
       if (plan.workerCheck.target && JSON.stringify(plan.workerCheck.target) !== JSON.stringify(plan.target)) {
         plan.workerCheck.status = "BLOCKED";
         plan.workerCheck.reason = "TARGET_PLAN_CHANGED";
