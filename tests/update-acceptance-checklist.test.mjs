@@ -181,9 +181,12 @@ test("installed doctor and adoption share the checklist without changing integri
     const d = JSON.parse(ordinary.stdout);
     assert.equal(d.ok, true);
     assert.equal(d.updateAcceptance.status, "INCOMPLETE");
+    const summary = args => run(["doctor", dir, "--offline", ...args]).stdout.split("\n").find(line => line.startsWith("Integrity:"));
+    assert.match(summary([]), /Integrity: OK .*Update acceptance: INCOMPLETE .*resume the existing adoption-plan/);
     const r = {...receipt(), version: d.installedVersion, sourceRevision: d.sourceRevision, workspace: realpathSync(dir)};
     const file = join(dir, "receipt.json"); writeFileSync(file, JSON.stringify(r));
     assert.equal(run(["doctor", dir, "--offline", "--receipt", file, "--json"]).status, 0);
+    assert.match(summary(["--receipt", file]), /Integrity: OK .*Update acceptance: DOCUMENTED_COMPLETE \(declared evidence\)\.$/);
     const source=fileURLToPath(new URL("..",import.meta.url));
     writeFileSync(invalid,"{}");
     for(const flag of ["--receipt","--input"]){
