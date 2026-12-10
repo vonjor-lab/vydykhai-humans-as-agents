@@ -1,5 +1,7 @@
 # Collaboration Framework Changelog
 
+Candidate: retain the visible owner on resume, not the assumptions of the old assignment. Verify its actual kit, project base, context and delivery target before product work.
+
 ## 2.2.1 - 2026-12-09
 
 Follow public handoffs both ways and verify the outcome against its source. Reconcile conflicting contributions and require each affected participant to retrieve and apply the accepted scoped graph revision before closing an update.

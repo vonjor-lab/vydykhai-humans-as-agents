@@ -22,7 +22,7 @@ Task / outcome owner / backup / recipient:
 Return to: <exact recipient/project, approved outbox and observed native delivery or retained owner wait; sending is not wake-up; see Return Authorization below>
 Execution Lease: <PREPARED id / project / repo / worktree / branch / baseline / review-by / durable outbox + wakeup>
 Framework readiness: <accepted project target/bundle; actual worker checkout/kit check; changed instructions read back, or exact pending boundary>
-Execution readiness: <actual cwd + readable sources + permitted report storage + return route; evidence or exact blocker/resume condition, checked in this worker>
+Execution readiness: <actual cwd/base + delivery environment for this outcome + readable prepared sources + permitted report storage + return route; evidence or exact blocker/resume condition, checked in this worker>
 Current assignment: <existing durable checkpoint reference + work/revision/checkpoint/latest human event; update on material rebrief, not timer ticks>
 Task/context disposition: <same-task continuation / revised outcome / new task; reference the existing context choice at a meaningful completed stage under context-routing.md#execution-context-at-a-safe-boundary; retained useful history or supported reduction, preserved meaning/effects/sole ownership, actual readback or LIMITED, and next natural boundary>
 Whole-task cost: <existing ledger from task start through required final/POST review, resulting corrections, retention and observed disposition; include prior sessions, preparation, failures, management and handoff; unknowns retained, incomplete closure is partial>
@@ -89,7 +89,7 @@ For an agreed lease checkpoint, preserve its expected receipt id and return a re
 
 ## Execution Readiness
 
-Before productive launch, material resume or workspace/policy change, verify the actual worker's cwd, permitted source reads, required report location and delivery route in the existing launch receipt. A manager's writable workspace or role label proves none of these. Reuse unchanged evidence on ordinary continue; do not create disposable write probes or ask for broader access than the task needs. The first real checkpoint can prove an already permitted write.
+Before productive launch, material resume or workspace/policy change, verify the actual worker's checkout, target environment, permitted source reads, report location and delivery route in the existing launch receipt. A manager's writable workspace or role label proves none of these. Reuse unchanged evidence on ordinary continue; do not create disposable write probes or ask for broader access than the task needs. The first real checkpoint can prove an already permitted write.
 
 Read-only source access is suitable for Discovery; a required report still needs an allowed output location and return route. Check host policy as well as filesystem access: a source-only sandbox with approvals unavailable cannot write a report just because the directory exists. Do not start a task whose required result cannot be retained/delivered, or declare it launched from a prompt alone. A bounded preflight read or concrete blocked response is allowed and does not certify productive start.
 

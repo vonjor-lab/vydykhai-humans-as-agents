@@ -1,5 +1,7 @@
 # Framework Efficiency Transition
 
+Candidate: at the next material resume, verify the owner uses the current brief and scenario in the accepted environment. Local kit and ancestry checks do not prove this field behavior.
+
 ## 2.2.1: keep shared recall usable
 
 Use the existing graph, alignment and adoption receipts. Check old and new work, conflicting contributions, a returning participant and scoped readback. Synthetic proof does not certify remote application.

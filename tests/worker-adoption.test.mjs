@@ -64,7 +64,34 @@ test("matching real worker kit is read-only and does not claim instruction adopt
   assert.equal(git(f.worker, "rev-parse", "HEAD"), head);
 });
 
+test("resuming a known worker compares its real checkout with the accepted product base without modifying it", async t => {
+  const f = await fixture(t), old = git(f.worker, "rev-parse", "HEAD");
+  git(f.worker, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "new baseline");
+  const current = git(f.worker, "rev-parse", "HEAD");
+  const compare = base => run(process.execPath, [path.join(f.target, "scripts/vydykhai.mjs"),
+    "adoption-plan", f.target, "--worker", f.worker, "--accepted-base", base, "--json"], f.root);
+  for (const base of [old, current]) {
+    const r = compare(base);
+    assert.equal(r.status, 0, r.stderr);
+    const check = JSON.parse(r.stdout).workerCheck;
+    assert.equal(check.acceptedBase, base);
+    assert.equal(check.activeUse, "UNPROVEN_BY_KIT_CHECK");
+  }
+  git(f.worker, "checkout", "--detach", old);
+  await writeFile(path.join(f.worker, "product.txt"), "keep local work\n");
+  const before = await snapshot(f.worker);
+  for (const [base, code, reason] of [[current, 1, "WORKER_BASE_NOT_INCORPORATED"], ["f".repeat(40), 2, "WORKER_BASE_UNVERIFIED"]]) {
+    const r = compare(base);
+    assert.equal(r.status, code, r.stderr);
+    assert.equal(JSON.parse(r.stdout).workerCheck.reason, reason);
+  }
+  assert.notEqual(compare("HEAD").status, 0);
+  assert.deepEqual(await snapshot(f.worker), before);
+  assert.equal(git(f.worker, "rev-parse", "HEAD"), old);
+});
+
 for (const [version, revision] of [
+  ["2.1.66", "d506efb5985b3ab2975ce4f77aea466b5a851f58"],
   ["1.24.2", "d1eaba6e7c73ee5f855339663f55c7ee292e5827"],
   ["1.29.0", "d46692adfbbb32ab1049794677a0e704830d362c"],
 ]) test(`resumed ${version} worker requires an update and preserves its product branch`, async t => {
