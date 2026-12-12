@@ -2828,6 +2828,7 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
   else if (Number(declared[1]) !== nodeIds.length) {
     issues.push(`${label}: declared ${declared[1]} nodes but found ${nodeIds.length}`);
   }
+  const nodeIdSet = new Set(nodeIds);
   const duplicateNodes = duplicateValues(nodeIds);
   if (duplicateNodes.length) issues.push(`${label}: duplicate memory node ${duplicateNodes.join(", ")}`);
 
@@ -2835,6 +2836,7 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
     effectiveVersion >= 4 ? ["## Entity Routes"] : ["## Current Memory Nodes"]);
   const anchorRows = tableRows(anchorSection, /^ID$/i);
   const anchorIds = anchorRows.map((row) => row[0]);
+  const anchorIdSet = new Set(anchorIds);
   const duplicateAnchors = duplicateValues(anchorIds);
   if (duplicateAnchors.length) issues.push(`${label}: duplicate anchor ${duplicateAnchors.join(", ")}`);
 
@@ -2893,7 +2895,7 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
     }
     const about = present(fields.get("About")) ? fields.get("About").split(/\s*[,;]\s*/) : [];
     for (const anchor of about) {
-      if (!anchorIds.includes(anchor)) issues.push(`${label}: ${id} unknown anchor ${anchor || "(missing)"}`);
+      if (!anchorIdSet.has(anchor)) issues.push(`${label}: ${id} unknown anchor ${anchor || "(missing)"}`);
       else usedAnchors.add(anchor);
     }
     if (effectiveVersion >= 4 && type === "COMMITMENT") {
@@ -2939,8 +2941,8 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
       }
       const [from, relation, to] = row;
       routeKeys.push(`${from}|${relation}|${to}`);
-      if (!anchorIds.includes(from)) issues.push(`${label}: entity route has unknown source ${from}`);
-      if (!anchorIds.includes(to)) issues.push(`${label}: entity route has unknown target ${to}`);
+      if (!anchorIdSet.has(from)) issues.push(`${label}: entity route has unknown source ${from}`);
+      if (!anchorIdSet.has(to)) issues.push(`${label}: entity route has unknown target ${to}`);
       if (!manifest.memoryPolicy.entityRouteTypes.includes(relation)) {
         issues.push(`${label}: invalid entity route relation ${relation}`);
       }
@@ -3001,12 +3003,12 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
       coverageKeys.push(`${row[0]}|${row[1]}`);
       if (!coverageStates.has(row[4])) issues.push(`${label}: invalid source coverage state ${row[4]}`);
       for (const id of row[2].split(/\s*[,;]\s*/)) {
-        if (!anchorIds.includes(id)) issues.push(`${label}: source coverage has unknown anchor ${id}`);
+        if (!anchorIdSet.has(id)) issues.push(`${label}: source coverage has unknown anchor ${id}`);
         else coveredAnchors.add(id);
       }
       if (!/^none$/i.test(row[3])) {
         for (const id of row[3].split(/\s*[,;]\s*/)) {
-          if (!nodeIds.includes(id)) issues.push(`${label}: source coverage has unknown node ${id}`);
+          if (!nodeIdSet.has(id)) issues.push(`${label}: source coverage has unknown node ${id}`);
           else coveredNodes.add(id);
         }
       }
@@ -3041,7 +3043,7 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
       issues.push(`${label}: incomplete or invalid pending event ${row[0] || "(unnamed)"}`);
     }
     for (const id of row[3]?.match(/ENT-[A-Za-z0-9_-]+/g) || []) {
-      if (!anchorIds.includes(id)) issues.push(`${label}: memory event ${row[0]} has unknown anchor ${id}`);
+      if (!anchorIdSet.has(id)) issues.push(`${label}: memory event ${row[0]} has unknown anchor ${id}`);
     }
     if (!inspectionOnly && row.at(-1) === "PENDING") issues.push(`${label}: memory event ${row[0]} is still pending`);
   }

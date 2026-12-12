@@ -188,3 +188,29 @@ test("installed adoption command exposes missing/current team proof without writ
   assert.equal(result.teamSync.status, "MISSING"); assert.equal(result.action, "RECONCILE_TEAM_SYNC");
   assert.deepEqual(await readFile(path.join(target, ".vydykhai-lock.json")), lock);
 });
+
+test("large sparse registry keeps artifact order, gaps and duplicate checks", () => {
+  const input = sync(), [p] = input.participants, [r] = input.receipts;
+  for (let i = 0; i < 2500; i++) {
+    const id = "person-" + i;
+    input.participants.push({...p, id, artifacts: [...p.artifacts].reverse()});
+    input.receipts.unshift({...r, participant: id});
+  }
+  const first = assessTeamSync(input);
+  assert.equal(first.status, "CURRENT");
+  input.receipts.reverse();
+  input.participants.reverse();
+  assert.deepEqual(assessTeamSync(input), first);
+  input.receipts.pop();
+  assert.deepEqual([...new Set(assessTeamSync(input).gaps.map(g => g.participant))], ["person-2499"]);
+  for (const change of [
+    v => v.receipts.push(v.receipts[0]),
+    v => v.receipts[0].participant = "missing",
+    v => v.artifacts.push(v.artifacts[0]),
+    v => v.participants[0].artifacts = ["missing"]
+  ]) {
+    const copy = structuredClone(input);
+    change(copy);
+    assert.throws(() => assessTeamSync(copy), /Invalid team sync/);
+  }
+});
