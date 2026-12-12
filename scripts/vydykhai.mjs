@@ -24,12 +24,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { canonicalJson, compileExecutableBrief, validateApplicationReceipt } from "./memory-brief.mjs";
-import { runContextFile } from "./context-run.mjs";
+import { parseContextJson, runContextFile } from "./context-run.mjs";
 import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.mjs";
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
+import { guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -2104,7 +2104,7 @@ function prepareReturnApplication(request, current, manifest) {
   }
   if (issues.length) return heldReturn("HELD", "candidate failed existing control validation", {issues});
   return {status: "CANDIDATE", candidate, expected, candidateSha256: sha256(candidate),
-    receiptId: source.id, work: task.work, revision: task.revision, disposition: kind, next,
+    receiptId: source.id, work: task.work, revision: task.revision, disposition: kind, next, orchestrator,
     replayAuthorized: false};
 }
 
@@ -2256,7 +2256,7 @@ export async function applyReturnApplication(request, host) {
   }
   const read = (receiptId = request?.receiptId) => host.readCurrent({receiptId});
   let stage = "current read";
-  let details;
+  let details, reconcile;
   try {
     const manifest = await loadManifest(SCRIPT_ROOT);
     const prepared = prepareReturnApplication(request, await read(), manifest);
@@ -2266,16 +2266,20 @@ export async function applyReturnApplication(request, host) {
     if (next.kind === "EXECUTE" && typeof host.runNext !== "function") {
       return stop("LIMITED", "no enrolled handler for the ready operation", details);
     }
+    reconcile = (status, reason, changed) => stop(status, reason, {...details,
+      recovery: {stage, owner: prepared.orchestrator, changed, receipt:request.receiptId,
+        operation:"CHECK_PUBLISHED_EVIDENCE", replayAuthorized:false}});
     stage = "State publication";
     const write = await host.compareAndSwapState({receiptId: request.receiptId, expected, candidate});
     if (write === "CONFLICT") return stop("CONFLICT", "guarded State publication refused", details);
-    if (write !== "APPLIED") return stop("OUTCOME_UNKNOWN", "State publication not confirmed", details);
+    if (write !== "APPLIED") return reconcile("OUTCOME_UNKNOWN", "State publication not confirmed", ["state"]);
+    stage = "State readback";
     const current = await read();
-    if (current.state !== candidate) return stop("OUTCOME_UNKNOWN", "State readback differs; reconcile without rollback or dispatch", details);
+    if (current.state !== candidate) return reconcile("OUTCOME_UNKNOWN", "State readback differs; reconcile without rollback or dispatch", ["state"]);
     const pinned = returnSnapshot(current);
-    if (pinned.decisionSha256 !== expected.decisionSha256 || pinned.graphSha256 !== expected.graphSha256 ||
-        pinned.outboxSha256 !== expected.outboxSha256) {
-      return stop("HELD", "current authority, memory or Return changed after State publication", details);
+    const changed = ["decision","graph","outbox"].filter(k => pinned[k+"Sha256"] !== expected[k+"Sha256"]);
+    if (changed.length) {
+      return reconcile("HELD", "current authority, memory or Return changed after State publication", changed);
     }
     const stateReadback = inspectReturn(request, current, {readback:true});
     if (stateReadback.stop) return stateReadback.stop;
@@ -2324,6 +2328,7 @@ export async function applyReturnApplication(request, host) {
     }
     return {status: "CONTINUED", ...details, ownerNext:"AWAIT_ACTIVE_OWNER", next, observed, replayAuthorized: false};
   } catch {
+    if (reconcile) return reconcile("OUTCOME_UNKNOWN", stage + " unavailable; reconcile current evidence before any dependent operation", ["unknown"]);
     return stop(stage === "current read" ? "LIMITED" : "OUTCOME_UNKNOWN",
       `${stage} unavailable; reconcile current evidence before any dependent operation`, details);
   }
@@ -3588,7 +3593,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       return;
     }
     if (!flags.input) throw new Error("action-receipt requires --input");
-    const input = JSON.parse(await readFile(path.resolve(flags.input), "utf8"));
+    const input = parseContextJson(await readFile(path.resolve(flags.input)));
     if (flags.codexSpawn && input?.boundary !== "work-routing") throw new Error("select one worker route for work-routing");
     if (input?.boundary === "active-work") {
       if (flags.host) throw new Error("active-work is native State publication, not host dispatch");
@@ -3613,7 +3618,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const workerActivity = flags.codexSpawn && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
     const result = input?.boundary === "storage-write" ? await checkWriteCapacity(input, flags.receipt && await readJson(path.resolve(flags.receipt)))
       : input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
-      : input?.boundary === "task-disposition" ? evaluateTaskDisposition(input, flags.receipt && await readJson(path.resolve(flags.receipt))) : evaluateResumeReceipt(input);
+      : input?.boundary === "task-disposition" ? guideTask(input, flags.receipt && parseContextJson(await readFile(path.resolve(flags.receipt)))) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;
     return;

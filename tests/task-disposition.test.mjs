@@ -390,3 +390,48 @@ test("runner verification cannot execute in manager under a control label or spo
   assert.equal(result.code,"WORK_ROUTING_HELD");assert.equal(result.stats.commands,0);
   await assert.rejects(readFile(path.join(f.root,"verifications.log")),{code:"ENOENT"});
 });
+
+test("worker CLI resolves one owner step, never guesses, launches or promotes a check to authority", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "worker-step-"));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const cli = fileURLToPath(new URL("../scripts/vydykhai.mjs", import.meta.url));
+  const run = async (value, code) => {
+    await writeFile(path.join(root,"input.json"), typeof value === "string" ? value : JSON.stringify(value));
+    const r = spawnSync(process.execPath,[cli,"action-receipt","--input","input.json"],{cwd:root,encoding:"utf8"});
+    assert.equal(r.status,code,r.stderr||r.stdout);
+    if (code === 1) return assert.equal(r.stdout, "");
+    const d = JSON.parse(r.stdout);
+    assert.equal(d.workerStep.executionAuthorized,false);
+    assert.equal(d.replayAuthorized,false);
+    return d.workerStep;
+  };
+  const r=receipt();
+  r.routing={boundary:"work-routing",work:r.work,revision:r.revision,actor:r.owner,orchestrator:"manager",
+    purpose:"correct public output",source:"brief",expectedOutput:"observed example",operation:"implement",evidenceNeed:"ready"};
+  const row = {id:"fix", owner:r.owner, evidence:"contract",state:"READY"};
+  r.assignment.obligations=[row,{...row,owner:"other",id:"parallel"}];
+  const step = await run(r,0);
+  assert.equal(step.route,"CHECK_ASSIGNED_STEP");
+  assert.equal(step.obligation,row.id);
+  assert.equal(step.check,r.next.check);
+  assert.equal(step.correction,r.review.verdict.gap);
+  assert.deepEqual(step.allowance,{unit:"tokens",next:100,freeAfterStep:790,attemptsAfterStep:2});
+  for (const [route, mutate] of [
+    ["SELECT_OBLIGATION", v=>v.assignment.obligations.push({...row,id:"also"})],
+    ["SELECT_OBLIGATION", v=>v.next.obligation="parallel"],
+    ["RESTORE_ASSIGNMENT",v=>v.assignment.obligations.shift()],
+    ["WAIT",v=>v.assignment.obligations[0]={...row,state:"WAITING",resumeWhen:"observed"}],
+    ["RESTORE_WORKER_ROUTE",v=>delete v.routing],
+    ["KEEP_PAUSED",v=>{v.pause="ACTIVE";v.assignment.directions[0].kind="PAUSE";}],
+    ["RESOLVE_NAMED_GAP",v=>v.assignment.readback.revision="old"],
+    ["RECONCILE_EFFECTS",v=>v.effects="UNKNOWN"],
+    ["RESOLVE_NAMED_GAP",v=>v.budget.spent=999],
+    ["STOP",v=>v.action="halt"]
+  ]) {
+    const other=structuredClone(r); mutate(other);
+    const held=await run(other,2);
+    assert.equal(held.route,route);
+    assert.equal(held.operation,undefined);
+  }
+  await run('{"pause":"ACTIVE",'+JSON.stringify(r).slice(1),1);
+});

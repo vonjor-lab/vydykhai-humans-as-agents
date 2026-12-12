@@ -466,3 +466,54 @@ export function evaluateTaskIdentity(value, { work, context, turnId } = {}) {
   return result("COVERED", value.failedRestorations.length ? "REBRIEF_FRESH_CONTEXT" : "RESTORE_CURRENT_TASK",
     `current assignment mismatch: ${changed.join(", ")}`);
 }
+
+// Worker-facing projection of the existing disposition. Never convert a verdict,
+// incomplete assignment or list order into an instruction to run a command.
+export function guideTask(task, reviewReadback) {
+  const d = evaluateTaskDisposition(task, reviewReadback);
+  const stop = (route, reason = d.reason) => ({
+    ...d, status: d.status === "PASS" ? "HELD" : d.status, reason,
+    workerStep: {route, executionAuthorized: false}
+  });
+  if (d.status !== "PASS") {
+    if (task?.action === "halt") return stop("STOP");
+    if (d.status === "OUTCOME_UNKNOWN") return stop("RECONCILE_EFFECTS");
+    if (d.status === "HELD" && task.pause === "ACTIVE") return stop("KEEP_PAUSED");
+    return stop(d.ownerNext ?? "RESOLVE_NAMED_GAP");
+  }
+  const {work, owner, revision, authority, candidate, assignment, budget, next, routing} = task;
+  const identity = {work, owner, revision, authority, candidate, executionAuthorized: false};
+  if (task.action !== "execute") {
+    return {...d, workerStep: {...identity,
+      route: task.action === "handoff" ? "RETAIN_HANDOFF" : "RETURN_ACCEPTANCE_EVIDENCE"}};
+  }
+
+  const owned = assignment.obligations.filter(row => row.owner === owner);
+  const ready = owned.filter(row => row.state === "READY");
+  if (ready.length === 0) {
+    const waiting = owned.filter(row => row.state === "WAITING");
+    if (waiting.length === 1) {
+      return {...stop("WAIT", "preserve the current gate"), workerStep: {
+        ...identity, route:"WAIT", obligation: waiting[0].id, resumeWhen: waiting[0].resumeWhen}};
+    }
+    return stop("RESTORE_ASSIGNMENT", "no unique ready obligation for this owner");
+  }
+  if (ready.length !== 1 || (Object.hasOwn(next, "obligation") && next.obligation !== ready[0].id)) {
+    return stop("SELECT_OBLIGATION", "owner must resolve the conflicting selection in the current assignment");
+  }
+  if (!routing || routing.actor === routing.orchestrator ||
+      !["implement","investigate","verify"].includes(routing.operation)) {
+    return stop("RESTORE_WORKER_ROUTE", "use the current focused assignment and its bounded operation");
+  }
+  // evaluateTaskDisposition already checked enrolled routing, pause, review,
+  // escalation limits, cumulative attempts and the whole remaining allowance.
+  return {...d, workerStep: {...identity, route: "CHECK_ASSIGNED_STEP",
+    obligation: ready[0].id, basis: ready[0].evidence, operation: routing.operation,
+    purpose: routing.purpose, source: routing.source, deliver: routing.expectedOutput,
+    hypothesis: next.hypothesis, check: next.check, reason: next.reason,
+    ...(task.review.required ? {correction: task.review.verdict.gap} : {}),
+    allowance: {unit: budget.unit, next: budget.next,
+      freeAfterStep: budget.limit - budget.spent - budget.reserved - budget.reviewReserve - budget.next,
+      attemptsAfterStep: task.maxAttempts - task.attempts.length - 1},
+    returnTo: routing.orchestrator}};
+}

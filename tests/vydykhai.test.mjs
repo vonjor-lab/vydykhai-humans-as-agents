@@ -2374,3 +2374,22 @@ test("install refuses target symlinks in managed paths", async () => {
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+test("post-publication drift names the lost binding without running or replaying the step", async () => {
+  for (const field of ["graph","outbox","decision"]) {
+    const {host, current, request, events} = applicationFixture();
+    const write = host.compareAndSwapState;
+    host.compareAndSwapState = async args => {
+      await write(args);
+      if (field === "decision") current.taskDisposition.pause = "ACTIVE";
+      else current[field] += "\n";
+      return "APPLIED";
+    };
+    const held = await applyReturnApplication(request, host);
+    assert.equal(held.status, "HELD");
+    assert.deepEqual(held.recovery, {stage:"State readback", owner:readProductionContinuation(current.state).orchestrator,
+      receipt:request.receiptId, changed:[field], operation:"CHECK_PUBLISHED_EVIDENCE", replayAuthorized:false});
+    assert.equal((await applyReturnApplication(request, host)).replayAuthorized, false);
+    assert.deepEqual(events, ["state"]);
+  }
+});
