@@ -1,5 +1,7 @@
 # Vydykhai Agent Bootstrap
 
+**Experimental source checkout.** Restrict this candidate to isolated evaluation workspaces. Pin this commit. Do not select a published update, start live orchestration or enable background services for this experiment. The ordinary setup instructions below describe the release channel.
+
 This file is for the coding agent, not the human. When a user asks to connect Vydykhai to the current project, own the technical setup end to end.
 
 The bootstrap request authorizes creation of a setup branch, framework install/update, validation, a setup commit or PR, Project State, a dedicated Framework Orchestrator, and the portable local Guard callback. When the user explicitly starts a project with no repository, it also authorizes preparation of a private Git-backed operating repo after owner/host confirmation. It does not authorize merge, public visibility, destructive overwrite, paid actions, production changes, or disclosure of private data.

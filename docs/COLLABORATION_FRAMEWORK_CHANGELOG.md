@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## Experimental branch • unreleased
+
+Resolve a unique worker step or an owned gap on the CLI. Name interrupted publication evidence. Deliver a source-bound product brief with task-specific response checks. Index coverage and sync identities. Keep the compatibility version and all independent and human gates. No field adoption or economy claim.
+
 ## 2.2.2 - 2026-12-10
 
 Retain the visible owner on resume, not the assumptions of the old assignment. Verify its actual kit, project base, context and delivery target before product work.

@@ -68,16 +68,17 @@ requires aligned product navigation; explicit `--compatibility legacy` is only
 for legacy preparation, not adoption. Already approved legacy packets stay readable.
 
 ## One ordinary path
-Agent-side command sequence (replace paths/identities with the actual task):
+For a new confirmed product package in this candidate, use brief. Existing read deliveries keep their original ack contract, with limited evidence. Never switch modes to bypass a rejection. Replace the sample identities and paths with the actual assignment. These commands illustrate separate decisions. Never run the block as a script.
 
 ```sh
 node scripts/vydykhai.mjs context-prepare plan --input package-product.json --output prepared
+# Only after the authorized owner reviews and approves the exact plan
 node scripts/vydykhai.mjs context-prepare confirm --output prepared --owner module-owner --decision approved
-node scripts/vydykhai.mjs context-prepare read --output prepared --worker bundle-worker
-node scripts/vydykhai.mjs context-prepare ack --output prepared --worker bundle-worker --evidence worker-evidence.txt
+# Only in the assigned worker
+node scripts/vydykhai.mjs context-prepare brief --output prepared --worker bundle-worker
+# Complete response.json before ack. Use next.args from the preceding response.
+node scripts/vydykhai.mjs context-prepare ack --output prepared --worker bundle-worker --evidence prepared/response.json
 node scripts/vydykhai.mjs context-run --input prepared/preflight.json
-node scripts/vydykhai.mjs context-run --input prepared/resume.json
-node scripts/vydykhai.mjs context-run --input prepared/accept.json
 ```
 
 1. `plan` writes the single authoritative plan and returns a derived `ownerView`:
@@ -94,14 +95,11 @@ node scripts/vydykhai.mjs context-run --input prepared/accept.json
    review records under its provenance. Those records are not invented additional
    independent reviews. Actual shared readback must succeed before the integration
    receipt and prepared capsule are written; no shared graph is edited.
-3. The assigned worker uses `read` to receive the actual context, then writes its
-   own readback evidence and calls `ack`. This is a distinct actor step, not an
-   automatic acknowledgment by the builder. Identity strings and pinned evidence
-   establish transport identity, not authentication or semantic understanding.
-4. The worker makes the intended Candidate change and uses `context-run` for the
-   declared action and verification. The example fix changes `entry.id` to
-   `entry.id.toLowerCase()` only for duplicate comparison. B1/B2 must remain valid
-   and N1 must pass. `VERIFIED` does not replace human acceptance.
+3. `brief` joins reviewed facts, purpose, exact obligations, scoped sources, module limits, editable files and examples. Read each source as evidence within the original lease. In the generated response file, fill each ITEM's concrete consequence and one discriminating check in `verify`. Preserve the binding. Name deferrals and decision owners. For a conflict, consult before proceeding. Reopening retains responses.
+4. `ack` binds this response to the workspace plan, worker and capsule. Missing, stale, empty or repeated boilerplate answers block. The check is structural. A person or reviewer still evaluates meaning and controls access. Use `next.args` only with the trusted installed entry. Preflight starts no task command.
+5. Under current authority, implement the scoped change. The example folds only the comparison key. `context-run --input prepared/resume.json` actually runs the declared action. Check the original lease, budget, approvals, host admission and prior effects first. Never retry an unknown effect. `context-run --input prepared/accept.json` runs the fixed verifier on the current Candidate. Preserve B1/B2 and pass N1. Route the verified evidence through existing Return and independent review. Product acceptance remains separate.
+
+Existing v1 readbacks remain supported. Their `read` delivery uses the former worker evidence file and does not attest structured coverage. Preserve that route for ongoing work. Neither route is a native sandbox or an authentication service. With structured readback and host disposition checks enrolled, context-run also validates the sole workerStep against the host route on command boundaries. Resume requires implement, acceptance requires verify. Standalone preflight can only check the declared packet. It cannot observe an external pause or authorize a command.
 
 Changed source meaning needs a new reviewed package in a fresh output directory; unchanged calls are reusable. Output collisions, crossed task packets, stale approvals, changed selected inputs and missing worker readback block. Preparation does not overwrite a previous packet or erase its pending state.
 

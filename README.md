@@ -14,7 +14,9 @@ Created and originally published by [Alexander Rozhnov / Александр Ро
 
 Current version: `2.2.2`
 
-Stable release on the release/2.x channel. Verify the release asset digest and use the trusted source installer.
+**Экспериментальная ветка на базе 2.2.2.** Применять только в отдельной тестовой копии. Идентификатор кандидата — полный SHA коммита. [Ревизия и архитектура](docs/design/executable-core.md) · [Пример исполнителя](docs/workflows/context-preparation.md#one-ordinary-path).
+
+Experimental candidate for isolated evaluation only. Pin the commit. The version denotes base compatibility. To exercise the installed CLI from a clean source checkout use Node 22 and `node --test --test-name-pattern="installed worker brief" tests/context-prepare.test.mjs`. For the released kit use the release/2.x channel.
 
 **Для установки скажите в чате:** «Установи или обнови фреймворк из этого архива в моём проекте. Включи локальную проверку при открытии и продолжении. Фоновый запуск оставь выключенным, если я раньше явно его не разрешил». Базовая проверка читает состояние проекта и его журнал Return, сохраняет отметки в проекте и сообщает только об изменениях. Для остановки скажите «Поставь Guard на паузу». Если среда запрашивает доверие к локальному hook, она показывает свой запрос. Без доступного hook проверка срабатывает на поддержанном входе продолжения фреймворка. Самостоятельное обнаружение при закрытом чате требует отдельного разрешения и проверенного системного адаптера.
 

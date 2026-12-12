@@ -4,7 +4,10 @@
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
 Preserve existing gates and activation limits. This branch is for isolated evaluation only.
-No version change, publication, project adoption or comparative result is implied.
+The branch implements in-memory indexes, single-step routing, interrupted publication diagnostics,
+structured brief delivery and isolated worker verification. See the linked acceptance commands.
+Source checks do not certify application, host enforcement, semantic understanding or whole-outcome savings.
+No version change, release, project adoption or comparative result is implied.
 
 ## 2.2.2: resume a visible owner on the accepted base
 
