@@ -97,7 +97,7 @@ Usage:
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
-  node scripts/vydykhai.mjs context-prepare <plan|confirm|read|ack|bind> --output <task-local-dir> ...
+  node scripts/vydykhai.mjs context-prepare <plan|confirm|brief|read|ack|bind> --output <task-local-dir> ...
   node scripts/vydykhai.mjs context-prepare estimate --input <cost-estimate.json>
   node scripts/vydykhai.mjs context-prepare measure --input <actual-context-usage.json>
   node scripts/vydykhai.mjs update [target-repo] [--from <framework-repo>] [--force] [--approve-transition <from-version>:<to-version>]
@@ -3460,7 +3460,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
 
   if (command === "context-prepare") {
     const result = await prepareContext(rest, { createReturnSync, parseDurableOutboxComment });
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result, null, rest[0] === "brief" ? 0 : 2));
     process.exitCode = result.status === "BLOCKED" ? 1 : 0;
     return;
   }

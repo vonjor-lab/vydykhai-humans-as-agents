@@ -3,11 +3,11 @@ import { access, lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { canonicalJson, sha256, compileExecutableBrief, checkPreparedContext } from "./memory-brief.mjs";
+import { checkWorkerResponse, canonicalJson, sha256, compileExecutableBrief, checkPreparedContext } from "./memory-brief.mjs";
 import { moduleAccessPolicy, moduleExampleIds } from "./module-access.mjs";
 import { prepareAlignment } from "./context-alignment.mjs";
 import { checkProductNavigation, productReferenceIds } from "./context-navigation.mjs";
-import { evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
+import { guideTask, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
 
 const CAPABILITY = "retained-progress-v1";
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -244,6 +244,7 @@ export async function runContextTransition(request, services = {}) {
     };
     const readArtifactHash = async reference => artifactHash(reference, await bytes(reference.path));
     const task = await pinned(request.task);
+    let guided = false;
     const checkDisposition = async () => {
       requireThat(services.routingRequired === undefined || typeof services.routingRequired === "boolean", "WORK_ROUTING_UNAVAILABLE");
       if (services.dispositionRequired !== true && services.routingRequired !== true &&
@@ -254,7 +255,14 @@ export async function runContextTransition(request, services = {}) {
       requireThat(decision?.work === task.id && decision.owner === task.owner &&
         decision.revision === request.task.sha256 && decision.action === "execute",
       "TASK_DISPOSITION_BINDING_MISMATCH");
-      requireThat(evaluateTaskDisposition(decision).status === "PASS", "TASK_DISPOSITION_HELD");
+      const disposition = guided ? guideTask(decision) : evaluateTaskDisposition(decision);
+      requireThat(disposition.status === "PASS", "TASK_DISPOSITION_HELD");
+      if (guided) {
+        const step = disposition.workerStep;
+        requireThat(step.route === "CHECK_ASSIGNED_STEP" &&
+          (request.operation !== "accept" || step.operation === "verify") &&
+          (request.operation !== "resume" || step.operation === "implement"), "WORKER_OPERATION_MISMATCH");
+      }
       if (services.routingRequired === true || Object.hasOwn(services, "readWorkRouting") ||
           decision.routingRequired === true || Object.hasOwn(decision, "routing")) {
         requireThat(text(services.orchestrator) && typeof services.readWorkRouting === "function", "WORK_ROUTING_UNAVAILABLE");
@@ -566,10 +574,22 @@ export async function runContextTransition(request, services = {}) {
     if (request.operation === "prepare") return { status: "PREPARED", operation: "prepare", enforcement: "reference", coverageBasis: basis, capsule, sourceReceipt, stats };
     requireThat(request.readback !== null, "WORKER_READBACK_REQUIRED");
     const readback = await pinned(request.readback);
-    schema(readback, "context.readback.v1", ["worker", "taskSha256", "capsuleSha256", "capability", "evidenceRef"]);
+    const structured = readback.schema === "context.readback.v2";
+    schema(readback, structured ? "context.readback.v2" : "context.readback.v1", ["worker", "taskSha256", "capsuleSha256", "capability", "evidenceRef"]);
     requireThat(readback.worker === task.owner && readback.taskSha256 === request.task.sha256 &&
       readback.capsuleSha256 === request.capsule.sha256 && readback.capability === CAPABILITY && ref(readback.evidenceRef), "WORKER_READBACK_MISMATCH");
-    requireThat(sha256(await bytes(readback.evidenceRef.path)) === readback.evidenceRef.sha256, "ARTIFACT_HASH_MISMATCH");
+    const evidence = await bytes(readback.evidenceRef.path);
+    requireThat(sha256(evidence) === readback.evidenceRef.sha256, "ARTIFACT_HASH_MISMATCH");
+    if (structured) {
+      requireThat(packetBinding && productCoverage === "SOURCE_BOUND_NOT_SEMANTIC_ACCEPTANCE", "WORKER_RESPONSE_SCOPE");
+      const code = checkWorkerResponse(task,packetBinding.plan.sha256,request.capsule.sha256,parse(evidence));
+      requireThat(!code, code);
+      basis.readback = "STRUCTURAL_READBACK_ONLY";
+      // Reuse the host's decision on enrolled tasks before preflight and at
+      // every subsequent command boundary. Offline checks grant no host rights.
+      guided = true;
+      await checkDisposition();
+    }
     if (request.operation === "preflight") return { status: "READY", operation: "preflight", enforcement: "reference",
       coverageBasis: basis, sourceReceipt, classificationBindings: snapshot.classificationBindings, sourceBodies: snapshot.sourceBodies,
       action: { ...task.action, cwd: await resolvePath(task.action.cwd, true) }, stats };

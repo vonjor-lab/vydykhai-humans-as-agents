@@ -539,3 +539,21 @@ export function checkPreparedContext(input = {}) {
   return { status: "READY", code: "OK", requiredAssertionIds: [...required].sort(),
     coverageBasis: "declared-source-snapshots", semanticTruth: "NOT_VERIFIED" };
 }
+
+// A worker supplies the implications, never digests, selectors or new permissions.
+// Bind to this workspace plan and its actual delivered capsule, including history.
+export function workerResponseForm(task, planSha256, capsuleSha256) {
+  const binding = sha256(canonicalJson({planSha256, capsuleSha256, worker:task.owner}));
+  return {binding, implications:Object.fromEntries(task.memory.items.map(item => [item.id, ""])), verify:""};
+}
+
+export function checkWorkerResponse(task, planSha256, capsuleSha256, data) {
+  const form = workerResponseForm(task, planSha256, capsuleSha256);
+  if (!ownKeysMatch(data, Object.keys(form)) || data.binding !== form.binding ||
+      !ownKeysMatch(data.implications, Object.keys(form.implications))) return "WORKER_RESPONSE_SCOPE";
+  const answers = [...Object.values(data.implications), data.verify];
+  if (answers.some(s => typeof s !== "string" || !s.trim() ||
+        /^(?:ok|ack|yes|done|none|pending|unknown|tbd|да|нет|готово|понятно|ок|[.\s…-]+)$/iu.test(s.trim())) ||
+      new Set(answers.map(s => s.trim())).size !== answers.length) return "WORKER_RESPONSE_INCOMPLETE";
+  return null;
+}

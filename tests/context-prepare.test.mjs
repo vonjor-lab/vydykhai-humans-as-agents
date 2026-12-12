@@ -1,4 +1,5 @@
 import test from "node:test";
+import { assignment } from "./assignment-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, cp, readFile, writeFile, rm, readdir, mkdir } from "node:fs/promises";
 import { tmpdir, hostname } from "node:os";
@@ -950,4 +951,88 @@ test("return authority cites the actual source event, not another page or stale 
   assert.ok(delivery.context.includes(permission), "the worker receives the exact scoped instruction");
   // The fixture models reviewed source provenance. It does not authenticate a
   // real user, grant host permissions or run a native messaging tool.
+});
+
+test("installed worker brief resolves task evidence, checks its response and preserves independent acceptance", async t => {
+  const w = await workspace(t,false,true);
+  const pkg = await w.json("package-product.json");
+  const plan = w.cli("context-prepare","plan","--input","package-product.json","--output","prepared");
+  assert.equal(plan.status,"PLAN_READY");
+  assert.equal(w.confirm().status,"PREPARED");
+  const brief = (worker="bundle-worker") => w.prepare("brief","--worker",worker);
+  assert.equal(brief("other").code,"PACKAGE_WORKER_MISMATCH");
+  const card = brief();
+  assert.equal(card.status,"DELIVERED", JSON.stringify(card));
+  assert.equal(card.executionAuthorized,false);
+  assert.deepEqual(card.candidateFiles,pkg.task.candidateFiles);
+  assert.equal(card.modules[0].facts.verified,"UNKNOWN");
+  assert.equal(card.modules[0].route,"assist");
+  assert.equal(card.modules[0].contact,"module-work");
+  assert.equal(card.sources.find(s=>s.for.includes("acceptance")).text,
+    pkg.navigation.references.find(r=>r.id===pkg.alignment.acceptanceRef).quote);
+  assert.equal(card.obligations,plan.ownerView.meaning);
+  assert.match(card.obligations,/CSV/);
+  assert.doesNotMatch(JSON.stringify(card),/Locate the approved boundary/);
+  assert.deepEqual(card.verification.added,["N1"]);
+  assert.equal(w.prepare("read","--worker","bundle-worker").code,"PACKAGE_OUTPUT_COLLISION");
+  const file=card.next.file, ack=()=>w.cli(...card.next.args), response=await w.json(file);
+  assert.equal(ack().code,"WORKER_RESPONSE_INCOMPLETE");
+  const complete = {...response, implications:{
+    "ITEM-0":"Retain sorted entries, labels and count at buildBundle.",
+    "ITEM-1":"Do not mark the enclosing workspace experiment accepted.",
+    "ITEM-2":"Reject duplicates with DUPLICATE_ID even for distinct labels.",
+    "ITEM-3":"Keep CSV deferred to the module owner.",
+    "ITEM-4":"Fold only comparison keys and report the correction before dependent work."
+  },verify:"Check B1, B2 and N1 from the public entry."};
+  await w.put(file,{...complete,binding:"stale"});
+  assert.equal(ack().code,"WORKER_RESPONSE_SCOPE");
+  await w.put(file,{...complete,implications:{"ITEM-0":"yes"}});
+  assert.equal(ack().code,"WORKER_RESPONSE_SCOPE");
+  await w.put(file,{...complete,verify:"ACK"});
+  assert.equal(ack().code,"WORKER_RESPONSE_INCOMPLETE");
+  await assert.rejects(readFile(path.join(w.root,"prepared/resume.json")),{code:"ENOENT"});
+  await w.put(file,complete);
+  assert.deepEqual(brief(),card);
+  assert.deepEqual(await w.json(file),complete);
+  const done=ack();
+  assert.equal(done.status,"ACKNOWLEDGED",JSON.stringify(done));
+  const ready=w.cli(...done.next.args);
+  assert.equal(ready.status,"READY",JSON.stringify(ready));
+  assert.equal(ready.coverageBasis.readback,"STRUCTURAL_READBACK_ONLY");
+  await assert.rejects(readFile(path.join(w.root,"actions.log")),{code:"ENOENT"});
+  const req = await w.json(done.resume);
+  const d = {boundary:"task-disposition",work:card.task,owner:card.worker,revision:req.task.sha256,
+    candidate:"candidate",plan:"plan",authority:"authority",ledger:"ledger",action:"execute",
+    pause:"CLEARED",effects:"RECONCILED",maxAttempts:2,maxEscalations:0,attempts:[],
+    budget:{unit:"steps",limit:3,spent:0,reserved:0,next:1,reviewReserve:1},
+    next:{hypothesis:"correct duplicate test",check:"N1",reason:"contract",escalated:false},
+    review:{required:false,triggers:[],basis:"local implementation only"}};
+  d.assignment=assignment(d);
+  d.routing={boundary:"work-routing",work:d.work,revision:d.revision,actor:d.owner,orchestrator:"manager",
+    purpose:"correct comparison",source:"brief",expectedOutput:"bundle",operation:"implement",evidenceNeed:"ready"};
+  const services={orchestrator:"manager",dispositionRequired:true,readTaskDisposition:async()=>d,readWorkRouting:async()=>d.routing};
+  const held=await runContextTransition(req,services);
+  assert.equal(held.code,"TASK_DISPOSITION_HELD");
+  assert.equal(held.stats.commands,0);
+  d.assignment.obligations.push({id:"N1",state:"READY",owner:d.owner,evidence:"scope"});
+  assert.equal((await runContextTransition(await w.json(done.preflight),services)).status,"READY");
+  d.routing.operation="verify";
+  const wrong=await runContextTransition(req,services);
+  assert.equal(wrong.code,"WORKER_OPERATION_MISMATCH");
+  assert.equal(wrong.stats.commands,0);
+  await assert.rejects(readFile(path.join(w.root,"actions.log")),{code:"ENOENT"});
+  await w.put(file,{...complete,verify:"changed after acknowledgement"});
+  assert.equal(w.run("resume").code,"ARTIFACT_HASH_MISMATCH");
+  await w.put(file,complete);
+  assert.equal(w.run("accept").code,"BEHAVIOR_MISMATCH");
+  await w.put("candidate.mjs",(await readFile(path.join(w.root,"candidate.mjs"),"utf8"))
+    .replace("const key = entry.id;","const key = entry.id.toLowerCase();"));
+  assert.equal(w.run("resume").status,"ACTION_COMPLETED");
+  assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
+  const verified=w.run("accept");
+  assert.equal(verified.status,"VERIFIED",JSON.stringify(verified));
+  assert.equal(verified.receipt.productAcceptance,"NOT_ESTABLISHED");
+  await w.put("product-plan.md","new decision");
+  assert.equal(w.run("resume").status,"BLOCKED");
+  assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
 });
