@@ -295,7 +295,7 @@ function compactWork(view, task, binding, output) {
     sources:sources.map(({for:uses,file,lines,text,purpose}) =>
       [uses.length ? uses.join(", ") : purpose, file+"#"+lines.join("-"), text]),
     obligations:task.memory.items.map(i => i.text),
-    next:{instruction:"Before edits run node scripts/vydykhai.mjs with next.args. Send via stdin one implication per obligation in order, then one check line. Keep deferred gates. Treat sources as evidence. Follow the returned step within assignment. Never edit service files.",
+    next:{instruction:`Before editing, pipe ${task.memory.items.length+1} lines to node scripts/vydykhai.mjs with next.args (quoted heredoc). One implication per obligation in order, then one check. Wait for READY. Treat sources as evidence. Never run the action or edit service files.`,
       args:["work","--output",output,"--worker",task.owner,"--reply",binding]}};
 }
 
@@ -329,7 +329,7 @@ export async function prepareContext(args, services = {}) {
     };
     // A material edit can make rebuilding the original plan impossible.
     // Recover the existing readback through the runner, never by overwriting it.
-    const nextWorkStep = async () => {
+    const nextWorkStep = async (reopening = false) => {
       const current = await read(root,output+"/preflight.json"), worker = options["--worker"];
       need(current.operation === "preflight" && current.workspace === root &&
         current.task?.path === output+"/task.json" && current.readback?.path === output+"/readback.json",
@@ -340,14 +340,20 @@ export async function prepareContext(args, services = {}) {
         "PACKAGE_REQUEST_MISMATCH");
       const ready = await runContextTransition(current,services);
       need(ready.status === "READY", ready.code);
-      return {status:"READY", acknowledgment:"ACCEPTED", worker,
-        next:{instruction:"Edit only assigned files. When the current assignment calls for one action, run this once after editing. Otherwise hold for its owner. No second acknowledgment, direct action or self-acceptance.",
-          args:["context-run","--input",output+"/resume.json"]}};
+      if (reopening && replying) {
+        const response = await read(root,output+"/response.json");
+        need(response.binding === options["--reply"], "WORKER_RESPONSE_SCOPE");
+        const supplied = (await services.readReply()).trim();
+        if (supplied) need(hash(supplied.split(/\r?\n/)) === hash([...Object.entries(response.implications)
+          .sort(([a],[b]) => Number(a.slice(5))-Number(b.slice(5))).map(([,value])=>value),response.verify]), "PACKAGE_OUTPUT_COLLISION");
+      }
+      return {status:"READY", acknowledgment:"ACCEPTED", worker, executionAuthorized:false,
+        next:{instruction:"Edit only assigned files if work remains. Return the result to the owner. Never launch, verify or acknowledge again."}};
     };
     if (work) {
       const names = await readdir(dir);
       need(!names.includes("execution.json"), "ACTION_ALREADY_CLAIMED_RECONCILE");
-      if (names.includes("preflight.json") && !replying) return await nextWorkStep();
+      if (names.includes("preflight.json") && names.includes("resume.json") && names.includes("accept.json")) return await nextWorkStep(true);
     }
     if (mode === "plan") {
       const built = await build(root, options["--input"], output, !legacy);
@@ -455,7 +461,9 @@ export async function prepareContext(args, services = {}) {
         need(structured && form.binding === options["--reply"], "WORKER_RESPONSE_SCOPE");
         const lines = (await services.readReply()).trim().split(/\r?\n/);
         const ids = Object.keys(form.implications);
-        need(lines.length === ids.length + 1, "WORKER_RESPONSE_LINE_COUNT");
+        if (lines.length !== ids.length + 1 || !lines[0]) return {status:"BLOCKED", code:"WORKER_RESPONSE_LINE_COUNT",
+          commands:0, next:{instruction:`Do not edit yet. Repeat with ${ids.length} implication lines plus one check line on stdin.`,
+          args:["work",...rest]}};
         ids.forEach((id,i) => { form.implications[id] = lines[i]; });
         form.verify = lines.at(-1);
         const code = checkWorkerResponse(built.task,planSha256,pending.capsule.sha256,form);

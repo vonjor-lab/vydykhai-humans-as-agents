@@ -245,10 +245,20 @@ export async function runContextTransition(request, services = {}) {
     };
     const readArtifactHash = async reference => artifactHash(reference, await bytes(reference.path));
     const task = await pinned(request.task);
-    let guided = false;
+    const candidateIdentity = async () => {
+      const files = [];
+      for (const f of [...task.candidateFiles].sort()) files.push({ path: f, sha256: sha256(await bytes(f)) });
+      return { kind: "declared-files", workspace: root, files, sha256: hash({ workspace: root, files }) };
+    };
+    // Only the host can supply a live decision. A prepared command, a reply
+    // and the existence of resume.json carry no launch authority.
+    let guided = false, guardedResume = false, grant;
+    const subject = async () => ({work:task.id, owner:task.owner, revision:request.task.sha256,
+      candidate:"sha256:"+(await candidateIdentity()).sha256, commandSha256:hash(task.action)});
+
     const checkDisposition = async () => {
       requireThat(services.routingRequired === undefined || typeof services.routingRequired === "boolean", "WORK_ROUTING_UNAVAILABLE");
-      if (services.dispositionRequired !== true && services.routingRequired !== true &&
+      if (!guardedResume && services.dispositionRequired !== true && services.routingRequired !== true &&
           !Object.hasOwn(services, "readWorkRouting") && !Object.hasOwn(services, "readTaskImpact")) return;
       requireThat(typeof services.readTaskDisposition === "function", "TASK_DISPOSITION_UNAVAILABLE");
       const decision = await services.readTaskDisposition({taskId:task.id, owner:task.owner,
@@ -256,6 +266,14 @@ export async function runContextTransition(request, services = {}) {
       requireThat(decision?.work === task.id && decision.owner === task.owner &&
         decision.revision === request.task.sha256 && decision.action === "execute",
       "TASK_DISPOSITION_BINDING_MISMATCH");
+      if (guardedResume) {
+        const current = await subject();
+        requireThat(decision.candidate === current.candidate && decision.next?.commandSha256 === current.commandSha256,
+          "ACTION_GRANT_MISMATCH");
+        const observed = {...current, authority:decision.authority};
+        if (grant) requireThat(hash(observed) === hash(grant), "ACTION_GRANT_CHANGED");
+        else grant = observed;
+      }
       let impact;
       if (Object.hasOwn(services, "readTaskImpact")) {
         requireThat(typeof services.readTaskImpact === "function", "TASK_IMPACT_UNAVAILABLE");
@@ -606,16 +624,18 @@ export async function runContextTransition(request, services = {}) {
       // Reuse the host's decision on enrolled tasks before preflight and at
       // every subsequent command boundary. Offline checks grant no host rights.
       guided = true;
+      guardedResume = once && request.operation === "resume";
       await checkDisposition();
     }
+    // A create task may not have a candidate yet. Never approve a missing file.
+    let actionSubject;
+    if (once && request.operation === "preflight") {
+      try { actionSubject = await subject(); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
     if (request.operation === "preflight") return { status: "READY", operation: "preflight", enforcement: "reference",
-      coverageBasis: basis, sourceReceipt, classificationBindings: snapshot.classificationBindings, sourceBodies: snapshot.sourceBodies,
+      ...(actionSubject ? {actionSubject} : {}), coverageBasis: basis, sourceReceipt, classificationBindings: snapshot.classificationBindings, sourceBodies: snapshot.sourceBodies,
       action: { ...task.action, cwd: await resolvePath(task.action.cwd, true) }, stats };
-    const candidateIdentity = async () => {
-      const files = [];
-      for (const f of [...task.candidateFiles].sort()) files.push({ path: f, sha256: sha256(await bytes(f)) });
-      return { kind: "declared-files", workspace: root, files, sha256: hash({ workspace: root, files }) };
-    };
     const actionBinding = hash({task:request.task,capsule:request.capsule,readback:request.readback,action:task.action});
     if (once) basis.replayProtection = "LOCAL_EXCLUSIVE_CLAIM";
     if (request.operation === "resume") {
@@ -637,6 +657,7 @@ export async function runContextTransition(request, services = {}) {
       // leaves an empty claim. Never clear it or retry automatically.
       let claim, result;
       if (once) admission.reserve = async () => {
+        requireThat(grant && grant.candidate === (await subject()).candidate, "ACTION_GRANT_MISMATCH");
         const parent = await resolvePath(dir,true);
         try { claim = await open(path.join(parent,"execution.json"),"wx",0o600); }
         catch (e) {
@@ -649,7 +670,9 @@ export async function runContextTransition(request, services = {}) {
         await recheck("DURING_ACTION", [task.module, task.memoryReview, request.capsule, request.readback, readback.evidenceRef]);
         if (once) {
           requireThat(claim && readCommandSuccess(result), "ACTION_PROOF_UNAVAILABLE");
-          await claim.writeFile(canonicalJson({actionBinding,candidate:(await candidateIdentity()).sha256,
+          const candidate = (await candidateIdentity()).sha256;
+          requireThat(grant.candidate === "sha256:"+candidate, "ACTION_CANDIDATE_CHANGED");
+          await claim.writeFile(canonicalJson({actionBinding,candidate,authority:grant.authority,
             output:result.stdoutSha256,status:"ACTION_COMPLETED"}));
           await claim.sync();
         }
@@ -666,7 +689,7 @@ export async function runContextTransition(request, services = {}) {
       if (!once) return;
       let proof;
       try { proof = await json(record); } catch { throw new ContextError("ACTION_COMPLETION_UNCONFIRMED"); }
-      requireThat(proof?.status === "ACTION_COMPLETED" && proof.actionBinding === actionBinding &&
+      requireThat(proof?.status === "ACTION_COMPLETED" && text(proof.authority) && proof.actionBinding === actionBinding &&
         proof.candidate === before.sha256 && digest(proof.output), "ACTION_COMPLETION_MISMATCH");
     };
     await checkExecution();

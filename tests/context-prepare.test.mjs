@@ -1072,7 +1072,9 @@ test("installed work accepts plain text, runs once and requires current action e
   const ready=reply(lines);
   assert.equal(ready.status,"READY",JSON.stringify(ready));
   assert.equal(ready.acknowledgment,"ACCEPTED");
-  assert.deepEqual(ready.next.args,["context-run","--input","prepared/resume.json"]);
+  assert.equal(ready.next.args,undefined);
+  assert.equal(ready.executionAuthorized,false);
+  assert.deepEqual(reply("").next,ready.next);
   assert.equal(reply(lines.replace("order","ordering")).code,"PACKAGE_OUTPUT_COLLISION");
   const fixed=(await readFile(path.join(w.root,"candidate.mjs"),"utf8")).replace(
     "const key = entry.id;","const key = entry.id.toLowerCase();");
@@ -1080,8 +1082,42 @@ test("installed work accepts plain text, runs once and requires current action e
   assert.deepEqual(w.cli("work","--output","prepared","--worker","bundle-worker"),ready);
   assert.equal(w.cli("work","--output","prepared","--worker","other").code,"PACKAGE_WORKER_MISMATCH");
   assert.equal(w.run("accept").code,"ACTION_COMPLETION_UNCONFIRMED");
+  assert.deepEqual(reply(lines),ready);
+  assert.deepEqual(reply(""),ready);
+  assert.equal(reply("",[...card.next.args.slice(0,-1),"f".repeat(64)]).code,"WORKER_RESPONSE_SCOPE");
+  // A stale A3 command and even an explicit local flag cannot grant a launch.
+  assert.equal(w.run("resume").code,"TASK_DISPOSITION_UNAVAILABLE");
+  const req=await w.json("prepared/resume.json");
+  const {work,owner,revision,candidate,commandSha256}=w.run("preflight").actionSubject;
+  const d={boundary:"task-disposition",work,owner,revision,candidate,plan:"plan",authority:"owner-approved-command",
+    ledger:"ledger",action:"execute",pause:"CLEARED",effects:"RECONCILED",maxAttempts:2,maxEscalations:0,attempts:[],
+    budget:{unit:"steps",limit:3,spent:0,reserved:0,next:1,reviewReserve:1},
+    next:{commandSha256,hypothesis:"check comparison",check:"N1",reason:"contract",escalated:false},
+    review:{required:false,triggers:[],basis:"local implementation only"}};
+  d.assignment=assignment(d);
+  d.assignment.obligations.push({id:"N1",state:"READY",owner,evidence:"scope"});
+  d.routing={boundary:"work-routing",work,revision,actor:owner,orchestrator:"manager",
+    purpose:"correct comparison",source:"brief",expectedOutput:"bundle",operation:"implement",evidenceNeed:"ready"};
+  const host={orchestrator:"manager",readTaskDisposition:async()=>d,readWorkRouting:async()=>d.routing};
+  const held=async (services,code)=>{
+    const r=await runContextTransition(req,services);
+    assert.equal(r.code,code,JSON.stringify(r));
+    assert.equal(r.stats.commands,0);
+    await assert.rejects(readFile(path.join(w.root,"prepared/execution.json")),{code:"ENOENT"});
+  };
+  await held({...host,readTaskDisposition:async()=>({...d,pause:"ACTIVE"})},"TASK_DISPOSITION_HELD");
+  await held({...host,readTaskDisposition:async()=>({...d,next:{...d.next,commandSha256:null}})},"ACTION_GRANT_MISMATCH");
+  await held({...host,readTaskDisposition:async()=>({...d,candidate:"stale"})},"ACTION_GRANT_MISMATCH");
+  let reads=0;
+  await held({...host,readTaskDisposition:async()=>++reads===1?d:{...d,pause:"ACTIVE"}},"TASK_DISPOSITION_HELD");
+  // Two independent host processes consume the same authorized assignment.
   const race=async()=>{
-    const proc=spawn(process.execPath,[cli,...ready.next.args],{cwd:w.root});
+    const proc=spawn(process.execPath,["--input-type=module","-e",`
+      import {runContextFile} from "./scripts/context-run.mjs";
+      const d=JSON.parse(process.argv[1]);
+      console.log(JSON.stringify(await runContextFile("prepared/resume.json",{
+        orchestrator:"manager",readTaskDisposition:async()=>d,readWorkRouting:async()=>d.routing})));
+    `,JSON.stringify(d)],{cwd:w.root});
     let body="";
     proc.stdout.on("data",chunk=>{body+=chunk;});
     await once(proc,"close");
@@ -1090,12 +1126,13 @@ test("installed work accepts plain text, runs once and requires current action e
   const results=await Promise.all([race(),race()]);
   assert.deepEqual(results.map(r=>r.code??r.status).sort(),["ACTION_ALREADY_CLAIMED_RECONCILE","ACTION_COMPLETED"]);
   assert.equal(w.run("accept").status,"VERIFIED");
-  assert.equal(w.run("resume").replayRequiresReconciliation,true);
+  assert.equal((await runContextTransition(req,host)).replayRequiresReconciliation,true);
   assert.equal(w.cli("work","--output","prepared","--worker","bundle-worker").code,"ACTION_ALREADY_CLAIMED_RECONCILE");
   await w.put("candidate.mjs",fixed+"\n");
   assert.equal(w.run("accept").code,"ACTION_COMPLETION_MISMATCH");
+  await w.put("candidate.mjs",fixed);
   await w.put("prepared/execution.json","");
   assert.equal(w.run("accept").code,"ACTION_COMPLETION_UNCONFIRMED");
-  assert.equal(w.run("resume").code,"ACTION_ALREADY_CLAIMED_RECONCILE");
+  assert.equal((await runContextTransition(req,host)).code,"ACTION_ALREADY_CLAIMED_RECONCILE");
   assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
 });
