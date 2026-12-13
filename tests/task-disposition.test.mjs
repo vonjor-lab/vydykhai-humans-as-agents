@@ -8,19 +8,8 @@ import path from "node:path";
 import { evaluateTaskDisposition, evaluateWorkRouting } from "../scripts/task-continuity.mjs";
 import { runContextTransition } from "../scripts/context-run.mjs";
 import { fixture } from "./context-fixture.mjs";
-import { assignment } from "./assignment-fixture.mjs";
+import { assignment, dispositionFixture as receipt } from "./assignment-fixture.mjs";
 import { evaluateProductionContinuation, readProductionContinuation, evaluateLeaseActivity, readLeaseActivityScope } from "../scripts/vydykhai.mjs";
-const receipt = () => { const r = {boundary:"task-disposition",work:"task",owner:"owner",revision:"revision",
-  candidate:"candidate",plan:"plan",authority:"authority",ledger:"ledger",action:"execute",
-  pause:"CLEARED",effects:"RECONCILED",authors:["worker"],maxAttempts:3,maxEscalations:1,attempts:[],
-  budget:{unit:"tokens",limit:1000,spent:10,reserved:0,next:100,reviewReserve:100},
-  next:{hypothesis:"changed",check:"check",reason:"facts",escalated:false},
-  review:{required:true,triggers:["no-progress"],basis:"source",dispatch:"dispatch",
-    verdict:{id:"verdict",reviewer:"reviewer",evidence:"originals",work:"task",revision:"revision",
-      candidate:"candidate",plan:"plan",ledger:"ledger",decision:"CORRECT",gap:"missing dependency",check:"check"},
-    application:{verdict:"verdict",owner:"owner",evidence:"applied"}}};
-  r.assignment=assignment(r); return r; };
-
 const unsuccessful = id => ({id,hypothesis:"different-"+id,evidence:"original-"+id,outcome:"failed",escalated:false});
 const received = r => ({...r.review.dispatch,work:r.work,revision:r.revision,candidate:r.candidate,
   status:"RECEIVED",evidence:"reviewer's observed intake"});

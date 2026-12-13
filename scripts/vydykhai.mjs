@@ -93,7 +93,8 @@ Usage:
   node scripts/vydykhai.mjs memory-brief-validate --envelope <brief-envelope.json> --receipt <application-receipt.json>
   node scripts/vydykhai.mjs memory-storage plan --input <current-graph> --candidate <next-graph> --limit <number|unknown> --unit <utf8-bytes|unicode-points|utf16-units>
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
-  node scripts/vydykhai.mjs memory-recall --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
+  node scripts/vydykhai.mjs action-receipt --input <task-disposition.json> [--graph <current-graph>]
+  node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
@@ -3626,9 +3627,17 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const acceptedAssignment = flags.codexSpawn && flags.receipt
       ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : null;
     const workerActivity = flags.codexSpawn && flags.activity ? JSON.parse(await readFile(path.resolve(flags.activity),"utf8")) : null;
+    let impactRoute;
+    if (input?.boundary === "task-disposition" && flags.graph && input.action !== "halt") {
+      const pin = input.assignment?.impact;
+      const {memoryRecallCommand} = await import("./memory-route.mjs");
+      impactRoute = await memoryRecallCommand(["--impact", "--graph", flags.graph, "--request", pin?.request,
+        ...(Array.isArray(pin?.scope) ? ["--scope", pin.scope.join(",")] : [])],
+        {validateGraph:validateMemoryGraph, manifest:await loadManifest(SCRIPT_ROOT)});
+    }
     const result = input?.boundary === "storage-write" ? await checkWriteCapacity(input, flags.receipt && await readJson(path.resolve(flags.receipt)))
       : input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
-      : input?.boundary === "task-disposition" ? guideTask(input, flags.receipt && parseContextJson(await readFile(path.resolve(flags.receipt)))) : evaluateResumeReceipt(input);
+      : input?.boundary === "task-disposition" ? guideTask(input, flags.receipt && parseContextJson(await readFile(path.resolve(flags.receipt))), impactRoute) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;
     return;

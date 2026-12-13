@@ -1,3 +1,4 @@
+import {dispositionFixture} from "./assignment-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, mkdtemp, mkdir, writeFile, rm, realpath} from "node:fs/promises";
@@ -904,4 +905,177 @@ test("partial wording suggests a boundary without claiming a match", () => {
   assert.deepEqual(result.roots, []);
   assert.ok(result.suggestions.some(a => a.name.toLowerCase().includes("supplier offer")));
   assert.equal(result.admission, "NOT_GRANTED");
+});
+
+function impactGraph() {
+  const anchors = {INVOICE:"CONTRACT", ARCHIVE:"OPERATION", HISTORY:"JOURNEY", REPORT:"CAPABILITY",
+    EXPORT:"MODULE", AUDIT:"OPERATION", SIDE:"OPERATION", SHARED:"DATA"};
+  const rows = Object.entries(anchors).map(([id,kind]) =>
+    `| ENT-${id} | ${kind} | ${id} | public | contract: public/${id}.md; implementation: private/${id}/ | source |`);
+  const g = graph([node("MEM-ARCHIVE","INVARIANT","ENT-ARCHIVE","An approved snapshot can bypass the live date check",
+    {Avoid:"Never bypass account isolation",Verify:"Expired approved snapshot visible only to its own account"}),
+    node("MEM-HISTORY","REQUIREMENT","ENT-HISTORY","Preserve previous public exports")])
+    .replace("Declared anchors: 5","Declared anchors: "+(5+rows.length))
+    .replace("## Entity Routes",[...rows,"## Entity Routes"].join("\n"))
+    .replace("## Pending Memory Events",Object.keys(anchors).map(id =>
+      `| ${id} | v1 | ENT-${id} | none | EVIDENCE_ONLY | public fixture | checked |`).join("\n")+"\n## Pending Memory Events");
+  return addRoutes(g, [
+    ["ENT-ARCHIVE","consumes","ENT-INVOICE"], ["ENT-DOWNSTREAM","produces","ENT-INVOICE"],
+    ["ENT-ARCHIVE","part-of","ENT-REPORT"], ["ENT-HISTORY","depends-on","ENT-REPORT"],
+    ["ENT-ARCHIVE","depends-on","ENT-EXPORT"], ["ENT-AUDIT","depends-on","ENT-ARCHIVE"],
+    ["ENT-AUDIT","depends-on","ENT-EXPORT"], ["ENT-DOWNSTREAM","consumes","ENT-SHARED"],
+    ["ENT-SIDE","consumes","ENT-SHARED"], ["ENT-SIDE","part-of","ENT-HISTORY"],
+    ["ENT-SIDE","depends-on","ENT-EXPORT"]
+  ]).replace("consumes | ENT-INVOICE | fixture","consumes | ENT-INVOICE | exact approved flag permits history");
+}
+
+test("change impact follows successive consumers, retained journeys and prerequisites without sibling spill", () => {
+  const g=impactGraph();
+  assert.deepEqual(validateMemoryGraph(g,manifest,{inspectionOnly:true}),[]);
+  const read=deriveMemoryRoute(g,"quotation");
+  assert.equal(read.impact,undefined);
+  assert.ok(!read.items.some(n=>n.id==="MEM-ARCHIVE"));
+  const r=deriveMemoryRoute(g,"quotation",{impact:true});
+  assert.equal(r.status,"RECALL_CANDIDATE",JSON.stringify(r.gaps));
+  for (const id of ["ENT-INVOICE","ENT-ARCHIVE","ENT-HISTORY","ENT-EXPORT","ENT-AUDIT","MEM-ARCHIVE","MEM-HISTORY"])
+    assert.ok(r.impact.required.includes(id),id);
+  assert.doesNotMatch(JSON.stringify(r),/ENT-SIDE|ENT-OTHER/);
+  assert.equal(r.items.find(n=>n.id==="MEM-ARCHIVE").avoid,"Never bypass account isolation");
+  assert.ok(r.routes.some(row=>row.qualification.includes("approved flag")));
+  const hints=deriveMemoryRoute(g,"reconcile inventory and quotation",{scope:["ENT-QUOTE"],impact:true});
+  assert.deepEqual(hints.impact.reuse,[{id:"ENT-OTHER",name:"inventory"}]);
+  assert.deepEqual(r.impact.required,hints.impact.required);
+  const sameOutput=deriveMemoryRoute(addRoutes(g,[["ENT-OTHER","produces","ENT-INVOICE"]]),"quotation",{impact:true});
+  assert.deepEqual(sameOutput.impact.reuse,[{id:"ENT-OTHER",name:"inventory",produces:["ENT-INVOICE"]}]);
+  assert.deepEqual(sameOutput.impact.required,r.impact.required);
+  assert.ok(!sameOutput.contracts.some(c=>c.anchor==="ENT-OTHER"));
+  const reverse=deriveMemoryRoute(g,"invoice projection",{impact:true});
+  assert.ok(reverse.routes.some(r=>r.from==="ENT-QUOTE" && r.relation==="produces"));
+  assert.ok(!reverse.impact.required.includes("ENT-QUOTE"));
+  const loop=deriveMemoryRoute(addRoutes(g,[["ENT-AUDIT","produces","ENT-DATA"]]),"quotation",{impact:true});
+  assert.deepEqual(loop.impact.required,r.impact.required);
+  const gap=deriveMemoryRoute(g.replace("ENT-EXPORT | none | EVIDENCE_ONLY","ENT-EXPORT | none | PARTIAL"),
+    "quotation",{impact:true});
+  assert.equal(gap.status,"NEEDS_DISCOVERY");
+  assert.equal(deriveMemoryRoute(g,"quotation",{impact:true,maxBytes:500}).reason,"RECALL_PACKET_TOO_LARGE");
+});
+
+test("ordinary impact CLI catches omitted consumer, carries receiver checks and reopens stale acceptance without a v3 package", async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"impact-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const src=path.resolve("scripts/vydykhai.mjs");
+  const installed=spawnSync(process.execPath,[src,"install",dir],{cwd:dir,encoding:"utf8"});
+  assert.equal(installed.status,0,installed.stderr || installed.stdout);
+  const cli=path.join(dir,"scripts/vydykhai.mjs");
+  const run=(expected,...args)=>{
+    const p=spawnSync(process.execPath,[cli,...args],{cwd:dir,encoding:"utf8"});
+    assert.equal(p.status,expected,p.stderr||p.stdout);
+    return JSON.parse(p.stdout);
+  };
+  const g=impactGraph();
+  await writeFile(path.join(dir,"graph.md"),g);
+  const graphArgs=["--graph","graph.md"];
+  const {impact}=run(0,"memory-recall","--impact",...graphArgs,"--request","quotation");
+  const v=dispositionFixture();
+  const assess=async(code,args=graphArgs)=>{
+    await writeFile(path.join(dir,"input.json"),JSON.stringify(v));
+    return run(code,"action-receipt","--input","input.json",...args);
+  };
+  const local={id:"quote",owner:"producer",state:"DONE",evidence:"retained quote",covers:["ENT-QUOTE"]};
+  v.assignment.obligations=[local];
+  v.assignment.impact=impact.binding;
+  v.action="accept"; v.acceptanceEvidence="local proof"; v.review.verdict.decision="ACCEPT";
+  const missing=await assess(2);
+  assert.equal(missing.productAccepted,false);
+  assert.ok(missing.missing.includes("MEM-ARCHIVE"));
+  const check={id:"history",owner:v.owner,state:"READY",evidence:"consumer test",covers:missing.missing};
+  v.assignment.obligations.push(check);
+  assert.deepEqual((await assess(2)).remaining,[{id:"history",owner:"owner",state:"READY"}]);
+  const execute=dispositionFixture();
+  execute.assignment=v.assignment;
+  execute.routing={boundary:"work-routing",work:v.work,revision:v.revision,actor:v.owner,orchestrator:"manager",
+    purpose:"correct public output",source:"brief",expectedOutput:"observed example",operation:"implement",evidenceNeed:"ready"};
+  // Give the worker only its receiving operation. Signal origin and the
+  // governing rule must arrive even when their proof belongs to a peer.
+  execute.assignment=structuredClone(v.assignment);
+  execute.assignment.obligations[1].covers=["ENT-ARCHIVE"];
+  execute.assignment.obligations[0].covers=impact.required.filter(id=>id!=="ENT-ARCHIVE");
+  await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
+  const step=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
+  assert.equal(step.obligation,"history");
+  assert.deepEqual(step.impact.covers,["ENT-ARCHIVE"]);
+  assert.ok(step.impact.handoffs.some(r=>r.relation==="produces" && r.from==="ENT-DOWNSTREAM"));
+  assert.match(JSON.stringify(step.impact),/approved flag/);
+  assert.doesNotMatch(JSON.stringify(step.impact),/MEM-RATE|ENT-OTHER/);
+  assert.match(JSON.stringify(step.impact),/Never bypass account isolation/);
+  execute.assignment.obligations[1].covers=["ENT-EXPORT"];
+  execute.assignment.obligations[0].covers=impact.required.filter(id=>id!=="ENT-EXPORT");
+  await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
+  const moduleStep=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
+  assert.match(JSON.stringify(moduleStep.impact),/approved flag/);
+  assert.doesNotMatch(JSON.stringify(moduleStep.impact),/ENT-SIDE/);
+  check.state="DONE"; check.evidence="retained and new consumer examples";
+  // Completing the graph's own list alone is insufficient.
+  assert.equal((await assess(2)).productAccepted,false);
+  const proof={work:v.work,revision:v.revision,authority:v.authority,candidate:v.candidate,
+    request:"quotation",outcomes:[
+      {producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",observed:"invoice",preserved:"old total"},
+      {producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE",observed:"archive",preserved:"other owner excluded"}
+    ]};
+  const checked=[...graphArgs,"--receipt","proof.json"];
+  const observe=async value=>writeFile(path.join(dir,"proof.json"),JSON.stringify(value));
+  await observe({...proof,candidate:"stale"});
+  assert.equal((await assess(2,checked)).productAccepted,false);
+  await observe(proof);
+  assert.equal((await assess(0,checked)).productAccepted,true);
+  // An unrelated but valid root should not certify the promised route.
+  const wrong=run(0,"memory-recall","--impact",...graphArgs,"--request","quotation","--scope","ENT-OTHER").impact;
+  v.assignment.impact=wrong.binding;
+  v.assignment.obligations=[{...local,covers:wrong.required}];
+  assert.equal((await assess(2,checked)).productAccepted,false);
+  v.assignment.impact=impact.binding;
+  v.assignment.obligations=[local,check];
+  // Remove only the handoff. Even a fresh graph pin and perfect local
+  // coverage cannot certify the outcome independently required by the owner.
+  const broken=g.replace(/^\| ENT-ARCHIVE \| consumes .*\n/m,"").replace(/^Declared routes: (\d+)$/m,
+    (_,n)=>"Declared routes: "+(Number(n)-1));
+  await writeFile(path.join(dir,"graph.md"),broken);
+  const short=run(0,"memory-recall",...graphArgs,"--impact","--request","quotation").impact;
+  const full=structuredClone(v.assignment);
+  v.assignment.impact=short.binding;
+  v.assignment.obligations=[{...local,covers:short.required}];
+  assert.deepEqual((await assess(2,checked)).missing,[{producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE"}]);
+  v.assignment.impact=impact.binding;
+  v.assignment.obligations=[local,check];
+  assert.deepEqual(v.assignment,full);
+  await writeFile(path.join(dir,"graph.md"),g);
+  check.covers.push("ENT-OTHER");
+  assert.equal((await assess(2,checked)).productAccepted,false);
+  check.covers.pop();
+  check.state="WAITING"; check.resumeWhen="release reaches the receiver";
+  assert.equal((await assess(2)).remaining[0].resumeWhen,check.resumeWhen);
+  check.state="DONE"; delete check.resumeWhen;
+  assert.equal((await assess(2,[])).productAccepted,false);
+  await writeFile(path.join(dir,"graph.md"),g.replace("event-2","event-3"));
+  assert.equal((await assess(2)).ownerNext,"RECONCILE_IMPACT");
+  delete v.assignment.impact;
+  assert.equal((await assess(2)).productAccepted,false);
+});
+
+test("change target survives an exact preservation clause and literal commitments remain live",()=>{
+  const g=impactGraph().replace("quotation / supplier offer","расчёт предложения / quotation")
+    .replace("| inventory | unrelated", "| учёт остатков / inventory | unrelated");
+  const scope=deriveMemoryRoute(g,"В расчёте предложения исправь вывод. Не меняй учёт остатков.",{impact:true});
+  assert.deepEqual(scope.roots,["ENT-QUOTE"]);
+  assert.ok(scope.impact.required.includes("ENT-ARCHIVE"));
+  assert.ok(!scope.impact.required.includes("ENT-OTHER"));
+  assert.deepEqual(scope.impact.preserve,["Не меняй учёт остатков"]);
+  const reversed=deriveMemoryRoute(g,"Не меняй учёт остатков, а в расчёте предложения исправь вывод.",{impact:true});
+  assert.deepEqual(reversed.roots,scope.roots);
+  assert.deepEqual(reversed.impact.preserve,scope.impact.preserve);
+  const clause=deriveMemoryRoute(g,"Do not change inventory.",{impact:true});
+  assert.equal(clause.index,undefined);
+  assert.equal(clause.status,"NEEDS_DISCOVERY");
+  const retained=deriveMemoryRoute(g,"quotation. Preserve next consumer.",{impact:true});
+  assert.ok(retained.items.some(n=>n.id==="MEM-RETURN"));
 });

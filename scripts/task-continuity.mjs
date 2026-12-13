@@ -271,7 +271,9 @@ export function evaluateCurrentAssignment(v) {
     return result("UNVERIFIED", "owned remaining obligations required", pause);
   }
   if (v.action === "accept" && a.obligations.some(o => o.state !== "DONE")) {
-    return result("UNVERIFIED", "accepted closure cannot leave assignment obligations open", pause);
+    return {...result("UNVERIFIED", "accepted closure cannot leave assignment obligations open", pause),
+      remaining:a.obligations.filter(o => o.state !== "DONE").map(({id,owner,state,resumeWhen})=>
+        ({id,owner,state,...(state === "WAITING" ? {resumeWhen} : {})}))};
   }
   if (v.action === "handoff" && a.obligations.some(o => o.owner === v.owner && o.state === "READY")) {
     return result("UNVERIFIED", "apply available outcomes and ready owner work before handoff", pause);
@@ -280,7 +282,7 @@ export function evaluateCurrentAssignment(v) {
 }
 
 // Validate a projection of the existing task ledger, not a new ledger or authority.
-export function evaluateTaskDisposition(v, reviewReadback) {
+export function evaluateTaskDisposition(v, reviewReadback, route) {
   const result = (status, reason) => ({status, reason, replayAuthorized:false,
     assurance:"DECLARED_EVIDENCE_ONLY", productAccepted:status === "PASS" && v?.action === "accept"});
   const hold = reason => result("UNVERIFIED", reason);
@@ -290,8 +292,48 @@ export function evaluateTaskDisposition(v, reviewReadback) {
   if (v.action === "halt") return result("HELD", "stop requires no independent permission; product remains open");
   if (v.effects !== "RECONCILED") return result("OUTCOME_UNKNOWN", "reconcile effects; no replay or accepted closure");
   const assignment = evaluateCurrentAssignment(v);
-  if (assignment.status !== "PASS") return hold(assignment.reason);
+  if (assignment.status !== "PASS") return assignment.remaining && assignment.pause === "CLEARED" ?
+    {...hold(assignment.reason),remaining:assignment.remaining,ownerNext:"RECONCILE_OBLIGATIONS"} : hold(assignment.reason);
   if (v.pause !== "CLEARED") return result("HELD", "human pause or unresolved authority");
+  // The host supplies a fresh recall separately. An assignment cannot specify
+  // its own list of required consumers. A single proof can cover many links.
+  const a = v.assignment;
+  if (route !== undefined || (object(reviewReadback) && Object.hasOwn(reviewReadback,"outcomes")) || Object.hasOwn(a,"impact") || a.obligations.some(o => Object.hasOwn(o,"covers"))) {
+    const pin = a.impact, current = route?.impact?.binding;
+    const gap = (reason, missing) => ({...hold(reason), ownerNext:"RECONCILE_IMPACT",
+      ...(missing ? {missing} : {})});
+    if (route?.status !== "RECALL_CANDIDATE" || !Array.isArray(route.anchors) || !Array.isArray(route.items) || !Array.isArray(route.routes) ||
+        !current || !keys(pin,["request","scope","graphSha256"]) ||
+        pin.graphSha256 !== route.graphSha256 || pin.graphSha256 !== current.graphSha256 || pin.request !== current.request ||
+        JSON.stringify(pin.scope) !== JSON.stringify(current.scope) ||
+        !Array.isArray(route.impact.required) || !route.impact.required.length)
+      return gap("rebuild change impact from the current graph and resolve coverage gaps");
+    const required = new Set(route.impact.required), covered = new Set();
+    for (const o of a.obligations) {
+      if (!Object.hasOwn(o,"covers")) continue;
+      if (!Array.isArray(o.covers) || !o.covers.length || new Set(o.covers).size !== o.covers.length || o.covers.some(id => !required.has(id)))
+        return gap("coverage outside this impact route");
+      for (const id of o.covers) covered.add(id);
+    }
+    const missing = [...required].filter(id => !covered.has(id));
+    if (missing.length) return gap("assign missing consumer checks or justify preservation with evidence", missing);
+    if (v.action === "accept") {
+      // Receiver-side observations come separately from the owner-approved
+      // outcomes, never from reachability or the worker's covers list.
+      const proof = reviewReadback;
+      if (!object(proof) || !["work","revision","candidate","authority"].every(k => proof[k] === v[k]) ||
+          proof.request !== pin.request || !Array.isArray(proof.outcomes) || !proof.outcomes.length ||
+          !proof.outcomes.every(o => object(o) && ["producer","input","consumer","observed","preserved"].every(k=>text(o[k])) &&
+            o.observed !== o.preserved))
+        return gap("supply the current independent outcome checks from the accepted brief");
+      const edges = new Set(route.routes.map(r => JSON.stringify([r.from,r.relation,r.to])));
+      const lost = proof.outcomes.filter(o => !required.has(o.consumer) || !required.has(o.input) ||
+        !edges.has(JSON.stringify([o.producer,"produces",o.input])) ||
+        !edges.has(JSON.stringify([o.consumer,"consumes",o.input])));
+      if (lost.length) return gap("promised handoff missing from change impact",
+        lost.map(({producer,input,consumer})=>({producer,input,consumer})));
+    }
+  }
   const b = v.budget;
   if (!object(b) || !["limit","spent","reserved","next","reviewReserve"].every(k =>
       Number.isSafeInteger(b[k]) && b[k] >= 0) || b.limit === 0 || !text(b.unit)) return hold("complete task budget unavailable");
@@ -467,10 +509,30 @@ export function evaluateTaskIdentity(value, { work, context, turnId } = {}) {
     `current assignment mismatch: ${changed.join(", ")}`);
 }
 
+// Keep both public ends of a transfer together even when another owner
+// verifies one end. The assignment alone determines writable scope.
+function workerImpact(route, covers) {
+  const focus = new Set(covers);
+  for (const n of route.items) if (focus.has(n.id)) for (const id of n.about) focus.add(id);
+  // An owner may receive the implementing module instead of an operation id.
+  // Limit expansion to already affected operations, never all module siblings.
+  const modules = new Set(route.anchors.filter(a => a.kind === "MODULE" && focus.has(a.id)).map(a => a.id));
+  const affected = new Set(route.impact.required);
+  for (const r of route.routes) {
+    if (r.relation === "depends-on" && modules.has(r.to) && affected.has(r.from)) focus.add(r.from);
+  }
+  const links = route.routes.filter(r => r.relation === "produces" || r.relation === "consumes");
+  const transfers = new Set(links.filter(r => focus.has(r.from) || focus.has(r.to)).map(r => r.to));
+  const handoffs = links.filter(r => transfers.has(r.to));
+  for (const {from,to} of handoffs) { focus.add(from); focus.add(to); }
+  return {covers, check:route.impact.check, handoffs,
+    items:route.items.filter(n => focus.has(n.id) || n.about.some(id => focus.has(id)))};
+}
+
 // Worker-facing projection of the existing disposition. Never convert a verdict,
 // incomplete assignment or list order into an instruction to run a command.
-export function guideTask(task, reviewReadback) {
-  const d = evaluateTaskDisposition(task, reviewReadback);
+export function guideTask(task, reviewReadback, route) {
+  const d = evaluateTaskDisposition(task, reviewReadback, route);
   const stop = (route, reason = d.reason) => ({
     ...d, status: d.status === "PASS" ? "HELD" : d.status, reason,
     workerStep: {route, executionAuthorized: false}
@@ -509,6 +571,7 @@ export function guideTask(task, reviewReadback) {
   // escalation limits, cumulative attempts and the whole remaining allowance.
   return {...d, workerStep: {...identity, route: "CHECK_ASSIGNED_STEP",
     obligation: ready[0].id, basis: ready[0].evidence, operation: routing.operation,
+    ...(ready[0].covers ? {impact:workerImpact(route,ready[0].covers)} : {}),
     purpose: routing.purpose, source: routing.source, deliver: routing.expectedOutput,
     hypothesis: next.hypothesis, check: next.check, reason: next.reason,
     ...(task.review.required ? {correction: task.review.verdict.gap} : {}),
