@@ -30,7 +30,7 @@ import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.m
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
+import { publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -2799,6 +2799,28 @@ export function evaluateLeaseActivity(content, activity, { now = Date.now(), max
 function memoryGraphVersion(content) {
   const matches = [...content.matchAll(/<!-- vydykhai:project-memory-graph v(\d+) -->/g)];
   return matches.length === 1 ? Number(matches[0][1]) : null;
+}
+
+// One-owner proposal only. The owner approves the scope before dispatch.
+// Never overwrite an existing assignment or silently narrow an ambiguous hit.
+export function prepareImpact(task, graph, readback) {
+  const a = task?.assignment, request = readback?.request;
+  const gap = reason => ({status:"UNVERIFIED",owner:task?.owner,reason});
+  if (task?.action !== "execute" || !a || a.impact || a.outcomes !== undefined ||
+      a.obligations?.length !== 1 || a.obligations[0]?.owner !== task.owner || a.obligations[0].covers)
+    return gap("resolve existing scope or multiple owners");
+  let route = deriveMemoryRoute(graph,request,{impact:true});
+  if (route.reason === "NO_ANCHOR_MATCH" && readback.entry)
+    route = deriveMemoryRoute(graph,request,{impact:true,scope:[readback.entry]});
+  if (route.status !== "RECALL_CANDIDATE") return gap(route.gaps?.[0] ?? route.reason ?? route.code);
+  const assignment = {...a,impact:route.impact.binding,
+    obligations:[{...a.obligations[0],covers:route.impact.required}]};
+  const proposed = {...task,assignment};
+  assignment.outcomes = publicTransfers(proposed,readback);
+  if (!assignment.outcomes) return gap("restore current public examples and controls");
+  const check = guideTask(proposed,readback,route);
+  if (check.status !== "PASS") return check;
+  return {status:"PROPOSED",assignment,executionAuthorized:false};
 }
 
 export function validateMemoryGraph(content, manifest, {inspectionOnly = false} = {}) {

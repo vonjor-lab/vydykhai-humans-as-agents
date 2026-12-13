@@ -295,7 +295,7 @@ export async function runContextTransition(request, services = {}) {
           binding:decision.assignment?.impact});
         requireThat(impact, "TASK_IMPACT_UNAVAILABLE");
       }
-      const disposition = (guided ? guideTask : evaluateTaskDisposition)(decision, undefined, impact);
+      const disposition = (guided ? guideTask : evaluateTaskDisposition)(decision, impact?.readback, impact);
       requireThat(disposition.status === "PASS", "TASK_DISPOSITION_HELD");
       if (guided) {
         const step = disposition.workerStep;

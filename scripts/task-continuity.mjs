@@ -286,6 +286,26 @@ export function evaluateCurrentAssignment(v) {
 const transferKey = row => JSON.stringify([row.producer,row.input,row.consumer]);
 const transfer = row => object(row) && ["producer","input","consumer"].every(k => text(row[k]));
 const triple = ({producer,input,consumer}) => ({producer,input,consumer});
+// Adapt public integration fixtures independently of the graph and brief.
+// Compare the keys of BOTH observations, including explicit refusal/absence.
+export function publicTransfers(v, proof) {
+  const cases = proof?.contract;
+  if (!object(proof) || !["work","revision","candidate","authority"].every(k => proof[k] === v[k]) ||
+      proof.request !== v.assignment.impact?.request || !Array.isArray(cases) || !cases.length || cases.length > 128)
+    return;
+  const rows = [];
+  for (const c of cases) {
+    if (!object(c) || !object(c.expected) || !object(c.absent) ||
+        !Object.keys(c.expected).length || Object.keys(c.expected).length !== Object.keys(c.absent).length) return;
+    const {producer,input,signal,given,control,source} = c;
+    for (const [consumer,expected] of Object.entries(c.expected)) {
+      if (!Object.hasOwn(c.absent,consumer) || rows.length >= 128) return;
+      rows.push({producer,input,consumer,signal,given,control,source,expected,absent:c.absent[consumer]});
+    }
+  }
+  return rows;
+}
+
 function checkTransfers(expected, route, required, gap) {
   if (!Array.isArray(expected) || !expected.length ||
       !expected.every(o => transfer(o) && ["source","signal","given","expected","control","absent"].every(k=>text(o[k])) &&
@@ -360,16 +380,16 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
   if (v.action === "accept" && !Array.isArray(a.outcomes))
     return {...hold("restore the approved local or cross-module boundary"),ownerNext:"RECONCILE_IMPACT"};
   if ((Object.hasOwn(a,"outcomes") && (!Array.isArray(a.outcomes) || a.outcomes.length)) ||
-      route !== undefined || (object(reviewReadback) && Object.hasOwn(reviewReadback,"outcomes")) || Object.hasOwn(a,"impact") || a.obligations.some(o => Object.hasOwn(o,"covers"))) {
+      route !== undefined || (object(reviewReadback) && (Object.hasOwn(reviewReadback,"outcomes") || Object.hasOwn(reviewReadback,"contract"))) || Object.hasOwn(a,"impact") || a.obligations.some(o => Object.hasOwn(o,"covers"))) {
     const pin = a.impact, current = route?.impact?.binding;
-    const gap = (reason, missing) => ({...hold(reason), ownerNext:"RECONCILE_IMPACT",
+    const gap = (reason, missing) => ({...hold(reason), owner:v.owner, ownerNext:"RECONCILE_IMPACT",
       ...(missing ? {missing} : {})});
     if (route?.status !== "RECALL_CANDIDATE" || !Array.isArray(route.anchors) || !Array.isArray(route.items) || !Array.isArray(route.routes) ||
         !current || !keys(pin,["request","scope","graphSha256"]) ||
         pin.graphSha256 !== route.graphSha256 || pin.graphSha256 !== current.graphSha256 || pin.request !== current.request ||
         JSON.stringify(pin.scope) !== JSON.stringify(current.scope) ||
         !Array.isArray(route.impact.required) || !route.impact.required.length)
-      return gap("rebuild change impact from the current graph and resolve coverage gaps");
+      return gap("rebuild change impact from the current graph and resolve coverage gaps", route?.gaps ?? [pin?.request ?? v.work]);
     const required = new Set(route.impact.required), covered = new Set();
     for (const o of a.obligations) {
       if (!Object.hasOwn(o,"covers")) continue;
@@ -379,8 +399,18 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
     }
     const missing = [...required].filter(id => !covered.has(id));
     if (missing.length) return gap("assign missing consumer checks or justify preservation with evidence", missing);
-    const issue = checkTransfers(a.outcomes,route,required,gap);
+    const cases = publicTransfers(v,reviewReadback);
+    if (!cases) return gap("read current public examples and controls at every receiver", [pin.request]);
+    const issue = checkTransfers(cases,route,required,gap);
     if (issue) return issue;
+    {
+      const promised = checkTransfers(a.outcomes,route,required,gap);
+      if (promised) return promised;
+      const byKey = new Map(a.outcomes.map(o=>[transferKey(o),o]));
+      const mismatch = cases.filter(c=>Object.keys(c).some(k=>byKey.get(transferKey(c))?.[k] !== c[k]));
+      if (mismatch.length || byKey.size !== cases.length)
+        return gap("resolve disagreement between public cases and assignment", mismatch.map(triple));
+    }
     if (v.action === "accept") {
       const proof = reviewReadback;
       if (!object(proof) || !["work","revision","candidate","authority"].every(k => proof[k] === v[k]) ||
@@ -388,12 +418,12 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
           !proof.outcomes.every(o => transfer(o) && text(o.observed) && text(o.preserved) && o.observed !== o.preserved))
         return gap("supply the current independent outcome checks from the accepted brief");
       const seen = new Map(proof.outcomes.map(row=>[transferKey(row),row]));
-      const unverified = a.outcomes.filter(o=>{
+      const unverified = cases.filter(o=>{
         const row = seen.get(transferKey(o));
         return !row || !text(row.evidence) || row.observed !== o.expected || row.preserved !== o.absent ||
           ["source","signal","given","control"].some(k => row[k] !== o[k]);
       });
-      if (unverified.length || seen.size !== proof.outcomes.length || seen.size !== a.outcomes.length)
+      if (unverified.length || seen.size !== proof.outcomes.length || seen.size !== cases.length)
         return gap("match each promised transfer exactly once with current receiver evidence",unverified.map(triple));
     }
   }
@@ -697,7 +727,7 @@ export function briefTask(task, readback, route) {
     deliver, ...(difference ? {difference} : {check}), ...(correction ? {correction} : {})};
   if (impact) {
     const {covers,outcomes,upstream,downstream,preserve,reuse,items,handoffs} = impact;
-    Object.assign(brief,{covers,outcomes,upstream,downstream,preserve,reuse,
+    Object.assign(brief,{trace:impact.check,covers,outcomes,upstream,downstream,preserve,reuse,
       constraints:items.map(({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})=>
         ({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})),
       links:handoffs.map(({from,relation,to,qualification,source})=>[from,relation,to,qualification,source])});

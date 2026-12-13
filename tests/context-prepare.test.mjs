@@ -1025,6 +1025,9 @@ test("installed worker brief resolves task evidence, checks its response and pre
     {from:"ENT-BUNDLE",relation:"produces",to:"ENT-KEY"},{from:"ENT-JSON",relation:"consumes",to:"ENT-KEY"}
   ],items:[],graphSha256:binding.graphSha256,
     impact:{binding,required:["ENT-BUNDLE","ENT-KEY","ENT-JSON"],check:"preserve order"}};
+  route.readback={work:d.work,revision:d.revision,candidate:d.candidate,authority:d.authority,request:"bundle",
+    contract:[{producer:"ENT-BUNDLE",input:"ENT-KEY",source:"contract section 2",signal:"key.id",
+      given:"id A",control:"missing id",expected:{"ENT-JSON":"A"},absent:{"ENT-JSON":"reject missing identifiers"}}]};
   const enrolled={...services,readTaskImpact:async()=>route};
   assert.equal((await runContextTransition(await w.json(done.preflight),enrolled)).status,"READY");
   route.impact.required.push("ENT-CONSUMER");
