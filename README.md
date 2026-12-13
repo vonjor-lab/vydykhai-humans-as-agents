@@ -14,7 +14,7 @@ Created and originally published by [Alexander Rozhnov / Александр Ро
 
 Current version: `2.2.2`
 
-**[A3 на основе A1](docs/design/executable-core.md#experiment-a3) · экспериментальная ветка с совместимостью 2.2.2.** Применять только в отдельной тестовой копии. Идентификатор кандидата — полный SHA коммита. [Ревизия и архитектура](docs/design/executable-core.md) · [Пример исполнителя](docs/workflows/context-preparation.md#one-ordinary-path).
+**[Амбиция Vydykhai](docs/CONSTITUTION.md#амбиция-vydykhai) · [A4](docs/design/executable-core.md#experiment-a4) · экспериментальная ветка с совместимостью 2.2.2.** Применять только в отдельной тестовой копии. Идентификатор кандидата — полный SHA коммита. [Ревизия и архитектура](docs/design/executable-core.md) · [Пример исполнителя](docs/workflows/context-preparation.md#one-ordinary-path).
 
 Experimental candidate for isolated evaluation only. Pin the commit. The version denotes base compatibility. To exercise the installed CLI from a clean source checkout use Node 22 and `node --test --test-name-pattern="installed work|ordinary impact" tests/context-prepare.test.mjs tests/memory-route.test.mjs`. For the released kit use the release/2.x channel.
 

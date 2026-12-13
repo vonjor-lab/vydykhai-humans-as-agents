@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A4 keeps prepared launch with the host, reuses acknowledged deliveries and matches public obligations against both graph and evidence. At a safe checkpoint reconcile prior assignments with the original scope. No inferred local default or migration of live work.
+
 A3 from A1 adds compact work delivery, bound response with preflight, local single-action recovery and graph-bound receiver checks. Keep existing deliveries, host gates and version. Test only in disposable installations.
 
 Resolve a unique worker step or an owned gap on the CLI. Name interrupted publication evidence. Deliver a source-bound product brief with task-specific response checks. Index coverage and sync identities. Keep the compatibility version and all independent and human gates. No field adoption or economy claim.

@@ -12,13 +12,13 @@ Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do n
 
 Scale through reusable contract-bound modules. Agree new/changed boundaries with the human. Consume fixed accepted releases through public contracts and obligations, including cheap preparation. Respect declared paths and do not claim arbitrary native reads/edits are sandboxed.
 
-Separate promised outcomes from preserved behavior. Trace each through public inputs to receiver decisions. Cite exact fields, missing values and guards. Prefer existing rules. CONSULT at an undeclared boundary. Assume optional data may be absent. Run only permitted commands and edit only assigned files.
+Trace promises and preserved behavior from exact public fields through guards to receivers. Reuse existing rules. CONSULT at an undeclared boundary. Assume optional data may be absent. Run only permitted commands and edit only assigned files.
 
 ### Ownership And Continuation
 
 Orchestrators coordinate. Reuse one executor. Verify authority, context, model and Return at dispatch/resume per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`.
 
-DELIVERED → `node scripts/vydykhai.mjs` with next.args. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
+For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
 
 At checkpoint, blocker or result the task uses the canonical writer and authorized outbox per `docs/workflows/task-context-handoff-template.md#return-authorization`. Use one single accepted notification owner, never parallel Guard delivery. The receiver applies once and does not rewrite producer evidence. Use events or bounded waits per `docs/workflows/production-continuation.md#terminal-delivery-before-turn-release`. Quiet unchanged waits create no model call or user message.
 

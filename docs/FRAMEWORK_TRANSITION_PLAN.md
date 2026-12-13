@@ -3,6 +3,7 @@
 ## Experimental branch • executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
+[A4](design/executable-core.md#experiment-a4) moves prepared launch to the host and checks the scope of accepted outcomes against the original assignment. Keep the [ambition](CONSTITUTION.md#амбиция-vydykhai) as the evaluation criterion.
 Preserve existing gates and activation limits. This branch is for isolated evaluation only.
 The branch implements in-memory indexes, single-step routing, interrupted publication diagnostics,
 structured brief delivery and isolated worker verification. [A3](design/executable-core.md#experiment-a3) tests compact delivery, single-action recovery and independent coverage of graph-bound changes.

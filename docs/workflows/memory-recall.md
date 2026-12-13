@@ -22,17 +22,17 @@ Use `--scope` once with one or more comma-separated, case-sensitive `ENT-...` ID
 
 ## Change impact
 
-Before lookup the owner identifies promised transfers and preserved behavior from the approved brief. For a cross-module change run `node scripts/vydykhai.mjs memory-recall --impact --graph graph.md --request "original request"` from the trusted installation. Supply `--scope` only for confirmed roots. Review the inferred target and preservation hints against the original. Unknown terms or ambiguous restrictions need bounded source review. Trace outputs to consumers and their downstream scenarios. Sharing an input alone does not enroll siblings.
-
-For an enrolled task copy `impact.binding` to `assignment.impact`. Group `impact.required` IDs in `covers` on existing obligations. Inspect `action-receipt --input input.json --graph graph.md` for gaps, remaining owners and the current workerStep. Pass that step with the existing assignment. Scope, permissions and the original goal still govern. Route work outside them to its owner.
-
-At accept add `--receipt proof.json`. On the independent receipt retain any required review fields and match `work`, `revision`, `candidate`, `authority` and the original `request`. Supply nonempty `outcomes` from the prior promises, one row per required transfer, for example:
+Keep the original promises inside the existing assignment. The owner records `assignment.outcomes` from the approved brief and public contracts before graph lookup. An explicit empty list means confirmed local scope. An absent scope cannot close a product. For each distinct public transfer retain its producer, input, receiver, exact public signal, absence behavior and approved source. Example from a hypothetical public contract:
 
 ```json
-{"producer":"ENT-QUOTE","input":"ENT-DATA","consumer":"ENT-DOWNSTREAM","observed":"receiver test 21","preserved":"receiver regression 14"}
+{"producer":"ENT-QUOTE","input":"ENT-DATA","consumer":"ENT-DOWNSTREAM","signal":"quotation.totalCents","absent":"reject empty totals","source":"quote contract §2"}
 ```
 
-The check requires both produces and consumes links and distinct observations for new and preserved behavior. A shortened graph cannot satisfy an independently retained missing transfer. Only the trusted reviewer can establish the list's completeness, provenance and actual observations. Never derive it from the route or a worker's coverage. Keep the enrollment across retries. A plain assignment or a prepared action alone carries no such certification.
+Check the actual public call including an absent optional field and a neighboring refusal. Seek a reusable rule before adding a guard. Missing contract facts are an owned gap. The host must preserve the approved assignment and original scope across revisions. The worker cannot narrow it.
+
+The preparer runs `node scripts/vydykhai.mjs memory-recall --impact --graph graph.md --request "original request"` from the trusted installation. Use `--scope` only for confirmed roots. Resolve ambiguity against sources. Copy `impact.binding` to `assignment.impact` and group `impact.required` IDs in `covers` on existing obligations. The owner runs `action-receipt --input input.json --graph graph.md` before dispatch. Include the resulting workerStep with the assignment. It carries the affected transfers, public signals, reuse leads and applicable constraints. Ordinary work retains its existing access limits.
+
+At acceptance add `--receipt proof.json`. Keep review fields and match work, revision, authority, candidate and original request. Each approved triple needs exactly one row in `outcomes` with the same producer, input and consumer plus distinct `observed` and `preserved` evidence references. During Return application the trusted host supplies the independent receipt in `currentAuthority.reviewReadback`. Recheck missing links, new receivers, stale sources or incomplete proof before closure. Only the reviewer can establish the truth of the references and completeness of the original brief.
 
 ## Graph interpretation
 
