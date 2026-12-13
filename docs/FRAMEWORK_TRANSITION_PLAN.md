@@ -1,5 +1,9 @@
 # Framework Efficiency Transition
 
+## A2 • isolated change impact
+
+The A1 probe returned a valid first consumer while a later invariant was absent. Its local-only disposition could still pass. Keep A1 frozen. [A2 checks](design/executable-core.md#experiment-a2) use the existing graph, obligation rows and acceptance route. Require independent unhinted preparation, actual receiver outcomes and retained controls before considering adoption. No release.
+
 ## Experimental branch • executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.

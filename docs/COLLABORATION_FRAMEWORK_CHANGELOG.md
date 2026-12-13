@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A2 follows successive public transfers during change preparation, including ordinary requests without a package. Group checks in existing obligations. Recompute graph coverage for enrolled assignments and return missing or unfinished work. Treat alias matches as reuse leads. Preserve prior execution and approval boundaries.
+
 Resolve a unique worker step or an owned gap on the CLI. Name interrupted publication evidence. Deliver a source-bound product brief with task-specific response checks. Index coverage and sync identities. Keep the compatibility version and all independent and human gates. No field adoption or economy claim.
 
 ## 2.2.2 - 2026-12-10

@@ -4,7 +4,7 @@
 - **Purpose:** supply all applicable task meaning with the smallest sufficient working context, not summarize the whole project.
 - **Inputs:** owner-defined outcome and boundary, relevant memory/code-map anchors, module owner and accepted baseline, source access and known gaps.
 - **Actions and boundaries:** trace applicable decisions, invariants and affected dependencies to originals; distinguish current meaning from superseded history. Use public contracts before implementation. Do not invent missing facts, change authority or certify independent acceptance.
-- **Output and recipient:** one source-backed task packet to the orchestrator for confirmation and executor for use; include applicable constraints, evidence pointers, uncertainties and consultation triggers in the existing assignment.
+- **Output and recipient:** send the owner and executor one source-backed packet. For ordinary text without a prepared package, use the same [change impact](memory-recall.md#preparing-a-behavior-change). Give the actual public name, type, absence semantics and source at each transfer, the receiving condition and one contrasting retained behavior. State any missing link, consultation trigger and writable boundary. Do not prescribe an implementation.
 - **Evidence:** source/version applicability and coverage of the touched dependency chain; executor readback of material constraints. A hash proves identity, not understanding or semantic completeness.
 - **Failure and exit:** expose a specific missing or contradictory link for bounded discovery or memory repair; do not silently omit it. Once sufficient, stop; reopen only for an identified gap and return a targeted supplement, not repeated whole-packet preparation. Independent PRE remains required where the adopted mode requires it.
 
@@ -68,7 +68,7 @@ requires aligned product navigation; explicit `--compatibility legacy` is only
 for legacy preparation, not adoption. Already approved legacy packets stay readable.
 
 ## One ordinary path
-For a new confirmed product package in this candidate, use brief. Existing read deliveries keep their original ack contract, with limited evidence. Never switch modes to bypass a rejection. Replace the sample identities and paths with the actual assignment. These commands illustrate separate decisions. Never run the block as a script.
+For a new confirmed product package in this candidate, use brief. A delivered brief already contains the first step. Pass the next argument array to the verified CLI after filling the response. A READY result describes the action for inspection. Only an authorized resume executes it. Existing read deliveries keep their original ack contract, with limited evidence. Never switch modes to bypass a rejection. Replace the sample identities and paths with the actual assignment. These commands illustrate separate decisions. Never run the block as a script.
 
 ```sh
 node scripts/vydykhai.mjs context-prepare plan --input package-product.json --output prepared

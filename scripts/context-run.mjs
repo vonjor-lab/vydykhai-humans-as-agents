@@ -598,6 +598,8 @@ export async function runContextTransition(request, services = {}) {
       await checkDisposition();
     }
     if (request.operation === "preflight") return { status: "READY", operation: "preflight", enforcement: "reference",
+      ...(structured ? {next:{operation:"RESUME_IF_AUTHORIZED", executionAuthorized:false,
+        instruction:"Implement only in scope. Under current authority use the acknowledged resume file with context-run --input once. Reconcile any prior effect before retrying. Leave external acceptance to its owner."}} : {}),
       coverageBasis: basis, sourceReceipt, classificationBindings: snapshot.classificationBindings, sourceBodies: snapshot.sourceBodies,
       action: { ...task.action, cwd: await resolvePath(task.action.cwd, true) }, stats };
     if (request.operation === "resume") {

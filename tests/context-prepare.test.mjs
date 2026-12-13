@@ -999,6 +999,8 @@ test("installed worker brief resolves task evidence, checks its response and pre
   const ready=w.cli(...done.next.args);
   assert.equal(ready.status,"READY",JSON.stringify(ready));
   assert.equal(ready.coverageBasis.readback,"STRUCTURAL_READBACK_ONLY");
+  assert.equal(ready.next.operation,"RESUME_IF_AUTHORIZED");
+  assert.equal(ready.next.executionAuthorized,false);
   await assert.rejects(readFile(path.join(w.root,"actions.log")),{code:"ENOENT"});
   const req = await w.json(done.resume);
   const d = {boundary:"task-disposition",work:card.task,owner:card.worker,revision:req.task.sha256,

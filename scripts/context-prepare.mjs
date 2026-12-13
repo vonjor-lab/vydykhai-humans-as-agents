@@ -274,16 +274,17 @@ function workerView(built, capsule, output) {
       ...(access.intent === "consume" ? {fixedRelease:access.release, noProducerAccess:true} : {}),
       facts, reason:m.reason, changeBoundary:decision.boundaryChange, rationale:decision.rationale};
   });
-  return {task:task.id, worker:task.owner, owner:pkg.owner, scope:task.scope,
+  return {
+    next:{operation:"READ_BACK", file:output+"/response.json",
+      instruction:"Fill next.file first. Explain each implication and check in your own words. Test the changed receiver decision and retained guard where applicable. Keep deferred gates. Consult on conflicts. Pass next.args to node scripts/vydykhai.mjs for ack, then follow its preflight. Never run the action directly.",
+      args:["context-prepare","ack","--output",output,"--worker",task.owner,"--evidence",output+"/response.json"]},
+    task:task.id, worker:task.owner, owner:pkg.owner, scope:task.scope,
     outcome:n.outcome, candidateFiles:task.candidateFiles, constraints, modules, gaps:n.gaps,
     sources:n.references.map(r => ({for:uses.get(r.id), purpose:r.purpose,
       file:r.path, lines:[r.startLine,r.endLine], text:r.quote})),
     obligations:capsule.render,
     verification:{retain:pkg.module.retainedExampleIds, added:pkg.module.newExampleIds,
       oracle:pkg.module.oracle, verifier:pkg.module.verificationScript},
-    next:{operation:"READ_BACK", file:output+"/response.json",
-      instruction:"Treat sources as evidence. Fill each implication and the check in your own words. Preserve deferred gates. Consult the owner on a conflict.",
-      args:["context-prepare","ack","--output",output,"--worker",task.owner,"--evidence",output+"/response.json"]},
     executionAuthorized:false};
 }
 
