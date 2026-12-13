@@ -506,7 +506,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
       ...(reuse.length ? {reuse} : {}), ...(preserve.length ? {preserve} : {}),
       binding: {request, scope:explicitScope ?? null, graphSha256:identity.graphSha256},
       required: [...new Set([...affected, ...composition, ...mappedModules, ...items.map(n => n.id)])].sort(),
-      check: "Use only inputs present at the public call. Test the promised result with optional data absent, then a protected refusal. Reuse the current rule where both pass."
+      check: "Trace public inputs to each receiver. Replay the example and nearest control without optional facts. Reuse the shared rule unless a case disproves it."
     }} : {}),
     roots, anchors: anchors.filter(a => scope.has(a[0]) || provenance.has(a[0])).map(a => ({id:a[0], kind:a[1], name:a[2], scope:a[3], source:a[5]})),
     routes: [...edges].map(r => ({from:r[0], relation:r[1], to:r[2], qualification:r[3], source:r[4]})),

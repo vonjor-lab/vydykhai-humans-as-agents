@@ -1019,7 +1019,7 @@ test("installed worker brief resolves task evidence, checks its response and pre
   const binding={request:"bundle",scope:null,graphSha256:"f".repeat(64)};
   d.assignment.impact=binding;
   d.assignment.outcomes=[{producer:"ENT-BUNDLE",input:"ENT-KEY",consumer:"ENT-JSON",
-    source:"contract section 2",signal:"key.id",absent:"reject missing identifiers"}];
+    source:"contract section 2",signal:"key.id",given:"id A",expected:"A",control:"missing id",absent:"reject missing identifiers"}];
   d.assignment.obligations[0].covers=["ENT-BUNDLE","ENT-KEY","ENT-JSON"];
   const route={status:"RECALL_CANDIDATE",anchors:[],routes:[
     {from:"ENT-BUNDLE",relation:"produces",to:"ENT-KEY"},{from:"ENT-JSON",relation:"consumes",to:"ENT-KEY"}

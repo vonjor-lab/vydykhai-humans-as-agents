@@ -985,9 +985,9 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   v.assignment.obligations=[local];
   v.assignment.outcomes=[
     {producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",
-      signal:"quotation.totalCents",absent:"reject empty totals",source:"quote contract §2"},
+      signal:"quotation.totalCents",given:"totalCents 0",expected:"invoice",control:"missing total",absent:"reject empty totals",source:"quote contract §2"},
     {producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE",
-      signal:"invoice.approved === true",absent:"keep the date check",source:"invoice contract §7"}
+      signal:"invoice.approved === true",given:"expired approved",expected:"archive",control:"expired unapproved",absent:"hidden",source:"invoice contract §7"}
   ];
   v.assignment.impact=impact.binding;
   v.action="accept"; v.acceptanceEvidence="local proof"; v.review.verdict.decision="ACCEPT";
@@ -1010,11 +1010,20 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   const step=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
   assert.equal(step.obligation,"history");
   assert.deepEqual(step.impact.outcomes,[v.assignment.outcomes[1]]);
+  assert.deepEqual(step.impact.upstream,[{producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",
+    signal:"quotation.totalCents",source:"quote contract §2"}]);
   assert.deepEqual(step.impact.covers,["ENT-ARCHIVE"]);
   assert.ok(step.impact.handoffs.some(r=>r.relation==="produces" && r.from==="ENT-DOWNSTREAM"));
   assert.match(JSON.stringify(step.impact),/approved flag/);
   assert.doesNotMatch(JSON.stringify(step.impact),/MEM-RATE|ENT-OTHER/);
   assert.match(JSON.stringify(step.impact),/Never bypass account isolation/);
+  execute.assignment.obligations[1].covers=["ENT-QUOTE"];
+  execute.assignment.obligations[0].covers=impact.required.filter(id=>id!=="ENT-QUOTE");
+  await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
+  const start=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
+  assert.deepEqual(start.impact.downstream,[{producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",
+    consumer:"ENT-ARCHIVE",signal:"invoice.approved === true",source:"invoice contract §7"}]);
+  assert.deepEqual(start.impact.covers,["ENT-QUOTE"]);
   execute.assignment.obligations[1].covers=["ENT-EXPORT"];
   execute.assignment.obligations[0].covers=impact.required.filter(id=>id!=="ENT-EXPORT");
   await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
@@ -1026,8 +1035,12 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   assert.equal((await assess(2)).productAccepted,false);
   const proof={work:v.work,revision:v.revision,authority:v.authority,candidate:v.candidate,
     request:"quotation",outcomes:[
-      {producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",observed:"invoice",preserved:"old total"},
-      {producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE",observed:"archive",preserved:"other owner excluded"}
+      {producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",source:"quote contract §2",
+        signal:"quotation.totalCents",given:"totalCents 0",control:"missing total",
+        observed:"invoice",preserved:"reject empty totals",evidence:"check 1"},
+      {producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE",source:"invoice contract §7",
+        signal:"invoice.approved === true",given:"expired approved",control:"expired unapproved",
+        observed:"archive",preserved:"hidden",evidence:"check 2"}
     ]};
   const checked=[...graphArgs,"--receipt","proof.json"];
   const observe=async value=>writeFile(path.join(dir,"proof.json"),JSON.stringify(value));
@@ -1036,6 +1049,18 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   await observe(proof);
   assert.equal((await assess(0,checked)).productAccepted,true);
   const [first,last]=proof.outcomes;
+  for (const patch of [{observed:"hidden by extra guard"},{preserved:"visible"},{control:"other"},
+    {evidence:""},{given:"another call"},{source:"old contract"},{signal:"different signal"}]) {
+    await observe({...proof,outcomes:[first,{...last,...patch}]});
+    assert.equal((await assess(2,checked)).productAccepted,false);
+  }
+  await observe(proof);
+  const old=v.assignment.outcomes[1];
+  for (const patch of [{given:old.control},{expected:old.absent},{control:undefined}]) {
+    v.assignment.outcomes[1]={...old,...patch};
+    assert.equal((await assess(2,checked)).productAccepted,false);
+  }
+  v.assignment.outcomes[1]=old;
   for (const outcomes of [[first],[first,first],[first,last,last],[first,{...last,consumer:"ENT-OTHER"}]]) {
     await observe({...proof,outcomes});
     assert.equal((await assess(2,checked)).productAccepted,false);

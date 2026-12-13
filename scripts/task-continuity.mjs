@@ -288,9 +288,10 @@ const transfer = row => object(row) && ["producer","input","consumer"].every(k =
 const triple = ({producer,input,consumer}) => ({producer,input,consumer});
 function checkTransfers(expected, route, required, gap) {
   if (!Array.isArray(expected) || !expected.length ||
-      !expected.every(o => transfer(o) && ["source","signal","absent"].every(k=>text(o[k]))) ||
+      !expected.every(o => transfer(o) && ["source","signal","given","expected","control","absent"].every(k=>text(o[k])) &&
+        o.given !== o.control && o.expected !== o.absent) ||
       new Set(expected.map(transferKey)).size !== expected.length)
-    return gap("restore distinct public transfers, exact signals, absence behavior and sources from the approved assignment");
+    return gap("restore each sourced signal and a distinguishing public example and control from the approved assignment");
   const edges = new Set(route.routes.map(r => JSON.stringify([r.from,r.relation,r.to])));
   const lost = expected.filter(o => !required.has(o.consumer) || !required.has(o.input) ||
     !edges.has(JSON.stringify([o.producer,"produces",o.input])) ||
@@ -352,8 +353,12 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
           proof.request !== pin.request || !Array.isArray(proof.outcomes) ||
           !proof.outcomes.every(o => transfer(o) && text(o.observed) && text(o.preserved) && o.observed !== o.preserved))
         return gap("supply the current independent outcome checks from the accepted brief");
-      const seen = new Set(proof.outcomes.map(transferKey));
-      const unverified = a.outcomes.filter(o=>!seen.has(transferKey(o)));
+      const seen = new Map(proof.outcomes.map(row=>[transferKey(row),row]));
+      const unverified = a.outcomes.filter(o=>{
+        const row = seen.get(transferKey(o));
+        return !row || !text(row.evidence) || row.observed !== o.expected || row.preserved !== o.absent ||
+          ["source","signal","given","control"].some(k => row[k] !== o[k]);
+      });
       if (unverified.length || seen.size !== proof.outcomes.length || seen.size !== a.outcomes.length)
         return gap("match each promised transfer exactly once with current receiver evidence",unverified.map(triple));
     }
@@ -550,8 +555,30 @@ function workerImpact(route, covers, outcomes) {
   const handoffs = links.filter(r => transfers.has(r.to));
   for (const {from,to} of handoffs) { focus.add(from); focus.add(to); }
   const reuse = (route.impact.reuse ?? []).filter(r=>r.produces?.some(id=>transfers.has(id)));
+  // Keep the path in both directions. Each hop is visited once per
+  // direction, including cycles. Only local transfers carry full examples.
+  const path = (start,end) => {
+    const index = new Map(), frontier = new Set(), rows = [];
+    for (const o of outcomes) {
+      if (!index.has(o[start])) index.set(o[start],[]);
+      index.get(o[start]).push(o);
+      if (transfers.has(o.input)) frontier.add(o[end]);
+    }
+    for (const id of frontier) {
+      for (const o of index.get(id) ?? []) {
+        frontier.add(o[end]);
+        if (!transfers.has(o.input)) rows.push({...triple(o),signal:o.signal,source:o.source});
+      }
+    }
+    return rows;
+  };
+  const upstream = path("consumer","producer"), downstream = path("producer","consumer");
   return {covers, check:route.impact.check, handoffs,
-    outcomes:outcomes.filter(o=>transfers.has(o.input)).map(o=>({...triple(o),source:o.source,signal:o.signal,absent:o.absent})),
+    outcomes:outcomes.filter(o=>transfers.has(o.input)).map(o=>({...triple(o),source:o.source,signal:o.signal,
+      given:o.given,expected:o.expected,control:o.control,absent:o.absent})),
+    ...(upstream.length ? {upstream} : {}),
+    ...(downstream.length ? {downstream} : {}),
+    ...(route.impact.preserve?.length ? {preserve:route.impact.preserve} : {}),
     ...(reuse.length ? {reuse} : {}),
     items:route.items.filter(n => focus.has(n.id) || n.about.some(id => focus.has(id)))};
 }

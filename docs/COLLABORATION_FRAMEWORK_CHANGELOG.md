@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A5 requires a public example and control per approved cross-module transfer. Compare both independent results and retain upstream signals in the worker step. Rebrief earlier transfers before reuse. Local assignments stay short.
+
 A4 keeps prepared launch with the host, reuses acknowledged deliveries and matches public obligations against both graph and evidence. At a safe checkpoint reconcile prior assignments with the original scope. No inferred local default or migration of live work.
 
 A3 from A1 adds compact work delivery, bound response with preflight, local single-action recovery and graph-bound receiver checks. Keep existing deliveries, host gates and version. Test only in disposable installations.
