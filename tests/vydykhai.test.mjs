@@ -829,7 +829,7 @@ function applicationFixture({resources, detours = []} = {}) {
     owner, evidence:"brief-7 actor check", obligation:"actor-check"};
   current.taskDisposition = {boundary:"task-disposition", work, owner, revision, action:"execute",
     candidate:"safe-ref", plan:"plan-7", authority:"human-7", ledger:"attempts-7", pause:"CLEARED", effects:"RECONCILED",
-    assignment:{work, owner, revision, contextEpoch:"epoch-7", evidence:"brief-7", humanEvent:"human-7",
+    assignment:{work, owner, revision, outcomes:[], contextEpoch:"epoch-7", evidence:"brief-7", humanEvent:"human-7",
       directions:[{id:"human-7", source:"decision-7", orderSource:"durable-human-events", work,
         sequence:7, kind:"AUTHORIZE", supersedes:null}],
       readback:{humanEvent:"human-7", contextEpoch:"epoch-7", evidence:"current-readback", revision},

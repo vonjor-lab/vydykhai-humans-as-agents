@@ -267,6 +267,7 @@ export async function runContextTransition(request, services = {}) {
         decision.revision === request.task.sha256 && decision.action === "execute",
       "TASK_DISPOSITION_BINDING_MISMATCH");
       if (guardedResume) {
+        requireThat(Array.isArray(decision.assignment?.outcomes), "ACTION_SCOPE_UNCONFIRMED");
         const current = await subject();
         requireThat(decision.candidate === current.candidate && decision.next?.commandSha256 === current.commandSha256,
           "ACTION_GRANT_MISMATCH");

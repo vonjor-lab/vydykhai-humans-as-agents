@@ -4,7 +4,7 @@ export function assignment(v, event = v.authority, epoch = "epoch") {
     directions:[{id:event, source:"original-human-message", orderSource:"source-thread",
       sequence:2, work:v.work, kind:"AUTHORIZE", supersedes:null}],
     readback:{humanEvent:event, revision:v.revision, contextEpoch:epoch, evidence:"current-readback"},
-    obligations:[]};
+    outcomes:[], obligations:[]};
 }
 
 export const dispositionFixture = () => { const r = {boundary:"task-disposition",work:"task",owner:"owner",revision:"revision",

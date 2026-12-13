@@ -1018,9 +1018,13 @@ test("installed worker brief resolves task evidence, checks its response and pre
   assert.equal((await runContextTransition(await w.json(done.preflight),services)).status,"READY");
   const binding={request:"bundle",scope:null,graphSha256:"f".repeat(64)};
   d.assignment.impact=binding;
-  d.assignment.obligations[0].covers=["ENT-BUNDLE"];
-  const route={status:"RECALL_CANDIDATE",anchors:[],routes:[],items:[],graphSha256:binding.graphSha256,
-    impact:{binding,required:["ENT-BUNDLE"],check:"preserve order"}};
+  d.assignment.outcomes=[{producer:"ENT-BUNDLE",input:"ENT-KEY",consumer:"ENT-JSON",
+    source:"contract section 2",signal:"key.id",absent:"reject missing identifiers"}];
+  d.assignment.obligations[0].covers=["ENT-BUNDLE","ENT-KEY","ENT-JSON"];
+  const route={status:"RECALL_CANDIDATE",anchors:[],routes:[
+    {from:"ENT-BUNDLE",relation:"produces",to:"ENT-KEY"},{from:"ENT-JSON",relation:"consumes",to:"ENT-KEY"}
+  ],items:[],graphSha256:binding.graphSha256,
+    impact:{binding,required:["ENT-BUNDLE","ENT-KEY","ENT-JSON"],check:"preserve order"}};
   const enrolled={...services,readTaskImpact:async()=>route};
   assert.equal((await runContextTransition(await w.json(done.preflight),enrolled)).status,"READY");
   route.impact.required.push("ENT-CONSUMER");
@@ -1029,6 +1033,7 @@ test("installed worker brief resolves task evidence, checks its response and pre
   assert.equal(incomplete.stats.commands,0);
   assert.equal((await runContextTransition(req,services)).code,"TASK_DISPOSITION_HELD");
   delete d.assignment.impact;
+  d.assignment.outcomes=[];
   delete d.assignment.obligations[0].covers;
   d.routing.operation="verify";
   const wrong=await runContextTransition(req,services);
@@ -1108,8 +1113,13 @@ test("installed work accepts plain text, runs once and requires current action e
   await held({...host,readTaskDisposition:async()=>({...d,pause:"ACTIVE"})},"TASK_DISPOSITION_HELD");
   await held({...host,readTaskDisposition:async()=>({...d,next:{...d.next,commandSha256:null}})},"ACTION_GRANT_MISMATCH");
   await held({...host,readTaskDisposition:async()=>({...d,candidate:"stale"})},"ACTION_GRANT_MISMATCH");
-  let reads=0;
-  await held({...host,readTaskDisposition:async()=>++reads===1?d:{...d,pause:"ACTIVE"}},"TASK_DISPOSITION_HELD");
+  const {outcomes,...missingScope}=d.assignment;
+  await held({...host,readTaskDisposition:async()=>({...d,assignment:missingScope})},"ACTION_SCOPE_UNCONFIRMED");
+  await held({...host,readTaskDisposition:async()=>({...d,assignment:{...d.assignment,outcomes:undefined}})},"TASK_DISPOSITION_HELD");
+  let revoked=false;
+  await held({...host,readTaskDisposition:async()=>revoked?{...d,pause:"ACTIVE"}:d,
+    dispatch:async(_binding,invoke)=>{revoked=true;return invoke();}},"TASK_DISPOSITION_HELD");
+  assert.equal(revoked,true);
   // Two independent host processes consume the same authorized assignment.
   const race=async()=>{
     const proc=spawn(process.execPath,["--input-type=module","-e",`

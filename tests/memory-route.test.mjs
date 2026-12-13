@@ -983,6 +983,12 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   };
   const local={id:"quote",owner:"producer",state:"DONE",evidence:"retained quote",covers:["ENT-QUOTE"]};
   v.assignment.obligations=[local];
+  v.assignment.outcomes=[
+    {producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",
+      signal:"quotation.totalCents",absent:"reject empty totals",source:"quote contract §2"},
+    {producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE",
+      signal:"invoice.approved === true",absent:"keep the date check",source:"invoice contract §7"}
+  ];
   v.assignment.impact=impact.binding;
   v.action="accept"; v.acceptanceEvidence="local proof"; v.review.verdict.decision="ACCEPT";
   const missing=await assess(2);
@@ -1003,6 +1009,7 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
   const step=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
   assert.equal(step.obligation,"history");
+  assert.deepEqual(step.impact.outcomes,[v.assignment.outcomes[1]]);
   assert.deepEqual(step.impact.covers,["ENT-ARCHIVE"]);
   assert.ok(step.impact.handoffs.some(r=>r.relation==="produces" && r.from==="ENT-DOWNSTREAM"));
   assert.match(JSON.stringify(step.impact),/approved flag/);
@@ -1028,6 +1035,20 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   assert.equal((await assess(2,checked)).productAccepted,false);
   await observe(proof);
   assert.equal((await assess(0,checked)).productAccepted,true);
+  const [first,last]=proof.outcomes;
+  for (const outcomes of [[first],[first,first],[first,last,last],[first,{...last,consumer:"ENT-OTHER"}]]) {
+    await observe({...proof,outcomes});
+    assert.equal((await assess(2,checked)).productAccepted,false);
+  }
+  await observe({...proof,outcomes:[last,first]});
+  assert.equal((await assess(0,checked)).productAccepted,true);
+  await observe(proof);
+  const promises=v.assignment.outcomes;
+  v.assignment.outcomes=promises.slice(0,1);
+  assert.equal((await assess(2,checked)).ownerNext,"RECONCILE_IMPACT");
+  v.assignment.outcomes=[promises[0],{...promises[1],signal:""}];
+  assert.equal((await assess(2,checked)).ownerNext,"RECONCILE_IMPACT");
+  v.assignment.outcomes=promises;
   // An unrelated but valid root should not certify the promised route.
   const wrong=run(0,"memory-recall","--impact",...graphArgs,"--request","quotation","--scope","ENT-OTHER").impact;
   v.assignment.impact=wrong.binding;
@@ -1045,6 +1066,9 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   v.assignment.impact=short.binding;
   v.assignment.obligations=[{...local,covers:short.required}];
   assert.deepEqual((await assess(2,checked)).missing,[{producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE"}]);
+  await observe({...proof,outcomes:[first]});
+  assert.deepEqual((await assess(2,checked)).missing,[{producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumer:"ENT-ARCHIVE"}]);
+  await observe(proof);
   v.assignment.impact=impact.binding;
   v.assignment.obligations=[local,check];
   assert.deepEqual(v.assignment,full);
@@ -1060,6 +1084,10 @@ test("ordinary impact CLI catches omitted consumer, carries receiver checks and 
   assert.equal((await assess(2)).ownerNext,"RECONCILE_IMPACT");
   delete v.assignment.impact;
   assert.equal((await assess(2)).productAccepted,false);
+  v.assignment.obligations=[{id:"local",state:"DONE",owner:v.owner,evidence:"local proof"}];
+  assert.equal((await assess(2,[])).productAccepted,false);
+  delete v.assignment.outcomes;
+  assert.equal((await assess(2,[])).productAccepted,false);
 });
 
 test("change target survives an exact preservation clause and literal commitments remain live",()=>{

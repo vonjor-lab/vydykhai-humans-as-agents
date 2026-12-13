@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import {deriveMemoryRoute} from "./memory-route.mjs";
 import {versionParts,compareVersions} from "./framework-version.mjs";
 import {waitForReturn,prepareNativeWait,preflightDispatch,retiredWorkerResume} from "./manager-event-wait.mjs";
 import {portableGuard,installOpenHook,foregroundState,preUpdateWork,historicalLocalWork,savedAcceptance} from "./project-guard-open.mjs";
@@ -1717,6 +1718,7 @@ export function readProductionContinuation(content) {
 const heldReturn = (status, reason, details = {}) => ({status, reason, ...details, replayAuthorized: false});
 const returnDecision = ({result = null, next = null, taskDisposition = null, currentAuthority}) =>
   sha256(canonicalJson({result, next, taskDisposition,
+    ...(Object.hasOwn(currentAuthority ?? {}, "reviewReadback") ? {reviewReadback:currentAuthority.reviewReadback} : {}),
     ...(Object.hasOwn(currentAuthority ?? {}, "review") ? {reviewAuthority:currentAuthority.review} : {}),
     ...(Object.hasOwn(currentAuthority ?? {}, "resources") ? {resources:currentAuthority.resources} : {})}));
 const returnSnapshot = current => ({
@@ -2011,7 +2013,9 @@ function prepareReturnApplication(request, current, manifest) {
     if (sourceStatus === "OUTCOME_UNKNOWN" || task.action !== (kind === "EXECUTE" ? "execute" : "accept")) {
       return stop("Return does not authorize the requested operation");
     }
-    const disposition = evaluateTaskDisposition(task);
+    const pin = task.assignment?.impact;
+    const route = pin ? deriveMemoryRoute(graph,pin.request,{impact:true,scope:pin.scope ?? undefined}) : undefined;
+    const disposition = evaluateTaskDisposition(task,current.currentAuthority?.reviewReadback,route);
     if (disposition.status !== "PASS") return heldReturn(disposition.status, disposition.reason,
       disposition.ownerNext ? {ownerNext:disposition.ownerNext, dispatch:disposition.dispatch} : {});
     if (kind === "EXECUTE" && (obligation?.state !== "READY" || obligation.owner !== next.owner ||
