@@ -2,7 +2,7 @@
 
 ## Experimental branch • unreleased
 
-A5 requires a public example and control per approved cross-module transfer. Compare both independent results and retain upstream signals in the worker step. Rebrief earlier transfers before reuse. Local assignments stay short.
+A5 limits corrections to the first public divergence with cumulative allowances. Repeated identical failures require a new sourced fact. A5 requires a public example and control per approved cross-module transfer. Compare both independent results and retain upstream signals in the worker step. Rebrief earlier transfers before reuse. Local assignments stay short.
 
 A4 keeps prepared launch with the host, reuses acknowledged deliveries and matches public obligations against both graph and evidence. At a safe checkpoint reconcile prior assignments with the original scope. No inferred local default or migration of live work.
 

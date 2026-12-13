@@ -18,7 +18,7 @@ For cross-module changes use `memory-recall --impact`. Trace public fields to re
 
 Orchestrators coordinate. Reuse one executor. At dispatch/resume verify authority, context, model and Return per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`.
 
-For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
+For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. Keep passing work. Target the first public mismatch within caps. Repeats need new evidence. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
 
 At checkpoint, blocker or result the task uses the canonical writer and authorized outbox per `docs/workflows/task-context-handoff-template.md#return-authorization`. Use one single accepted notification owner, never parallel Guard delivery. Receiver applies once and does not rewrite producer evidence. Use events or bounded waits per `docs/workflows/production-continuation.md#terminal-delivery-before-turn-release`. Quiet unchanged waits create no model call or user message.
 

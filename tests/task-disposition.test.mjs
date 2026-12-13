@@ -5,12 +5,18 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { evaluateTaskDisposition, evaluateWorkRouting } from "../scripts/task-continuity.mjs";
+import { evaluateTaskDisposition, evaluateWorkRouting, guideTask } from "../scripts/task-continuity.mjs";
 import { runContextTransition } from "../scripts/context-run.mjs";
 import { fixture } from "./context-fixture.mjs";
-import { assignment, dispositionFixture as receipt } from "./assignment-fixture.mjs";
+import { assignment, dispositionFixture } from "./assignment-fixture.mjs";
 import { evaluateProductionContinuation, readProductionContinuation, evaluateLeaseActivity, readLeaseActivityScope } from "../scripts/vydykhai.mjs";
-const unsuccessful = id => ({id,hypothesis:"different-"+id,evidence:"original-"+id,outcome:"failed",escalated:false});
+const receipt = dispositionFixture;
+const repairReceipt = () => {
+  const r=dispositionFixture();
+  r.budget.bounds=Object.fromEntries(["tokens","readBytes","commands","ms"].map(k=>[k,{limit:30,spent:15,next:10}]));
+  return r;
+};
+const unsuccessful = id => ({id,checks:[{check:"check",expected:"shown",actual:"hidden-"+id}],hypothesis:"different-"+id,evidence:"original-"+id,outcome:"failed",escalated:false});
 const received = r => ({...r.review.dispatch,work:r.work,revision:r.revision,candidate:r.candidate,
   status:"RECEIVED",evidence:"reviewer's observed intake"});
 
@@ -145,7 +151,7 @@ test("material gaps and mismatched custody or source cannot use worker preparati
 });
 
 test("preparation cannot reset no-progress history or act as final independent acceptance", () => {
-  const r=receipt(), evidence=enrollPreparation(r);
+  const r=repairReceipt(), evidence=enrollPreparation(r);
   evidence.preparation.delta=factualDelta;
   r.attempts=[unsuccessful("one"),unsuccessful("two")];
   assert.match(evaluateTaskDisposition(r).reason,/outcome stagnation/);
@@ -158,7 +164,7 @@ const reframeFor = r => ({evidence:"existing-brief/reframe",outcome:"remaining D
   change:"repair the consumer boundary, not another producer rewrite",attemptIds:r.attempts.filter(a=>a.outcome==="failed").map(a=>a.id),check:r.next.check});
 
 test("operational repair: different failures without outcome progress need one existing-brief reframe", () => {
-  const r=receipt();r.attempts=[unsuccessful("one"),unsuccessful("two")];
+  const r=repairReceipt();r.attempts=[unsuccessful("one"),unsuccessful("two")];
   const out=evaluateTaskDisposition(r);
   assert.equal(out.status,"UNVERIFIED");assert.match(out.reason,/outcome stagnation/);
   r.next.reframe=reframeFor(r);
@@ -167,7 +173,7 @@ test("operational repair: different failures without outcome progress need one e
 });
 
 test("operational repair: reframe cannot omit a failure or change its discriminating check", () => {
-  const r=receipt();r.attempts=[unsuccessful("one"),unsuccessful("two")];r.next.reframe=reframeFor(r);
+  const r=repairReceipt();r.attempts=[unsuccessful("one"),unsuccessful("two")];r.next.reframe=reframeFor(r);
   r.next.reframe.attemptIds=["two"];
   assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
   r.next.reframe=reframeFor(r);r.next.reframe.check="another-check";
@@ -175,7 +181,7 @@ test("operational repair: reframe cannot omit a failure or change its discrimina
 });
 
 test("operational repair: a verified DOD criterion is progress, not whole-product acceptance", () => {
-  const r=receipt();r.attempts=[unsuccessful("one"),{...unsuccessful("two"),progressEvidence:"accepted-DOD-criterion-saved-and-reopened"}];
+  const r=repairReceipt();r.attempts=[unsuccessful("one"),{...unsuccessful("two"),progressEvidence:"accepted-DOD-criterion-saved-and-reopened"}];
   assert.equal(evaluateTaskDisposition(r).status,"PASS");
   assert.equal(evaluateTaskDisposition(r).productAccepted,false);
   r.attempts[1].progressEvidence="";
@@ -183,13 +189,13 @@ test("operational repair: a verified DOD criterion is progress, not whole-produc
 });
 
 test("operational repair: a success label alone cannot erase unresolved outcome stagnation", () => {
-  const r=receipt();r.maxAttempts=4;
+  const r=repairReceipt();r.maxAttempts=4;
   r.attempts=[unsuccessful("one"),{...unsuccessful("local"),outcome:"succeeded"},unsuccessful("two")];
   assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
 });
 
 test("operational repair: reframe neither clears unknown effects nor renews the task allowance", () => {
-  const r=receipt();r.attempts=[unsuccessful("one"),unsuccessful("two")];r.next.reframe=reframeFor(r);
+  const r=repairReceipt();r.attempts=[unsuccessful("one"),unsuccessful("two")];r.next.reframe=reframeFor(r);
   r.effects="UNKNOWN";
   assert.equal(evaluateTaskDisposition(r).status,"OUTCOME_UNKNOWN");
   r.effects="RECONCILED";r.budget.spent=950;
@@ -200,13 +206,13 @@ test("disposition needs current independent verdict and its application, not dis
   for (const mutate of [r=>delete r.review.verdict, r=>delete r.review.application,
     r=>r.review.verdict.plan="old",r=>r.review.verdict.reviewer="worker",
     r=>r.review.required=false,r=>r.review.verdict.check="other"]) {
-    const r=receipt(); mutate(r); assert.notEqual(evaluateTaskDisposition(r).status,"PASS");
+    const r=repairReceipt(); mutate(r); assert.notEqual(evaluateTaskDisposition(r).status,"PASS");
   }
 });
 test("review cannot refill budget, repeat a failed approach or upgrade an environment failure", () => {
-  const r=receipt(); r.budget.spent=900;
+  const r=repairReceipt(); r.budget.spent=900;
   assert.equal(evaluateTaskDisposition(r).status,"HELD");
-  r.budget.spent=10; r.attempts=[{id:"one",hypothesis:"changed",evidence:"failed",outcome:"failed",escalated:false}];
+  r.budget.spent=10; r.attempts=[{...unsuccessful("one"),hypothesis:"changed"}];
   assert.equal(evaluateTaskDisposition(r).status,"HELD");
   r.next.hypothesis="different"; r.next.escalated=true; r.cause="environment";
   assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
@@ -423,4 +429,66 @@ test("worker CLI resolves one owner step, never guesses, launches or promotes a 
     assert.equal(held.operation,undefined);
   }
   await run('{"pause":"ACTIVE",'+JSON.stringify(r).slice(1),1);
+});
+
+test("A5 correction carries the earliest public difference, never a full retry log",()=>{
+  const r=repairReceipt();
+  r.assignment.obligations.push({id:"show",state:"READY",owner:r.owner,evidence:"scope"});
+  r.routing={boundary:"work-routing",work:r.work,revision:r.revision,actor:r.owner,orchestrator:"manager",
+    purpose:"correct public output",source:"brief",expectedOutput:"example",operation:"implement",evidenceNeed:"ready"};
+  const a=unsuccessful("one");
+  a.checks.unshift({check:"load",expected:"ok",actual:"ok"});
+  a.checks.push({check:"later",expected:"ok",actual:"later failure"});
+  r.attempts=[a];
+  const result=guideTask(r);
+  assert.equal(result.status,"PASS",result.reason);
+  const step=result.workerStep;
+  assert.equal(step.difference.lastPassing,"load");
+  assert.equal(step.difference.actual,"hidden-one");
+  assert.equal(step.allowance.caps.commands,10);
+  assert.doesNotMatch(JSON.stringify(step),/later failure/);
+  r.next.check="later";
+  assert.equal(guideTask(r).workerStep.route,"LOCATE_FIRST_DIFFERENCE");
+  r.next.check="check";
+  for(const checks of [undefined,[],[a.checks[0]],[a.checks[1],a.checks[1]]]) {
+    r.attempts=[{...a,checks}];
+    assert.equal(guideTask(r).status,"UNVERIFIED");
+  }
+});
+
+test("A5 changed wording cannot bypass the same failed observation or cumulative caps",()=>{
+  const r=repairReceipt(), a=unsuccessful("one"), b=unsuccessful("two");
+  b.checks=a.checks;
+  r.attempts=[a,b];r.next.reframe=reframeFor(r);
+  assert.equal(evaluateTaskDisposition(r).ownerNext,"LOCATE_FIRST_DIFFERENCE");
+  r.next.discovery={attempt:"one",fact:"the input is optional",source:"contract §3"};
+  assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
+  r.next.discovery.attempt="two";
+  assert.equal(evaluateTaskDisposition(r).status,"PASS");
+  b.discovery={fact:r.next.discovery.fact};
+  assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
+  delete b.discovery;
+  for (const [k,row] of Object.entries(r.budget.bounds)) {
+    row.spent=21;
+    assert.equal(evaluateTaskDisposition(r).status,"HELD",k);
+    row.spent=20;
+    assert.equal(evaluateTaskDisposition(r).status,"PASS");
+    row.next=-1;
+    assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
+    row.next=10;
+  }
+  delete r.budget.bounds;
+  assert.equal(evaluateTaskDisposition(r).status,"UNVERIFIED");
+});
+
+test("A5 verified correction releases the next step without refunding spend",()=>{
+  const r=repairReceipt();
+  r.attempts=[unsuccessful("one"),{...unsuccessful("two"),outcome:"succeeded"}];
+  assert.ok(evaluateTaskDisposition(r).difference);
+  r.attempts[1].progressEvidence="accepted repair";
+  const result=evaluateTaskDisposition(r);
+  assert.equal(result.status,"PASS");
+  assert.equal(result.difference,undefined);
+  r.budget.bounds.commands.spent=30;
+  assert.equal(evaluateTaskDisposition(r).status,"HELD");
 });

@@ -306,6 +306,40 @@ function checkTransfers(expected, route, required, gap) {
     extra.map(r=>({input:r.to,consumer:r.from})));
 }
 
+// Only public observations belong in a correction. Hidden oracles stay external.
+const resourceKeys = ["tokens","readBytes","commands","ms"];
+function correctionStep(attempts, next) {
+  // A verified, completed repair releases the next obligation. Neither
+  // a local success label nor a partial improvement clears the last failure.
+  const resolved = attempts.findLastIndex(a=>a.outcome === "succeeded" && text(a.progressEvidence));
+  const failures = attempts.slice(resolved+1).filter(a=>a.outcome === "failed");
+  if (!failures.length) return;
+  const seen = new Set();
+  let step;
+  for (const {id,evidence,checks} of failures) {
+    if (!Array.isArray(checks) || !checks.length || checks.length > 128 ||
+        checks.some(c=>!object(c) || !["check","expected","actual"].every(k=>text(c[k]))) ||
+        new Set(checks.map(c=>c.check)).size !== checks.length)
+      return {gap:"recover the ordered public observations for "+id};
+    const first = checks.findIndex(c=>c.expected !== c.actual);
+    if (first < 0) return {gap:"locate a public counterexample for "+id};
+    const {check,expected,actual} = checks[first];
+    const key = JSON.stringify([check,expected,actual]);
+    step = {attempt:id,check,expected,actual,evidence,
+      ...(first ? {lastPassing:checks[first-1].check} : {}), repeated:seen.has(key)};
+    seen.add(key);
+  }
+  if (next.check !== step.check) return {gap:"target the first public divergence",step};
+  if (step.repeated) {
+    const d = next.discovery;
+    if (!object(d) || d.attempt !== step.attempt || !text(d.fact) || !text(d.source) ||
+        attempts.some(a=>a.evidence === d.source || a.hypothesis === d.fact || a.discovery?.fact === d.fact))
+      return {gap:"obtain a new sourced fact after the repeated divergence",step};
+    step.discovery = {fact:d.fact,source:d.source};
+  }
+  return {step};
+}
+
 // Validate a projection of the existing task ledger, not a new ledger or authority.
 export function evaluateTaskDisposition(v, reviewReadback, route) {
   const result = (status, reason) => ({status, reason, replayAuthorized:false,
@@ -389,6 +423,7 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
       !text(r.dispatch.actor) || !r.required || r.dispatch.actor === v.owner ||
       !Array.isArray(v.authors) || !v.authors.length || !v.authors.every(text) ||
       v.authors.includes(r.dispatch.actor))) return hold("invalid independent review dispatch");
+  let correction;
   if (v.action === "execute") {
     const n = v.next;
     if (!object(n) || !["hypothesis","check","reason"].every(k => text(n[k])) ||
@@ -416,6 +451,19 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
       }
     }
     if (n.escalated && v.cause !== "capability") return hold("model escalation requires a capability gap");
+    const repair = correctionStep(v.attempts,n);
+    if (repair?.gap) return {...hold(repair.gap),ownerNext:"LOCATE_FIRST_DIFFERENCE",
+      ...(repair.step ? {difference:repair.step} : {})};
+    correction = repair?.step;
+    if (v.attempts.some(a=>a.outcome === "failed") || Object.hasOwn(b,"bounds")) {
+      for (const k of resourceKeys) {
+        const row = b.bounds?.[k];
+        if (!object(row) || !["limit","spent","next"].every(f=>Number.isSafeInteger(row[f]) && row[f] >= 0))
+          return hold("restore cumulative allowance for "+k);
+        if (!row.limit || row.spent >= row.limit || row.next > row.limit-row.spent)
+          return result("HELD","cumulative allowance exhausted for "+k);
+      }
+    }
   }
   if (r.required) {
     const q = r.verdict, a = r.application;
@@ -453,7 +501,8 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
       !["retained","alternatives","decisionNeeded","resumeWhen","delivered"].every(k => text(v.handoff[k])))) {
     return hold("human decision package not delivered");
   }
-  return result("PASS", "declared disposition consistent; host authority and evidence authenticity remain required");
+  return {...result("PASS", "declared disposition consistent; host authority and evidence authenticity remain required"),
+    ...(correction ? {difference:correction} : {})};
 }
 
 // A resume receipt proves this transition, not completion of the task or host delivery.
@@ -629,7 +678,9 @@ export function guideTask(task, reviewReadback, route) {
     purpose: routing.purpose, source: routing.source, deliver: routing.expectedOutput,
     hypothesis: next.hypothesis, check: next.check, reason: next.reason,
     ...(task.review.required ? {correction: task.review.verdict.gap} : {}),
+    ...(d.difference ? {difference:d.difference} : {}),
     allowance: {unit: budget.unit, next: budget.next,
+      ...(budget.bounds ? {caps:Object.fromEntries(resourceKeys.map(k=>[k,budget.bounds[k].next]))} : {}),
       freeAfterStep: budget.limit - budget.spent - budget.reserved - budget.reviewReserve - budget.next,
       attemptsAfterStep: task.maxAttempts - task.attempts.length - 1},
     returnTo: routing.orchestrator}};
