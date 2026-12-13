@@ -1146,3 +1146,75 @@ test("installed work accepts plain text, runs once and requires current action e
   assert.equal((await runContextTransition(req,host)).code,"ACTION_ALREADY_CLAIMED_RECONCILE");
   assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
 });
+
+test("A5 confirmed Return resumes in the installed host without a second worker or action",async t=>{
+  const w=await workspace(t,false,true);
+  assert.equal(w.cli("context-prepare","plan","--output","prepared","--input","package-product.json").status,"PLAN_READY");
+  assert.equal(w.confirm().status,"PREPARED");
+  const card=w.cli("work","--output","prepared","--worker","bundle-worker");
+  const lines=["Keep order and normalized labels.","Leave parent open.","Reject duplicate keys.",
+    "Defer CSV to its owner.","Fold comparison only.","Check mixed-case rejection and retained spelling."].join("\n");
+  const response=spawnSync(process.execPath,["scripts/vydykhai.mjs",...card.next.args],
+    {cwd:w.root,encoding:"utf8",input:lines});
+  assert.equal(JSON.parse(response.stdout).status,"READY");
+  const fixed=(await readFile(path.join(w.root,"candidate.mjs"),"utf8")).replace(
+    "const key = entry.id;","const key = entry.id.toLowerCase();");
+  await w.put("candidate.mjs",fixed);
+  const req=await w.json("prepared/resume.json");
+  const {work,owner,revision,candidate,commandSha256}=w.run("preflight").actionSubject;
+  const authority="original-approval";
+  // A test fixture stands in for the owner's retained, independently accepted Return.
+  const returned={work,owner,revision,candidate,commandSha256,authority,readback:req.readback.sha256,
+    effect:"PENDING",status:"CONFIRMED"};
+  const d={boundary:"task-disposition",work,owner,revision,candidate,authority,plan:"plan",ledger:"ledger",
+    action:"execute",pause:"CLEARED",effects:"RECONCILED",maxAttempts:2,maxEscalations:0,attempts:[],
+    budget:{unit:"steps",limit:3,spent:0,reserved:0,next:1,reviewReserve:1},
+    next:{commandSha256,hypothesis:"check comparison",check:"N1",reason:"contract",escalated:false},
+    review:{required:false,triggers:[],basis:"local implementation only"}};
+  d.assignment=assignment(d);
+  d.assignment.obligations.push({id:"N1",state:"READY",owner,evidence:"scope"});
+  d.routing={boundary:"work-routing",work,revision,actor:owner,orchestrator:"manager",
+    purpose:"correct comparison",source:"brief",expectedOutput:"bundle",operation:"implement",evidenceNeed:"ready"};
+  const {runContextFile}=await import(path.join(w.root,"scripts/context-run.mjs"));
+  const file=path.join(w.root,"prepared/resume.json");
+  const host={orchestrator:"manager",confirmedReturnRequired:true,readTaskDisposition:async()=>d,
+    readWorkRouting:async()=>d.routing};
+  const expectHold=async(code,changes={})=>{
+    const result=await runContextFile(file,{...host,...changes});
+    assert.equal(result.code,code,JSON.stringify(result));
+    assert.equal(result.stats.commands,0);
+  };
+  await expectHold("RETURN_UNCONFIRMED");
+  for (const k of Object.keys(returned)) {
+    d.returned={...returned,[k]:"wrong"};
+    await expectHold("RETURN_UNCONFIRMED");
+  }
+  d.returned={...returned,effect:"COMPLETED"};
+  await expectHold("ACTION_ALREADY_CLAIMED_RECONCILE");
+  d.returned=returned;
+  d.pause="ACTIVE";
+  await expectHold("TASK_DISPOSITION_HELD");
+  d.pause="CLEARED";
+  d.effects="UNKNOWN";
+  await expectHold("TASK_DISPOSITION_HELD");
+  d.effects="RECONCILED";
+  await expectHold("RETURN_UNCONFIRMED",{dispatch:async(_,invoke)=>{delete d.returned; return invoke();}});
+  d.returned=returned;
+  await assert.rejects(readFile(path.join(w.root,"actions.log")),{code:"ENOENT"});
+  const results=await Promise.all([runContextFile(file,host),runContextFile(file,host)]);
+  assert.equal(results.reduce((n,r)=>n+r.stats.commands,0),1);
+  assert.ok(results.some(r=>r.status==="ACTION_COMPLETED" && !r.reused));
+  for (const r of results) assert.ok(r.status==="ACTION_COMPLETED" || r.code==="ACTION_ALREADY_CLAIMED_RECONCILE");
+  d.returned={...returned,effect:"COMPLETED"};
+  const replay=await runContextFile(file,host);
+  assert.equal(replay.reused,true,JSON.stringify(replay));
+  assert.equal(replay.stats.commands,0);
+  assert.equal(w.run("accept").status,"VERIFIED");
+  await w.put("candidate.mjs",fixed+"\n");
+  await expectHold("ACTION_GRANT_MISMATCH");
+  await w.put("candidate.mjs",fixed);
+  await w.put("prepared/execution.json","");
+  d.returned=returned;
+  await expectHold("ACTION_ALREADY_CLAIMED_RECONCILE");
+  assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
+});

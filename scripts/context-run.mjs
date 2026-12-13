@@ -223,6 +223,9 @@ export async function runContextTransition(request, services = {}) {
     requireThat(["prepare", "resume", "preflight", "accept", "integrate"].includes(request.operation) &&
       path.isAbsolute(request.workspace || "") && ref(request.task) &&
       [request.capsule, request.readback, request.integrationPlan].every(v => v === null || ref(v)));
+    const returning = services.confirmedReturnRequired === true;
+    if (Object.hasOwn(services,"confirmedReturnRequired"))
+      requireThat(returning && request.operation === "resume", "RETURN_ROUTE_MISMATCH");
     const root = await realpath(request.workspace);
     requireThat(root === path.resolve(request.workspace), "WORKSPACE_IDENTITY_MISMATCH");
     const resolvePath = async (relative, directory = false) => {
@@ -271,7 +274,17 @@ export async function runContextTransition(request, services = {}) {
         const current = await subject();
         requireThat(decision.candidate === current.candidate && decision.next?.commandSha256 === current.commandSha256,
           "ACTION_GRANT_MISMATCH");
+        // The trusted owner independently retained the worker's actual Return.
+        // An acknowledgement or a fresh preflight alone cannot stand in for it.
         const observed = {...current, authority:decision.authority};
+        if (returning) {
+          const receipt = decision.returned;
+          requireThat(receipt?.status === "CONFIRMED" &&
+            Object.keys(observed).every(k => receipt[k] === observed[k]) &&
+            receipt.readback === request.readback.sha256 &&
+            ["PENDING","COMPLETED"].includes(receipt.effect), "RETURN_UNCONFIRMED");
+          observed.effect = receipt.effect;
+        }
         if (grant) requireThat(hash(observed) === hash(grant), "ACTION_GRANT_CHANGED");
         else grant = observed;
       }
@@ -602,6 +615,7 @@ export async function runContextTransition(request, services = {}) {
     requireThat(request.readback !== null, "WORKER_READBACK_REQUIRED");
     const readback = await pinned(request.readback);
     const once = readback.schema === "context.readback.v3";
+    if (returning) requireThat(once,"RETURN_ROUTE_MISMATCH");
     const structured = once || readback.schema === "context.readback.v2";
     schema(readback, structured ? readback.schema : "context.readback.v1", ["worker", "taskSha256", "capsuleSha256", "capability", "evidenceRef"]);
     requireThat(readback.worker === task.owner && readback.taskSha256 === request.task.sha256 &&
@@ -639,6 +653,25 @@ export async function runContextTransition(request, services = {}) {
       action: { ...task.action, cwd: await resolvePath(task.action.cwd, true) }, stats };
     const actionBinding = hash({task:request.task,capsule:request.capsule,readback:request.readback,action:task.action});
     if (once) basis.replayProtection = "LOCAL_EXCLUSIVE_CLAIM";
+    const matchesExecution = (proof,candidate) => proof?.status === "ACTION_COMPLETED" &&
+      text(proof.authority) && proof.actionBinding === actionBinding &&
+      proof.candidate === candidate && digest(proof.output);
+    if (returning) {
+      // A claim without a matching completion can represent a lost response.
+      // Absence permits launch only for an explicitly pending effect.
+      let proof;
+      try { proof = await json(record); }
+      catch (error) {
+        if (error.code !== "ENOENT" || grant.effect !== "PENDING")
+          throw new ContextError("ACTION_ALREADY_CLAIMED_RECONCILE");
+      }
+      if (proof !== undefined) {
+        requireThat(matchesExecution(proof,grant.candidate.slice(7)) && proof.authority === grant.authority,
+          "ACTION_ALREADY_CLAIMED_RECONCILE");
+        return {status:"ACTION_COMPLETED", operation:"resume", enforcement:"reference", reused:true,
+          coverageBasis:basis,sourceReceipt,stats};
+      }
+    }
     if (request.operation === "resume") {
       const confined=services.confinedCommand;
       if(confined!==undefined) {
@@ -690,8 +723,7 @@ export async function runContextTransition(request, services = {}) {
       if (!once) return;
       let proof;
       try { proof = await json(record); } catch { throw new ContextError("ACTION_COMPLETION_UNCONFIRMED"); }
-      requireThat(proof?.status === "ACTION_COMPLETED" && text(proof.authority) && proof.actionBinding === actionBinding &&
-        proof.candidate === before.sha256 && digest(proof.output), "ACTION_COMPLETION_MISMATCH");
+      requireThat(matchesExecution(proof,before.sha256), "ACTION_COMPLETION_MISMATCH");
     };
     await checkExecution();
     requireThat(sha256(await bytes(module.verificationScript.path)) === module.verificationScript.sha256, "VERIFICATION_SCRIPT_MISMATCH");

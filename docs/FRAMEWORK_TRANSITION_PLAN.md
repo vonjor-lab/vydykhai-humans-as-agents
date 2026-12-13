@@ -3,6 +3,7 @@
 ## Experimental branch • executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
+[A5.3](design/executable-core.md#experiment-a5) exercises returned work without a new model turn. Trusted live disposition and local claim continuity are required.
 A5.2 checks declared retry spend and the first mismatch. Metering stays with the host.
 A5.1 checks examples and controls at receiving boundaries. Applicability and independent source authenticity remain owner checks.
 [A4](design/executable-core.md#experiment-a4) moves prepared launch to the host and checks the scope of accepted outcomes against the original assignment. Keep the [ambition](CONSTITUTION.md#амбиция-vydykhai) as the evaluation criterion.
