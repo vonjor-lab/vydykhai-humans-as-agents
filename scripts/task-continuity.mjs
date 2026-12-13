@@ -685,3 +685,25 @@ export function guideTask(task, reviewReadback, route) {
       attemptsAfterStep: task.maxAttempts - task.attempts.length - 1},
     returnTo: routing.orchestrator}};
 }
+
+// A projection for the worker channel. Authority, accounting and delivery stay
+// in the host. A blocked projection never contains a partial assignment.
+export function briefTask(task, readback, route) {
+  const {workerStep:s, ...decision} = guideTask(task, readback, route);
+  if (decision.status !== "PASS" || s.route !== "CHECK_ASSIGNED_STEP")
+    return {...decision, route:s.route};
+  const {operation,purpose,source,deliver,basis,obligation,check,correction,difference,impact} = s;
+  const brief = {operation, purpose, source, obligation, ...(basis !== source ? {basis} : {}),
+    deliver, ...(difference ? {difference} : {check}), ...(correction ? {correction} : {})};
+  if (impact) {
+    const {covers,outcomes,upstream,downstream,preserve,reuse,items,handoffs} = impact;
+    Object.assign(brief,{covers,outcomes,upstream,downstream,preserve,reuse,
+      constraints:items.map(({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})=>
+        ({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})),
+      links:handoffs.map(({from,relation,to,qualification,source})=>[from,relation,to,qualification,source])});
+  }
+  if (Buffer.byteLength(JSON.stringify(brief)) > 4096)
+    return {status:"HELD", reason:"split this obligation without dropping a receiver or constraint",
+      ownerNext:"SELECT_OBLIGATION", replayAuthorized:false, productAccepted:false};
+  return {status:"PASS",executionAuthorized:false,replayAuthorized:false,brief};
+}

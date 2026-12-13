@@ -30,7 +30,7 @@ import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.m
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
+import { briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -94,7 +94,7 @@ Usage:
   node scripts/vydykhai.mjs memory-brief-validate --envelope <brief-envelope.json> --receipt <application-receipt.json>
   node scripts/vydykhai.mjs memory-storage plan --input <current-graph> --candidate <next-graph> --limit <number|unknown> --unit <utf8-bytes|unicode-points|utf16-units>
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
-  node scripts/vydykhai.mjs action-receipt --input <task-disposition.json> [--graph <current-graph>] [--receipt <independent-evidence.json>]
+  node scripts/vydykhai.mjs action-receipt --input <task-disposition.json> [--brief] [--graph <current-graph>] [--receipt <independent-evidence.json>]
   node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
@@ -151,6 +151,7 @@ function parseArgs(argv) {
       if(flags.expectWork!==undefined || !argv[i+1] || argv[i+1].startsWith('--')) throw Error('--expect-work requires one work key');
       flags.expectWork=argv[++i]; continue;
     }
+    if (value === "--brief") { flags.brief = true; continue; }
     if (value === "--worker-spawn") { flags.codexSpawn = true; continue; }
     if (value === "--worker-resume") { flags.workerResume = true; continue; }
     if (value === "--guard-background-approved" || value === "--guard-background-declined") {
@@ -3529,6 +3530,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   }
 
   const { positionals, flags } = parseArgs(rest);
+  if (flags.brief && (command !== "action-receipt" || !flags.input)) throw Error("--brief requires action-receipt --input");
   if(command==='guard-foreground'){
     if(positionals.length>1 || rest.some(s=>s.startsWith('--') && !['--state','--expect-work','--receipt'].includes(s)))throw Error('invalid guard-foreground option');
     const proof=await foregroundState(path.resolve(positionals[0]||'.'),{
@@ -3613,6 +3615,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     }
     if (!flags.input) throw new Error("action-receipt requires --input");
     const input = parseContextJson(await readFile(path.resolve(flags.input)));
+    if (flags.brief && input?.boundary !== "task-disposition") throw Error("--brief requires task-disposition");
     if (flags.codexSpawn && input?.boundary !== "work-routing") throw new Error("select one worker route for work-routing");
     if (input?.boundary === "active-work") {
       if (flags.host) throw new Error("active-work is native State publication, not host dispatch");
@@ -3645,7 +3648,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     }
     const result = input?.boundary === "storage-write" ? await checkWriteCapacity(input, flags.receipt && await readJson(path.resolve(flags.receipt)))
       : input?.boundary === "work-routing" ? await compileWorker(input,{compileSpawn:flags.codexSpawn,acceptedAssignment,workerActivity})
-      : input?.boundary === "task-disposition" ? guideTask(input, flags.receipt && parseContextJson(await readFile(path.resolve(flags.receipt))), impactRoute) : evaluateResumeReceipt(input);
+      : input?.boundary === "task-disposition" ? (flags.brief ? briefTask : guideTask)(input, flags.receipt && parseContextJson(await readFile(path.resolve(flags.receipt))), impactRoute) : evaluateResumeReceipt(input);
     console.log(JSON.stringify(result, null, 2));
     if (result.status !== "PASS") process.exitCode = 2;
     return;
