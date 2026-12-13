@@ -1226,3 +1226,29 @@ test("host learns a verified alias once and tests substitution of the shared rul
   c.source="contract@v3";
   assert.equal(evaluateTaskDisposition(task,proof,route).productAccepted,false);
 });
+
+test("unrelated memory growth does not enlarge the linked worker brief",async()=>{
+  const {prepareImpact}=await import("../scripts/vydykhai.mjs");
+  const {briefTask}=await import("../scripts/task-continuity.mjs");
+  const task=dispositionFixture();
+  task.assignment.obligations=[{id:"render",owner:task.owner,evidence:"public example",state:"READY"}];
+  delete task.assignment.outcomes;
+  task.routing={boundary:"work-routing",work:task.work,revision:task.revision,actor:task.owner,orchestrator:"manager",
+    purpose:"render the public label",source:"public example",expectedOutput:"label and check",operation:"implement",evidenceNeed:"ready"};
+  const proof={work:task.work,revision:task.revision,candidate:task.candidate,authority:task.authority,request:"quotation",
+    contract:[{producer:"ENT-QUOTE",input:"ENT-DATA",source:"contract@v2",signal:"amount",given:"zero",control:"missing",
+      expected:{"ENT-DOWNSTREAM":"visible"},absent:{"ENT-DOWNSTREAM":"reject"}}]};
+  const run=g=>{
+    assert.deepEqual(validateMemoryGraph(g,manifest,{inspectionOnly:true}),[]);
+    const route=deriveMemoryRoute(g,proof.request,{impact:true});
+    const {assignment}=prepareImpact(task,g,proof);
+    return briefTask({...task,assignment},proof,route);
+  };
+  const cold=run(graph());
+  assert.equal(cold.status,"PASS");
+  const larger=graph(Array.from({length:200},(_,i)=>node("MEM-SIDE"+i,"INVARIANT","ENT-OTHER","Preserve other "+i)));
+  assert.deepEqual(run(larger).brief,cold.brief);
+  const related=graph(Array.from({length:12},(_,i)=>node("MEM-RETAIN"+i,"INVARIANT","ENT-QUOTE","Retain boundary "+i)));
+  assert.equal(run(related).status,"HELD");
+  assert.equal(run(related).brief,undefined);
+});

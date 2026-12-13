@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A6 keeps one executor on the ordinary path. Project one bounded brief and recheck public contract examples independently at dispatch and acceptance. Rebrief active cross-module work at the next safe checkpoint. Test a shared rule by substitution and propose a proven alias on its existing anchor. The protected host can reserve measured work across fresh copies. A standalone check cannot meter or dispatch.
+
 A5 resumes confirmed worker Returns in the host and recognizes matching local completions without another launch. A5 limits corrections to the first public divergence with cumulative allowances. Repeated identical failures require a new sourced fact. A5 requires a public example and control per approved cross-module transfer. Compare both independent results and retain upstream signals in the worker step. Rebrief earlier transfers before reuse. Local assignments stay short.
 
 A4 keeps prepared launch with the host, reuses acknowledged deliveries and matches public obligations against both graph and evidence. At a safe checkpoint reconcile prior assignments with the original scope. No inferred local default or migration of live work.

@@ -1,5 +1,6 @@
 // Local trusted host capabilities. Never expose these mutation methods directly
 // as worker tools. OS/process identity and sandbox setup belong to the launcher.
+import {briefTask} from "./task-continuity.mjs";
 import {openControlStore} from "./control-store.mjs";
 import {validProductAcceptance, observeRetention, observeAcceptanceSources, postAcceptKey, assessPostAccept, reviewedResultUse,
   observeTerminalDisposition, reviewedTerminalDisposition, terminalActions, confirmedControlActions} from "./post-accept.mjs";
@@ -36,6 +37,64 @@ const validCommandFailure = f => exactKeys(f, ["exitCode", "signal", "reason", "
 export const validPreparationAcceptanceIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 32 &&
   Array.from(ids).every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id) &&
     !["__proto__", "constructor", "prototype"].includes(id)) && new Set(ids).size === ids.length;
+
+// One protected allowance per logical work id, shared by every checkout.
+// Retain counters and fingerprints only. The original task ledger owns detail.
+function workerAllowance(update) {
+  const units=["tokens","commands","readBytes","ms"];
+  const counters=(b,field)=>Object.fromEntries(units.map(k=>[k,b.bounds?.[k]?.[field]]));
+  const terms=t=>hash([t.maxAttempts,t.maxEscalations,t.budget.limit,t.budget.reviewReserve,counters(t.budget,"limit")]);
+  const history=attempts=>attempts.map(row=>hash(row));
+  const valid=n=>Number.isSafeInteger(n) && n>=0;
+  const consistent=b=>b?.unit==="tokens" && !b.reserved && ["limit","next","spent"].every(k=>b[k]===b.bounds?.tokens?.[k]) &&
+    units.every(k=>["limit","next","spent"].every(f=>valid(b.bounds?.[k]?.[f])));
+  const factKey=fact=>hash(fact.normalize("NFKC").toLowerCase().replace(/\s+/gu," ").trim());
+  return {
+    async enrollAllowance(task) {
+      const t=structuredClone(task);
+      need(filled(t.work) && consistent(t.budget) && Array.isArray(t.attempts),"WORK_ALLOWANCE_INVALID");
+      const key=hash(t.work);
+      await update(s=>{
+        s.allowances??={};
+        need(!s.paused && !s.allowances[key],"WORK_ALLOWANCE_EXISTS_OR_PAUSED");
+        s.allowances[key]={terms:terms(t),spent:counters(t.budget,"spent"),history:history(t.attempts),
+          facts:t.attempts.filter(a=>filled(a.discovery?.fact)).map(a=>factKey(a.discovery.fact))};
+      });
+    },
+    async reserveBrief(task, readback, route) {
+      const t=structuredClone(task), result=briefTask(t,readback,route);
+      if (!result.brief) return result;
+      const key=hash(t.work), id=randomUUID();
+      await update(s=>{
+        const row=s.allowances?.[key], b=t.budget;
+        need(row && !s.paused && !row.pending && consistent(b) && terms(t)===row.terms &&
+          hash(history(t.attempts))===hash(row.history) && units.every(k=>row.spent[k]===b.bounds[k].spent &&
+            b.bounds[k].next>0),"WORK_ALLOWANCE_HELD");
+        const discovery=result.brief.difference?.discovery;
+        if (discovery) {
+          const fact=factKey(discovery.fact);
+          need(!row.facts.includes(fact),"WORK_FACT_REPEATED");
+          row.facts.push(fact);
+        }
+        row.pending={id,next:counters(b,"next"),binding:hash(t)};
+      });
+      return {...result,reservationId:id};
+    },
+    async observeBrief(task,id,attempt,measured) {
+      const [t,a,usage]=structuredClone([task,attempt,measured]);
+      await update(s=>{
+        const row=s.allowances?.[hash(t.work)], p=row?.pending;
+        need(p && p.id===id && p.binding===hash(t) && filled(a?.id) && filled(a.evidence) &&
+          !t.attempts.some(prior=>prior.id===a.id) && a.hypothesis===t.next.hypothesis && a.escalated===t.next.escalated &&
+          ["failed","succeeded"].includes(a.outcome) && units.every(k=>valid(usage?.[k]) && usage[k]<=p.next[k]),
+          "RECONCILE_WORK_METER");
+        for (const k of units) row.spent[k]+=usage[k];
+        row.history.push(hash(a));
+        delete row.pending;
+      });
+    }
+  };
+}
 
 export async function openControlHost(directory, config, {createReturnSync, observeReviewRun, observeCommandFailure}) {
   need(config.reviewPolicy === undefined || config.reviewPolicy === 'PHASED_V1' &&
@@ -231,6 +290,7 @@ export async function openControlHost(directory, config, {createReturnSync, obse
   };
   return {
     health,
+    ...workerAllowance(update),
     async initialize() {
       return store.initialize({schema, configKey, paused: false,
         acceptances: {}, grants: {}, reservations: {}, ...(health ? {health:initialHealth(config)} : {})});

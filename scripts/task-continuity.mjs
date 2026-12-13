@@ -298,6 +298,7 @@ export function publicTransfers(v, proof) {
     if (!object(c) || !object(c.expected) || !object(c.absent) ||
         !Object.keys(c.expected).length || Object.keys(c.expected).length !== Object.keys(c.absent).length) return;
     const {producer,input,signal,given,control,source} = c;
+    if (Object.hasOwn(c,"rule") !== Object.hasOwn(c,"probe")) return;
     if (Object.hasOwn(c,"rule") && (!text(c.rule) || !object(c.probe) ||
         Object.keys(c.probe).length !== Object.keys(c.expected).length)) return;
     for (const [consumer,expected] of Object.entries(c.expected)) {
@@ -408,18 +409,19 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
     if (!cases) return gap("read current public examples and controls at every receiver", [pin.request]);
     const issue = checkTransfers(cases,route,required,gap);
     if (issue) return issue;
-    {
-      const promised = checkTransfers(a.outcomes,route,required,gap);
-      if (promised) return promised;
-      const byKey = new Map(a.outcomes.map(o=>[transferKey(o),o]));
-      const mismatch = cases.filter(c=>[...Object.keys(c),"rule","probe"].some(k=>byKey.get(transferKey(c))?.[k] !== c[k]));
-      if (mismatch.length || byKey.size !== cases.length)
-        return gap("resolve disagreement between public cases and assignment", mismatch.map(triple));
-    }
+    if (!Array.isArray(a.outcomes) || !a.outcomes.every(transfer))
+      return gap("restore the approved transfers");
+    const byKey = new Map(a.outcomes.map(o=>[transferKey(o),o]));
+    const mismatch = cases.filter(c=>{
+      const assigned = byKey.get(transferKey(c));
+      return !assigned || Object.keys(c).some(k=>assigned[k] !== c[k]) ||
+        assigned.rule !== c.rule || assigned.probe !== c.probe;
+    });
+    if (mismatch.length || a.outcomes.length !== cases.length)
+      return gap("resolve disagreement between public cases and assignment", mismatch.map(triple));
     if (v.action === "accept") {
       const proof = reviewReadback;
-      if (!object(proof) || !["work","revision","candidate","authority"].every(k => proof[k] === v[k]) ||
-          proof.request !== pin.request || !Array.isArray(proof.outcomes) ||
+      if (!Array.isArray(proof.outcomes) ||
           !proof.outcomes.every(o => transfer(o) && text(o.observed) && text(o.preserved) && o.observed !== o.preserved))
         return gap("supply the current independent outcome checks from the accepted brief");
       const seen = new Map(proof.outcomes.map(row=>[transferKey(row),row]));
@@ -705,6 +707,7 @@ export function guideTask(task, reviewReadback, route) {
   if (ready.length !== 1 || (Object.hasOwn(next, "obligation") && next.obligation !== ready[0].id)) {
     return stop("SELECT_OBLIGATION", "owner must resolve the conflicting selection in the current assignment");
   }
+  if (assignment.impact && !ready[0].covers) return stop("RECONCILE_IMPACT","bind the ready obligation to its affected receivers");
   if (!routing || routing.actor === routing.orchestrator ||
       !["implement","investigate","verify"].includes(routing.operation)) {
     return stop("RESTORE_WORKER_ROUTE", "use the current focused assignment and its bounded operation");

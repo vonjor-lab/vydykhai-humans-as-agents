@@ -3,6 +3,7 @@
 ## Experimental branch • executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
+[A6](design/a6.md) adds one worker brief, a public contract check, reuse and alias probes, and protected work accounting. Synthetic checks cover a missed receiver, new name, shared rule and restart. Independent cost, coverage and adoption remain open.
 [A5.3](design/executable-core.md#experiment-a5) exercises returned work without a new model turn. Trusted live disposition and local claim continuity are required.
 A5.2 checks declared retry spend and the first mismatch. Metering stays with the host.
 A5.1 checks examples and controls at receiving boundaries. Applicability and independent source authenticity remain owner checks.
