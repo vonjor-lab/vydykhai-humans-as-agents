@@ -248,14 +248,21 @@ export async function runContextTransition(request, services = {}) {
     const checkDisposition = async () => {
       requireThat(services.routingRequired === undefined || typeof services.routingRequired === "boolean", "WORK_ROUTING_UNAVAILABLE");
       if (services.dispositionRequired !== true && services.routingRequired !== true &&
-          !Object.hasOwn(services, "readWorkRouting")) return;
+          !Object.hasOwn(services, "readWorkRouting") && !Object.hasOwn(services, "readTaskImpact")) return;
       requireThat(typeof services.readTaskDisposition === "function", "TASK_DISPOSITION_UNAVAILABLE");
       const decision = await services.readTaskDisposition({taskId:task.id, owner:task.owner,
         taskSha256:request.task.sha256, operation:request.operation});
       requireThat(decision?.work === task.id && decision.owner === task.owner &&
         decision.revision === request.task.sha256 && decision.action === "execute",
       "TASK_DISPOSITION_BINDING_MISMATCH");
-      const disposition = guided ? guideTask(decision) : evaluateTaskDisposition(decision);
+      let impact;
+      if (Object.hasOwn(services, "readTaskImpact")) {
+        requireThat(typeof services.readTaskImpact === "function", "TASK_IMPACT_UNAVAILABLE");
+        impact = await services.readTaskImpact({taskId:task.id, revision:request.task.sha256,
+          binding:decision.assignment?.impact});
+        requireThat(impact, "TASK_IMPACT_UNAVAILABLE");
+      }
+      const disposition = (guided ? guideTask : evaluateTaskDisposition)(decision, undefined, impact);
       requireThat(disposition.status === "PASS", "TASK_DISPOSITION_HELD");
       if (guided) {
         const step = disposition.workerStep;

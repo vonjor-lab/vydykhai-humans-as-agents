@@ -1,3 +1,4 @@
+import {dispositionFixture} from "./assignment-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, mkdtemp, mkdir, writeFile, rm, realpath} from "node:fs/promises";
@@ -957,4 +958,73 @@ test("change impact follows successive consumers, retained journeys and prerequi
     "quotation",{impact:true});
   assert.equal(gap.status,"NEEDS_DISCOVERY");
   assert.equal(deriveMemoryRoute(g,"quotation",{impact:true,maxBytes:500}).reason,"RECALL_PACKET_TOO_LARGE");
+});
+
+test("ordinary impact CLI catches omitted consumer, carries receiver checks and reopens stale acceptance without a v3 package", async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"impact-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const src=path.resolve("scripts/vydykhai.mjs");
+  const installed=spawnSync(process.execPath,[src,"install",dir],{cwd:dir,encoding:"utf8"});
+  assert.equal(installed.status,0,installed.stderr || installed.stdout);
+  const cli=path.join(dir,"scripts/vydykhai.mjs");
+  const run=(expected,...args)=>{
+    const p=spawnSync(process.execPath,[cli,...args],{cwd:dir,encoding:"utf8"});
+    assert.equal(p.status,expected,p.stderr||p.stdout);
+    return JSON.parse(p.stdout);
+  };
+  const g=impactGraph();
+  await writeFile(path.join(dir,"graph.md"),g);
+  const graphArgs=["--graph","graph.md"];
+  const {impact}=run(0,"memory-recall","--impact",...graphArgs,"--request","quotation");
+  const v=dispositionFixture();
+  const assess=async(code,args=graphArgs)=>{
+    await writeFile(path.join(dir,"input.json"),JSON.stringify(v));
+    return run(code,"action-receipt","--input","input.json",...args);
+  };
+  const local={id:"quote",owner:"producer",state:"DONE",evidence:"retained quote",covers:["ENT-QUOTE"]};
+  v.assignment.obligations=[local];
+  v.assignment.impact=impact.binding;
+  v.action="accept"; v.acceptanceEvidence="local proof"; v.review.verdict.decision="ACCEPT";
+  const missing=await assess(2);
+  assert.equal(missing.productAccepted,false);
+  assert.ok(missing.missing.includes("MEM-ARCHIVE"));
+  const check={id:"history",owner:v.owner,state:"READY",evidence:"consumer test",covers:missing.missing};
+  v.assignment.obligations.push(check);
+  assert.deepEqual((await assess(2)).remaining,[{id:"history",owner:"owner",state:"READY"}]);
+  const execute=dispositionFixture();
+  execute.assignment=v.assignment;
+  execute.routing={boundary:"work-routing",work:v.work,revision:v.revision,actor:v.owner,orchestrator:"manager",
+    purpose:"correct public output",source:"brief",expectedOutput:"observed example",operation:"implement",evidenceNeed:"ready"};
+  // Give the worker only its receiving operation. Signal origin and the
+  // governing rule must arrive even when their proof belongs to a peer.
+  execute.assignment=structuredClone(v.assignment);
+  execute.assignment.obligations[1].covers=["ENT-ARCHIVE"];
+  execute.assignment.obligations[0].covers=impact.required.filter(id=>id!=="ENT-ARCHIVE");
+  await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
+  const step=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
+  assert.equal(step.obligation,"history");
+  assert.deepEqual(step.impact.covers,["ENT-ARCHIVE"]);
+  assert.ok(step.impact.handoffs.some(r=>r.relation==="produces" && r.from==="ENT-DOWNSTREAM"));
+  assert.match(JSON.stringify(step.impact),/approved flag/);
+  assert.doesNotMatch(JSON.stringify(step.impact),/MEM-RATE|ENT-OTHER/);
+  assert.match(JSON.stringify(step.impact),/Never bypass account isolation/);
+  execute.assignment.obligations[1].covers=["ENT-EXPORT"];
+  execute.assignment.obligations[0].covers=impact.required.filter(id=>id!=="ENT-EXPORT");
+  await writeFile(path.join(dir,"run.json"),JSON.stringify(execute));
+  const moduleStep=run(0,"action-receipt","--input","run.json",...graphArgs).workerStep;
+  assert.match(JSON.stringify(moduleStep.impact),/approved flag/);
+  assert.doesNotMatch(JSON.stringify(moduleStep.impact),/ENT-SIDE/);
+  check.state="DONE"; check.evidence="retained and new consumer examples";
+  assert.equal((await assess(0)).productAccepted,true);
+  check.covers.push("ENT-OTHER");
+  assert.equal((await assess(2)).productAccepted,false);
+  check.covers.pop();
+  check.state="WAITING"; check.resumeWhen="release reaches the receiver";
+  assert.equal((await assess(2)).remaining[0].resumeWhen,check.resumeWhen);
+  check.state="DONE"; delete check.resumeWhen;
+  assert.equal((await assess(2,[])).productAccepted,false);
+  await writeFile(path.join(dir,"graph.md"),g.replace("event-2","event-3"));
+  assert.equal((await assess(2)).ownerNext,"RECONCILE_IMPACT");
+  delete v.assignment.impact;
+  assert.equal((await assess(2)).productAccepted,false);
 });

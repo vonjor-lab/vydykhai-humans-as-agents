@@ -1016,6 +1016,20 @@ test("installed worker brief resolves task evidence, checks its response and pre
   assert.equal(held.stats.commands,0);
   d.assignment.obligations.push({id:"N1",state:"READY",owner:d.owner,evidence:"scope"});
   assert.equal((await runContextTransition(await w.json(done.preflight),services)).status,"READY");
+  const binding={request:"bundle",scope:null,graphSha256:"f".repeat(64)};
+  d.assignment.impact=binding;
+  d.assignment.obligations[0].covers=["ENT-BUNDLE"];
+  const route={status:"RECALL_CANDIDATE",anchors:[],routes:[],items:[],graphSha256:binding.graphSha256,
+    impact:{binding,required:["ENT-BUNDLE"],check:"preserve order"}};
+  const enrolled={...services,readTaskImpact:async()=>route};
+  assert.equal((await runContextTransition(await w.json(done.preflight),enrolled)).status,"READY");
+  route.impact.required.push("ENT-CONSUMER");
+  const incomplete=await runContextTransition(req,enrolled);
+  assert.equal(incomplete.code,"TASK_DISPOSITION_HELD");
+  assert.equal(incomplete.stats.commands,0);
+  assert.equal((await runContextTransition(req,services)).code,"TASK_DISPOSITION_HELD");
+  delete d.assignment.impact;
+  delete d.assignment.obligations[0].covers;
   d.routing.operation="verify";
   const wrong=await runContextTransition(req,services);
   assert.equal(wrong.code,"WORKER_OPERATION_MISMATCH");
