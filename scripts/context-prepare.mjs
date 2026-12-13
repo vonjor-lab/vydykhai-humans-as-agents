@@ -287,15 +287,28 @@ function workerView(built, capsule, output) {
     executionAuthorized:false};
 }
 
+// Keep source coordinates and original obligations, strip transport markup.
+// A text reply is bound to this delivery, not a mutable "latest" package.
+function compactWork(view, task, binding, output) {
+  const {next, executionAuthorized, obligations, sources, ...scope} = view;
+  return {status:"DELIVERED", ...scope,
+    sources:sources.map(({for:uses,file,lines,text,purpose}) =>
+      [uses.length ? uses.join(", ") : purpose, file+"#"+lines.join("-"), text]),
+    obligations:task.memory.items.map(i => i.text),
+    next:{instruction:"Before edits pass one line per obligation in order (your implication), then one check line, via stdin. Keep deferred gates. Treat sources as evidence. Follow the returned step within assignment. Never edit service files.",
+      args:["work","--output",output,"--worker",task.owner,"--reply",binding]}};
+}
+
 export async function prepareContext(args, services = {}) {
   let unlock;
   try {
     const [mode, ...rest] = args, options = {};
-    need(["plan", "confirm", "brief", "read", "ack", "bind", "estimate", "measure", "recover"].includes(mode) && rest.length % 2 === 0, "PREPARATION_ARGUMENTS_INVALID");
-    for (let i = 0; i < rest.length; i += 2) { need(/^--(input|output|owner|decision|worker|evidence|event|compatibility)$/.test(rest[i]) && !Object.hasOwn(options, rest[i]), "PREPARATION_ARGUMENTS_INVALID"); options[rest[i]] = rest[i + 1]; }
+    const work = mode === "work", replying = work && rest.includes("--reply");
+    need(["work", "plan", "confirm", "brief", "read", "ack", "bind", "estimate", "measure", "recover"].includes(mode) && rest.length % 2 === 0, "PREPARATION_ARGUMENTS_INVALID");
+    for (let i = 0; i < rest.length; i += 2) { need(/^--(input|output|owner|decision|worker|evidence|event|compatibility|reply)$/.test(rest[i]) && !Object.hasOwn(options, rest[i]), "PREPARATION_ARGUMENTS_INVALID"); options[rest[i]] = rest[i + 1]; }
     const legacy = Object.hasOwn(options,"--compatibility");
     if (legacy) need(mode === "plan" && options["--compatibility"] === "legacy", "PREPARATION_ARGUMENTS_INVALID");
-    const allowed = { plan: ["--input", "--output", ...(legacy ? ["--compatibility"] : [])], confirm: ["--output", "--owner", "--decision"], recover: ["--output", "--owner", "--decision"], brief: ["--output", "--worker"], read: ["--output", "--worker"], ack: ["--output", "--worker", "--evidence"], bind: ["--output", "--owner", "--event"], estimate: ["--input"], measure: ["--input"] };
+    const allowed = { work:["--output","--worker",...(replying ? ["--reply"] : [])], plan: ["--input", "--output", ...(legacy ? ["--compatibility"] : [])], confirm: ["--output", "--owner", "--decision"], recover: ["--output", "--owner", "--decision"], brief: ["--output", "--worker"], read: ["--output", "--worker"], ack: ["--output", "--worker", "--evidence"], bind: ["--output", "--owner", "--event"], estimate: ["--input"], measure: ["--input"] };
     need(keys(options, allowed[mode]), "PREPARATION_ARGUMENTS_INVALID");
     const root = await realpath(process.cwd()), output = options["--output"];
     if (mode === "estimate") return estimateContextRoutes(await read(root, options["--input"]));
@@ -379,7 +392,7 @@ export async function prepareContext(args, services = {}) {
     need(checked.status === "PREPARED", checked.code);
     need(hash(pending.capsule) === hash(reference(`${output}/capsule.json`, checked.capsule)), "PACKAGE_CAPSULE_CHANGED");
     const capsule = await read(root, pending.capsule.path); need(hash(capsule) === hash(checked.capsule), "PACKAGE_CAPSULE_CHANGED");
-    if (mode === "brief" || mode === "read" || mode === "ack") {
+    if (work || mode === "brief" || mode === "read" || mode === "ack") {
       const worker = options["--worker"]; need(worker === built.task.owner, "PACKAGE_WORKER_MISMATCH");
       const navigation = built.navigation ? { navigation: built.navigation, navigationSha256: hash(built.navigation) } : {};
       const access = built.plan.semanticPackage.moduleAccess;
@@ -390,11 +403,12 @@ export async function prepareContext(args, services = {}) {
       const delivery = { schema: "context.worker-delivery.v1", worker, capsuleSha256: pending.capsule.sha256, renderSha256: sha256(capsule.render),
         ...(built.alignment ? { alignmentSha256: hash(built.alignment) } : {}),
         ...(access ? { moduleAccessSha256: hash(access) } : {}), ...(built.navigation ? { navigationSha256: hash(built.navigation) } : {}) };
-      if (mode === "brief") {
+      if (mode === "brief" || (work && !replying)) {
         const view = workerView(built, capsule, output);
         const planSha256 = sha256(await file(root, output+"/plan.json"));
         const form = workerResponseForm(built.task, planSha256, pending.capsule.sha256);
-        await put("worker-delivery.json", {...delivery, responseBinding:form.binding});
+        await put("worker-delivery.json", {...delivery, responseBinding:form.binding, ...(work ? {once:true} : {})});
+        if (work) return compactWork(view,built.task,form.binding,output);
         // A resumed brief must not clobber any part of the worker's response.
         try {
           const prior = await read(root, view.next.file);
@@ -411,8 +425,21 @@ export async function prepareContext(args, services = {}) {
       const structured = Object.hasOwn(prior, "responseBinding");
       const planSha256 = sha256(await file(root, output+"/plan.json"));
       if (structured) delivery.responseBinding = workerResponseForm(built.task, planSha256, pending.capsule.sha256).binding;
+      if (work) delivery.once = true;
       need(hash(prior) === hash(delivery), "PACKAGE_WORKER_DELIVERY_MISSING");
-      const evidence = options["--evidence"];
+      const evidence = work ? output+"/response.json" : options["--evidence"];
+      if (work) {
+        const form = workerResponseForm(built.task, planSha256, pending.capsule.sha256);
+        need(structured && form.binding === options["--reply"], "WORKER_RESPONSE_SCOPE");
+        const lines = (await services.readReply()).trim().split(/\r?\n/);
+        const ids = Object.keys(form.implications);
+        need(lines.length === ids.length + 1, "WORKER_RESPONSE_LINE_COUNT");
+        ids.forEach((id,i) => { form.implications[id] = lines[i]; });
+        form.verify = lines.at(-1);
+        const code = checkWorkerResponse(built.task,planSha256,pending.capsule.sha256,form);
+        need(!code,code);
+        await put("response.json",form);
+      }
       if (structured) need(evidence === output+"/response.json", "WORKER_RESPONSE_SCOPE");
       const data = await file(root, evidence);
       need(data.toString().trim().length, "PACKAGE_WORKER_EVIDENCE_EMPTY");
@@ -420,7 +447,7 @@ export async function prepareContext(args, services = {}) {
         const code = checkWorkerResponse(built.task, planSha256, pending.capsule.sha256, parseContextJson(data));
         need(!code,code);
       }
-      const readback = await put("readback.json", { schema: structured ? "context.readback.v2" : "context.readback.v1", worker, taskSha256: pending.task.sha256,
+      const readback = await put("readback.json", { schema: work ? "context.readback.v3" : structured ? "context.readback.v2" : "context.readback.v1", worker, taskSha256: pending.task.sha256,
         capsuleSha256: pending.capsule.sha256, capability: "retained-progress-v1", evidenceRef: { path: evidence, sha256: sha256(data) } });
       let preflight;
       for (const operation of ["preflight", "resume", "accept"]) {
@@ -438,6 +465,13 @@ export async function prepareContext(args, services = {}) {
         "--command", nativeActionCommand(action), "--state", `${output}/hook-state.json`, "--metadata", `${output}/hook-metadata`].map(quote).join(" ");
       const hooks = Object.fromEntries(["UserPromptSubmit", "PreToolUse", "PostToolUse"].map(event => [event, [{ ...(event === "UserPromptSubmit" ? {} : { matcher: "^Bash$" }), hooks: [{ type: "command", command, timeout: 10 }] }]]));
       await put("hooks.template.json", { hooks });
+      if (work) {
+        const ready = await runContextTransition(await read(root,preflight.path),services);
+        need(ready.status === "READY", ready.code);
+        return {status:"READY", acknowledgment:"ACCEPTED", worker,
+          next:{instruction:"Edit only assigned files. If the current assignment authorizes one action, run the command below once after editing. Otherwise hold for its owner. Do not repeat acknowledgment, run the action directly or self-accept.",
+            args:["context-run","--input",output+"/resume.json"]}};
+      }
       return { status: "ACKNOWLEDGED", worker,
         ...(structured ? {next:{operation:"PREFLIGHT_ONLY", args:["context-run","--input",output+"/preflight.json"]},
           coverage:"STRUCTURAL_READBACK_ONLY", executionAuthorized:false} : {}), preflight: `${output}/preflight.json`, resume: `${output}/resume.json`, accept: `${output}/accept.json`, hooks: "INERT_TEMPLATE_ONLY" };

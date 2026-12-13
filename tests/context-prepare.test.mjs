@@ -1036,3 +1036,49 @@ test("installed worker brief resolves task evidence, checks its response and pre
   assert.equal(w.run("resume").status,"BLOCKED");
   assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
 });
+
+test("installed work accepts plain text, runs once and requires current action evidence for external verification", async t => {
+  const w = await workspace(t,false,true);
+  assert.equal(w.cli("context-prepare","plan","--output","prepared","--input","package-product.json").status,"PLAN_READY");
+  assert.equal(w.confirm().status,"PREPARED");
+  const card = w.cli("work","--output","prepared","--worker","bundle-worker");
+  assert.equal(card.status,"DELIVERED",JSON.stringify(card));
+  assert.equal(card.obligations.length,5);
+  assert.match(JSON.stringify(card.obligations),/CSV/);
+  const cli=path.join(w.root,"scripts/vydykhai.mjs");
+  const reply=(lines,args=card.next.args)=>{
+    const p=spawnSync(process.execPath,[cli,...args],{cwd:w.root,encoding:"utf8",input:lines});
+    assert.ok(p.stdout,p.stderr);
+    return JSON.parse(p.stdout);
+  };
+  const lines=["Keep order and normalized labels.","Leave parent open.","Reject duplicate keys.",
+    "Defer CSV to its owner.","Fold comparison only.","Check mixed-case rejection and retained spelling."].join("\n");
+  assert.equal(reply("yes").code,"WORKER_RESPONSE_LINE_COUNT");
+  assert.equal(reply(lines,[...card.next.args.slice(0,-1),"f".repeat(64)]).code,"WORKER_RESPONSE_SCOPE");
+  const ready=reply(lines);
+  assert.equal(ready.status,"READY",JSON.stringify(ready));
+  assert.equal(ready.acknowledgment,"ACCEPTED");
+  assert.deepEqual(ready.next.args,["context-run","--input","prepared/resume.json"]);
+  assert.equal(reply(lines.replace("order","ordering")).code,"PACKAGE_OUTPUT_COLLISION");
+  const fixed=(await readFile(path.join(w.root,"candidate.mjs"),"utf8")).replace(
+    "const key = entry.id;","const key = entry.id.toLowerCase();");
+  await w.put("candidate.mjs",fixed);
+  assert.equal(w.run("accept").code,"ACTION_COMPLETION_UNCONFIRMED");
+  const race=async()=>{
+    const proc=spawn(process.execPath,[cli,...ready.next.args],{cwd:w.root});
+    let body="";
+    proc.stdout.on("data",chunk=>{body+=chunk;});
+    await once(proc,"close");
+    return JSON.parse(body);
+  };
+  const results=await Promise.all([race(),race()]);
+  assert.deepEqual(results.map(r=>r.code??r.status).sort(),["ACTION_ALREADY_CLAIMED_RECONCILE","ACTION_COMPLETED"]);
+  assert.equal(w.run("accept").status,"VERIFIED");
+  assert.equal(w.run("resume").replayRequiresReconciliation,true);
+  await w.put("candidate.mjs",fixed+"\n");
+  assert.equal(w.run("accept").code,"ACTION_COMPLETION_MISMATCH");
+  await w.put("prepared/execution.json","");
+  assert.equal(w.run("accept").code,"ACTION_COMPLETION_UNCONFIRMED");
+  assert.equal(w.run("resume").code,"ACTION_ALREADY_CLAIMED_RECONCILE");
+  assert.equal(await readFile(path.join(w.root,"actions.log"),"utf8"),"called\n");
+});

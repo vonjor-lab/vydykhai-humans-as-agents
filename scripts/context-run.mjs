@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, lstat, readFile, realpath } from "node:fs/promises";
+import { access, lstat, open, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -133,6 +133,7 @@ async function command(spec, root, readPath, stats, extraEnv = {}, kind = "depen
       "COMMAND_ENVIRONMENT_CHANGED");
     requireThat((await lstat(executable)).isFile(), "COMMAND_EXECUTABLE_INVALID");
     await access(executable, constants.X_OK);
+    if (admission?.reserve) await admission.reserve();
     const environment = {schema: "context.command-environment.v1", checkedAt: new Date().toISOString(),
       scope: "LOCAL_PROCESS_LAUNCH_ONLY", workspace: root, cwd, executable, commandSha256: hash(spec),
       checks: ["WORKSPACE_CWD_RESOLVED", "EXECUTABLE_FILE_RESOLVED", "EXECUTABLE_PERMISSION"],
@@ -574,10 +575,20 @@ export async function runContextTransition(request, services = {}) {
     if (request.operation === "prepare") return { status: "PREPARED", operation: "prepare", enforcement: "reference", coverageBasis: basis, capsule, sourceReceipt, stats };
     requireThat(request.readback !== null, "WORKER_READBACK_REQUIRED");
     const readback = await pinned(request.readback);
-    const structured = readback.schema === "context.readback.v2";
-    schema(readback, structured ? "context.readback.v2" : "context.readback.v1", ["worker", "taskSha256", "capsuleSha256", "capability", "evidenceRef"]);
+    const once = readback.schema === "context.readback.v3";
+    const structured = once || readback.schema === "context.readback.v2";
+    schema(readback, structured ? readback.schema : "context.readback.v1", ["worker", "taskSha256", "capsuleSha256", "capability", "evidenceRef"]);
     requireThat(readback.worker === task.owner && readback.taskSha256 === request.task.sha256 &&
       readback.capsuleSha256 === request.capsule.sha256 && readback.capability === CAPABILITY && ref(readback.evidenceRef), "WORKER_READBACK_MISMATCH");
+    const dir = path.posix.dirname(request.task.path);
+    const record = dir+"/execution.json";
+    if (productCoverage === "SOURCE_BOUND_NOT_SEMANTIC_ACCEPTANCE") {
+      const delivery = await json(dir+"/worker-delivery.json");
+      requireThat(once === (delivery.once === true), "WORKER_PROTOCOL_MISMATCH");
+      if (once) requireThat(delivery.worker === task.owner && delivery.capsuleSha256 === request.capsule.sha256 &&
+        request.readback.path === dir+"/readback.json" && readback.evidenceRef.path === dir+"/response.json",
+        "WORKER_RESPONSE_SCOPE");
+    }
     const evidence = await bytes(readback.evidenceRef.path);
     requireThat(sha256(evidence) === readback.evidenceRef.sha256, "ARTIFACT_HASH_MISMATCH");
     if (structured) {
@@ -593,6 +604,13 @@ export async function runContextTransition(request, services = {}) {
     if (request.operation === "preflight") return { status: "READY", operation: "preflight", enforcement: "reference",
       coverageBasis: basis, sourceReceipt, classificationBindings: snapshot.classificationBindings, sourceBodies: snapshot.sourceBodies,
       action: { ...task.action, cwd: await resolvePath(task.action.cwd, true) }, stats };
+    const candidateIdentity = async () => {
+      const files = [];
+      for (const f of [...task.candidateFiles].sort()) files.push({ path: f, sha256: sha256(await bytes(f)) });
+      return { kind: "declared-files", workspace: root, files, sha256: hash({ workspace: root, files }) };
+    };
+    const actionBinding = hash({task:request.task,capsule:request.capsule,readback:request.readback,action:task.action});
+    if (once) basis.replayProtection = "LOCAL_EXCLUSIVE_CLAIM";
     if (request.operation === "resume") {
       const confined=services.confinedCommand;
       if(confined!==undefined) {
@@ -608,21 +626,43 @@ export async function runContextTransition(request, services = {}) {
           sourceDigest: snapshot.sourceDigest, dependencyDigest: snapshot.dependencyDigest,...(confined?{confined:structuredClone(confined)}:{})},
         recheck: () => recheck("BEFORE_ACTION", [task.module, task.memoryReview, request.capsule, request.readback, readback.evidenceRef])}
         : {binding:{operation:request.operation}, recheck:() => recheck("BEFORE_ACTION", [task.module, task.memoryReview, request.capsule, request.readback, readback.evidenceRef])};
-      const result = await command(task.action, root, resolvePath, stats, {}, "dependent", admission);
-      await recheck("DURING_ACTION", [task.module, task.memoryReview, request.capsule, request.readback, readback.evidenceRef]);
+      // Claim inside invoke, after live admission. A crash or uncertain effect
+      // leaves an empty claim. Never clear it or retry automatically.
+      let claim, result;
+      if (once) admission.reserve = async () => {
+        const parent = await resolvePath(dir,true);
+        try { claim = await open(path.join(parent,"execution.json"),"wx",0o600); }
+        catch (e) {
+          if (e.code === "EEXIST") throw new ContextError("ACTION_ALREADY_CLAIMED_RECONCILE");
+          throw e;
+        }
+      };
+      try {
+        result = await command(task.action, root, resolvePath, stats, {}, "dependent", admission);
+        await recheck("DURING_ACTION", [task.module, task.memoryReview, request.capsule, request.readback, readback.evidenceRef]);
+        if (once) {
+          requireThat(claim && readCommandSuccess(result), "ACTION_PROOF_UNAVAILABLE");
+          await claim.writeFile(canonicalJson({actionBinding,candidate:(await candidateIdentity()).sha256,
+            output:result.stdoutSha256,status:"ACTION_COMPLETED"}));
+          await claim.sync();
+        }
+      } finally { await claim?.close(); }
       return { status: "ACTION_COMPLETED", operation: "resume", enforcement: "reference", coverageBasis: basis,
         environment: result.environment,
         action: { commandSha256: result.commandSha256, stdoutSha256: result.stdoutSha256, exitCode: result.exitCode,
           executable: result.executable, cwd: result.cwd }, sourceReceipt, stats };
     }
-    const candidateIdentity = async () => {
-      const files = [];
-      for (const f of [...task.candidateFiles].sort()) files.push({ path: f, sha256: sha256(await bytes(f)) });
-      return { kind: "declared-files", workspace: root, files, sha256: hash({ workspace: root, files }) };
-    };
     const oracle = await pinned(module.oracle);
     checkExampleOracle(oracle, requiredExamples, knownAssertions);
     const before = await candidateIdentity();
+    const checkExecution = async () => {
+      if (!once) return;
+      let proof;
+      try { proof = await json(record); } catch { throw new ContextError("ACTION_COMPLETION_UNCONFIRMED"); }
+      requireThat(proof?.status === "ACTION_COMPLETED" && proof.actionBinding === actionBinding &&
+        proof.candidate === before.sha256 && digest(proof.output), "ACTION_COMPLETION_MISMATCH");
+    };
+    await checkExecution();
     requireThat(sha256(await bytes(module.verificationScript.path)) === module.verificationScript.sha256, "VERIFICATION_SCRIPT_MISMATCH");
     const spec = module.verificationCommand;
     requireThat(object(spec) && Array.isArray(spec.args) && text(spec.args[0]) && text(spec.cwd) &&
@@ -649,6 +689,7 @@ export async function runContextTransition(request, services = {}) {
     for (const observed of observations.observations) requireThat(hash(observed.observed) ===
       hash(oracle.examples.find(e => e.id === observed.id).expected), "BEHAVIOR_MISMATCH", observed.id);
     await recheck("DURING_VERIFICATION", [task.module, task.memoryReview, request.capsule, request.readback, readback.evidenceRef]);
+    await checkExecution();
     requireThat(typeof services.createReturnSync === "function", "RETURN_ADAPTER_MISSING");
     const pendingIntegrationSources = snapshot.dispositions.filter(d => !d.integrated).map(d => ({ sourceId: d.sourceId, eventId: d.eventId, sha256: d.sourceSha256 }));
     const receipt = { schema: "context.verification.v1", taskSha256: request.task.sha256, capsuleSha256: request.capsule.sha256,
@@ -667,7 +708,7 @@ export async function runContextTransition(request, services = {}) {
       code: error instanceof ContextError ? error.code : "CONTEXT_IO_OR_INPUT_INVALID",
       reference: error instanceof ContextError && /^[A-Za-z0-9_.:/-]{1,256}$/.test(error.reference || "") ? error.reference : null,
       actionOutcome: stats.commands ? "OUTCOME_UNKNOWN" : "NOT_INVOKED",
-      replayRequiresReconciliation: stats.commands > 0, enforcement: "reference", sourceReceipt, stats };
+      replayRequiresReconciliation: stats.commands > 0 || error.code === "ACTION_ALREADY_CLAIMED_RECONCILE", enforcement: "reference", sourceReceipt, stats };
   }
 }
 

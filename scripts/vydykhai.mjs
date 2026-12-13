@@ -97,6 +97,7 @@ Usage:
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
+  node scripts/vydykhai.mjs work --output <prepared-dir> --worker <id> [--reply <binding>]  (reply lines on stdin)
   node scripts/vydykhai.mjs context-prepare <plan|confirm|brief|read|ack|bind> --output <task-local-dir> ...
   node scripts/vydykhai.mjs context-prepare estimate --input <cost-estimate.json>
   node scripts/vydykhai.mjs context-prepare measure --input <actual-context-usage.json>
@@ -3411,12 +3412,15 @@ async function reportGuardSetup(target,result,flags){
   }catch(e){console.log('Project Guard: LIMITED (kit installed; '+e.message+')');return true;}
 }
 
-const dispatchInput=async()=>{
+const readInput=async()=>{
   const chunks=[];let bytes=0;
   for await(const chunk of process.stdin){
     bytes+=chunk.length;if(bytes>65536)throw Error("Dispatch binding is oversized");chunks.push(chunk);
   }
-  const data=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks).toString("utf8");
+};
+const dispatchInput=async()=>{
+  const data=JSON.parse(await readInput());
   if(!data || typeof data!=="object" || Array.isArray(data))throw Error("Dispatch binding object required");
   return data;
 };
@@ -3458,6 +3462,12 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     return;
   }
 
+  if (command === "work") {
+    const result = await prepareContext(["work",...rest], {createReturnSync,parseDurableOutboxComment,readReply:readInput});
+    console.log(JSON.stringify(result));
+    process.exitCode = result.status === "BLOCKED" ? 1 : 0;
+    return;
+  }
   if (command === "context-prepare") {
     const result = await prepareContext(rest, { createReturnSync, parseDurableOutboxComment });
     console.log(JSON.stringify(result, null, rest[0] === "brief" ? 0 : 2));
