@@ -102,8 +102,8 @@ function obligationPage(packet, request, scope, cursor, limit) {
   }
 }
 
-export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope, cursor} = {}) {
-  if (typeof content !== "string" || typeof request !== "string" || !request.trim() ||
+export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope, cursor, impact = false} = {}) {
+  if (typeof impact !== "boolean" || typeof content !== "string" || typeof request !== "string" || !request.trim() ||
       !Number.isSafeInteger(maxBytes) || maxBytes <= 0 ||
       (explicitScope !== undefined && !validExplicitScope(explicitScope))) {
     return {...base, status: "BLOCKED", code: "MEMORY_RECALL_INPUT_INVALID"};
@@ -238,28 +238,47 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const expanded = walk(roots.filter(id => ["JOURNEY","CAPABILITY"].includes(kinds.get(id))), children);
   for (const r of routes) {
     if (kinds.get(r[0]) !== "OPERATION" || !roots.includes(r[2])) continue;
+    if (impact && r[1] === "produces") continue; // provenance only
     if ((r[1] === "part-of" && kinds.get(r[2]) === "JOURNEY") ||
         (["consumes", "produces", "depends-on"].includes(r[1]) && ["MODULE", "CONTRACT"].includes(kinds.get(r[2])))) {
       operations.add(r[0]); include(r, r[0]);
       if (r[1] !== "part-of") reverseSeeds.add(r[0]);
     }
   }
+  // Only a changed output (or a changed prerequisite) propagates. Reading an
+  // input, sharing a store, an owner or a goal never starts a sibling change.
+  let affected = new Set();
+  if (impact) {
+    const downstream = new Map();
+    for (const r of routes) {
+      const [from, rel, to] = r;
+      const forward = rel === "produces" || rel === "constrains";
+      if (!forward && rel !== "consumes" && rel !== "depends-on") continue;
+      const key = forward ? from : to;
+      if (!downstream.has(key)) downstream.set(key, []);
+      downstream.get(key).push([forward ? to : from, r]);
+    }
+    affected = walk([...roots, ...expanded], downstream);
+    for (const id of affected) if (kinds.get(id) === "OPERATION") reverseSeeds.add(id);
+  }
   for (const r of routes) if (operations.has(r[0]) &&
     ["consumes", "produces", "depends-on"].includes(r[1])) include(r, r[2]);
   const composition = new Set([...expanded, ...walk(reverseSeeds, parents)]);
   for (const r of routes) if (roots.includes(r[0]) && ["depends-on", "consumes", "produces", "stored-in"].includes(r[1])) include(r, r[2]);
   // A read does not change the input for every other reader. A contract query does.
-  const consumerFrontier = new Set(roots);
-  for (const [producer, relation, output] of routes) {
-    if (relation === "produces" && (operations.has(producer) || roots.includes(producer)))
-      consumerFrontier.add(output);
+  const consumerFrontier = impact ? affected : new Set(roots);
+  if (!impact) {
+    for (const [producer, relation, output] of routes) {
+      if (relation === "produces" && (operations.has(producer) || roots.includes(producer)))
+        consumerFrontier.add(output);
+    }
+    for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
   }
-  for (const r of routes) if (r[1] === "consumes" && consumerFrontier.has(r[2])) include(r, r[0]);
   // Follow inputs upstream without widening the downstream consumer frontier.
   const upstream = new Map();
   for (const row of routes) {
     const [op, relation, input] = row;
-    if (kinds.get(op) !== "OPERATION") continue;
+    if (kinds.get(op) !== "OPERATION" && !(impact && kinds.get(op) === "MODULE")) continue;
     const producer = relation === "produces";
     if (!producer && relation !== "consumes" && relation !== "depends-on") continue;
     const key = producer ? input : op;
@@ -283,7 +302,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     }
   }
   if (isolated && described) provenance.add(inferred[0][0]);
-  const inputs = new Set(operations);
+  const inputs = new Set([...operations, ...affected]);
   for (const id of inputs) for (const [next, row] of upstream.get(id) || []) {
     trace(row, next);
     if (row[1] !== "depends-on" || kinds.get(next) === "OPERATION") inputs.add(next);
@@ -293,7 +312,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   const selected = new Map();
   const fork = described && candidate.alternatives;
   // Shared goals and implementation modules explain a path, not every local decision.
-  const direct = new Set(fork ? roots : [...roots, ...expanded, ...operations]);
+  const direct = new Set(fork ? roots : [...roots, ...expanded, ...operations, ...affected]);
   // Only an action or a declared prerequisite can activate another business process.
   // Review cross-boundary obligations of a requested module even in mixed queries.
   const modules = new Set(roots.filter(id => kinds.get(id) === "MODULE"));
@@ -453,7 +472,31 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     ownerGate: n.fields.get("Owner gate"), returnWhen: n.fields.get("Return / close when"),
     relations: n.fields.get("Relations"), source: n.fields.get("Source / checked"),
     ...(n.type === "POINTER" ? {protectedPointer: n.fields.get("Protected pointer (POINTER only)") ?? null} : {})}));
+  // A second producer may already implement the requested output. Show
+  // public names only. Reuse leads grant neither access nor assignments.
+  const reuse = [], outputs = new Map(), mappedModules = new Set();
+  if (impact) {
+    for (const [from,rel,to] of routes) {
+      if (rel === "produces" && affected.has(to) && !affected.has(from)) {
+        if (!outputs.has(from)) outputs.set(from,new Set());
+        outputs.get(from).add(to);
+      }
+      if (rel === "depends-on" && affected.has(from) && kinds.get(to) === "MODULE") mappedModules.add(to);
+    }
+    for (const a of anchors) {
+      const [id,,name] = a;
+      if (outputs.has(id)) reuse.push({id,name,produces:[...outputs.get(id)].sort()});
+      else if (explicitRoots && !scope.has(id) && ["CAPABILITY","MODULE","CONTRACT","ENTITY","OPERATION"].includes(kinds.get(id)) &&
+        aliases.get(a).some(alias => matches(query,alias))) reuse.push({id,name});
+    }
+  }
   const result = {...base, ...identity, status: gaps.length ? "NEEDS_DISCOVERY" : "RECALL_CANDIDATE",
+    ...(impact ? {impact: {
+      ...(reuse.length ? {reuse} : {}),
+      binding: {request, scope:explicitScope ?? null, graphSha256:identity.graphSha256},
+      required: [...new Set([...affected, ...composition, ...mappedModules, ...items.map(n => n.id)])].sort(),
+      check: "Cite the public signal, type, absence and receiver. Test it with the former prerequisite absent, then with an independent guard failing. Preserve ordinary behavior. Prefer the existing path unless a counterexample rules it out."
+    }} : {}),
     roots, anchors: anchors.filter(a => scope.has(a[0]) || provenance.has(a[0])).map(a => ({id:a[0], kind:a[1], name:a[2], scope:a[3], source:a[5]})),
     routes: [...edges].map(r => ({from:r[0], relation:r[1], to:r[2], qualification:r[3], source:r[4]})),
     contracts, items, ...(navigationCandidates.length ? {navigationCandidates} : {}),
@@ -488,6 +531,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
 }
 
 export async function memoryRecallCommand(args, {validateGraph, manifest}) {
+  const mode = args.findIndex((value,i) => i % 2 === 0 && value === "--impact");
+  const impact = mode >= 0;
+  if (impact) args = args.toSpliced(mode,1);
   const opts = new Map();
   if (![4, 6, 8].includes(args.length)) return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
   for (let i = 0; i < args.length; i += 2) {
@@ -507,7 +553,7 @@ export async function memoryRecallCommand(args, {validateGraph, manifest}) {
     const issues = validateGraph(graph.text, manifest, {inspectionOnly:true});
     if (issues.length) return {...base, status: "BLOCKED", code: "MEMORY_GRAPH_INVALID", issues};
     const cursor = opts.get("--cursor") ?? "";
-    const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor});
+    const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor,impact});
     if (cursor && !result.page) return {...base, status:"BLOCKED", code:"MEMORY_RECALL_CURSOR_INVALID"};
     return result;
   } catch {

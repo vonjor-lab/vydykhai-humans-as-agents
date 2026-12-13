@@ -905,3 +905,56 @@ test("partial wording suggests a boundary without claiming a match", () => {
   assert.ok(result.suggestions.some(a => a.name.toLowerCase().includes("supplier offer")));
   assert.equal(result.admission, "NOT_GRANTED");
 });
+
+function impactGraph() {
+  const anchors = {INVOICE:"CONTRACT", ARCHIVE:"OPERATION", HISTORY:"JOURNEY", REPORT:"CAPABILITY",
+    EXPORT:"MODULE", AUDIT:"OPERATION", SIDE:"OPERATION", SHARED:"DATA"};
+  const rows = Object.entries(anchors).map(([id,kind]) =>
+    `| ENT-${id} | ${kind} | ${id} | public | contract: public/${id}.md; implementation: private/${id}/ | source |`);
+  const g = graph([node("MEM-ARCHIVE","INVARIANT","ENT-ARCHIVE","An approved snapshot can bypass the live date check",
+    {Avoid:"Never bypass account isolation",Verify:"Expired approved snapshot visible only to its own account"}),
+    node("MEM-HISTORY","REQUIREMENT","ENT-HISTORY","Preserve previous public exports")])
+    .replace("Declared anchors: 5","Declared anchors: "+(5+rows.length))
+    .replace("## Entity Routes",[...rows,"## Entity Routes"].join("\n"))
+    .replace("## Pending Memory Events",Object.keys(anchors).map(id =>
+      `| ${id} | v1 | ENT-${id} | none | EVIDENCE_ONLY | public fixture | checked |`).join("\n")+"\n## Pending Memory Events");
+  return addRoutes(g, [
+    ["ENT-ARCHIVE","consumes","ENT-INVOICE"], ["ENT-DOWNSTREAM","produces","ENT-INVOICE"],
+    ["ENT-ARCHIVE","part-of","ENT-REPORT"], ["ENT-HISTORY","depends-on","ENT-REPORT"],
+    ["ENT-ARCHIVE","depends-on","ENT-EXPORT"], ["ENT-AUDIT","depends-on","ENT-ARCHIVE"],
+    ["ENT-AUDIT","depends-on","ENT-EXPORT"], ["ENT-DOWNSTREAM","consumes","ENT-SHARED"],
+    ["ENT-SIDE","consumes","ENT-SHARED"], ["ENT-SIDE","part-of","ENT-HISTORY"],
+    ["ENT-SIDE","depends-on","ENT-EXPORT"]
+  ]).replace("consumes | ENT-INVOICE | fixture","consumes | ENT-INVOICE | exact approved flag permits history");
+}
+
+test("change impact follows successive consumers, retained journeys and prerequisites without sibling spill", () => {
+  const g=impactGraph();
+  assert.deepEqual(validateMemoryGraph(g,manifest,{inspectionOnly:true}),[]);
+  const read=deriveMemoryRoute(g,"quotation");
+  assert.equal(read.impact,undefined);
+  assert.ok(!read.items.some(n=>n.id==="MEM-ARCHIVE"));
+  const r=deriveMemoryRoute(g,"quotation",{impact:true});
+  assert.equal(r.status,"RECALL_CANDIDATE",JSON.stringify(r.gaps));
+  for (const id of ["ENT-INVOICE","ENT-ARCHIVE","ENT-HISTORY","ENT-EXPORT","ENT-AUDIT","MEM-ARCHIVE","MEM-HISTORY"])
+    assert.ok(r.impact.required.includes(id),id);
+  assert.doesNotMatch(JSON.stringify(r),/ENT-SIDE|ENT-OTHER/);
+  assert.equal(r.items.find(n=>n.id==="MEM-ARCHIVE").avoid,"Never bypass account isolation");
+  assert.ok(r.routes.some(row=>row.qualification.includes("approved flag")));
+  const hints=deriveMemoryRoute(g,"reconcile inventory and quotation",{scope:["ENT-QUOTE"],impact:true});
+  assert.deepEqual(hints.impact.reuse,[{id:"ENT-OTHER",name:"inventory"}]);
+  assert.deepEqual(r.impact.required,hints.impact.required);
+  const sameOutput=deriveMemoryRoute(addRoutes(g,[["ENT-OTHER","produces","ENT-INVOICE"]]),"quotation",{impact:true});
+  assert.deepEqual(sameOutput.impact.reuse,[{id:"ENT-OTHER",name:"inventory",produces:["ENT-INVOICE"]}]);
+  assert.deepEqual(sameOutput.impact.required,r.impact.required);
+  assert.ok(!sameOutput.contracts.some(c=>c.anchor==="ENT-OTHER"));
+  const reverse=deriveMemoryRoute(g,"invoice projection",{impact:true});
+  assert.ok(reverse.routes.some(r=>r.from==="ENT-QUOTE" && r.relation==="produces"));
+  assert.ok(!reverse.impact.required.includes("ENT-QUOTE"));
+  const loop=deriveMemoryRoute(addRoutes(g,[["ENT-AUDIT","produces","ENT-DATA"]]),"quotation",{impact:true});
+  assert.deepEqual(loop.impact.required,r.impact.required);
+  const gap=deriveMemoryRoute(g.replace("ENT-EXPORT | none | EVIDENCE_ONLY","ENT-EXPORT | none | PARTIAL"),
+    "quotation",{impact:true});
+  assert.equal(gap.status,"NEEDS_DISCOVERY");
+  assert.equal(deriveMemoryRoute(g,"quotation",{impact:true,maxBytes:500}).reason,"RECALL_PACKET_TOO_LARGE");
+});
