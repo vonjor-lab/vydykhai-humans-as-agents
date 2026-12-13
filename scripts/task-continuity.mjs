@@ -298,9 +298,14 @@ export function publicTransfers(v, proof) {
     if (!object(c) || !object(c.expected) || !object(c.absent) ||
         !Object.keys(c.expected).length || Object.keys(c.expected).length !== Object.keys(c.absent).length) return;
     const {producer,input,signal,given,control,source} = c;
+    if (Object.hasOwn(c,"rule") && (!text(c.rule) || !object(c.probe) ||
+        Object.keys(c.probe).length !== Object.keys(c.expected).length)) return;
     for (const [consumer,expected] of Object.entries(c.expected)) {
       if (!Object.hasOwn(c.absent,consumer) || rows.length >= 128) return;
-      rows.push({producer,input,consumer,signal,given,control,source,expected,absent:c.absent[consumer]});
+      if (c.rule && (!Object.hasOwn(c.probe,consumer) || !text(c.probe[consumer]) ||
+          [expected,c.absent[consumer]].includes(c.probe[consumer]))) return;
+      rows.push({producer,input,consumer,signal,given,control,source,expected,absent:c.absent[consumer],
+        ...(c.rule ? {rule:c.rule,probe:c.probe[consumer]} : {})});
     }
   }
   return rows;
@@ -407,7 +412,7 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
       const promised = checkTransfers(a.outcomes,route,required,gap);
       if (promised) return promised;
       const byKey = new Map(a.outcomes.map(o=>[transferKey(o),o]));
-      const mismatch = cases.filter(c=>Object.keys(c).some(k=>byKey.get(transferKey(c))?.[k] !== c[k]));
+      const mismatch = cases.filter(c=>[...Object.keys(c),"rule","probe"].some(k=>byKey.get(transferKey(c))?.[k] !== c[k]));
       if (mismatch.length || byKey.size !== cases.length)
         return gap("resolve disagreement between public cases and assignment", mismatch.map(triple));
     }
@@ -420,6 +425,10 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
       const seen = new Map(proof.outcomes.map(row=>[transferKey(row),row]));
       const unverified = cases.filter(o=>{
         const row = seen.get(transferKey(o));
+        if (o.rule && (row?.rule !== o.rule || row.substituted !== o.probe || !text(row.probeEvidence))) return true;
+        if (row && Object.hasOwn(row,"extension") &&
+            (!o.rule || !text(row.extension?.evidence) || !text(row.extension.previous) ||
+              row.extension.previous === o.expected)) return true;
         return !row || !text(row.evidence) || row.observed !== o.expected || row.preserved !== o.absent ||
           ["source","signal","given","control"].some(k => row[k] !== o[k]);
       });
@@ -654,7 +663,7 @@ function workerImpact(route, covers, outcomes) {
   const upstream = path("consumer","producer"), downstream = path("producer","consumer");
   return {covers, check:route.impact.check, handoffs,
     outcomes:outcomes.filter(o=>transfers.has(o.input)).map(o=>({...triple(o),source:o.source,signal:o.signal,
-      given:o.given,expected:o.expected,control:o.control,absent:o.absent})),
+      given:o.given,expected:o.expected,control:o.control,absent:o.absent,...(o.rule ? {rule:o.rule,probe:o.probe} : {})})),
     ...(upstream.length ? {upstream} : {}),
     ...(downstream.length ? {downstream} : {}),
     ...(route.impact.preserve?.length ? {preserve:route.impact.preserve} : {}),

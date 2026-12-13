@@ -2823,6 +2823,31 @@ export function prepareImpact(task, graph, readback) {
   return {status:"PROPOSED",assignment,executionAuthorized:false};
 }
 
+
+// Propose a single edit to the current anchor. No parallel alias store and
+// no automatic publication. Only a proven cold miss can teach a new name.
+export function proposeAlias(task, graph, proof) {
+  const pin = task?.assignment?.impact, alias = pin?.request;
+  const gap = {status:"UNVERIFIED",owner:task?.owner,reason:"check acceptance, source and unique alias"};
+  if (task?.action !== "accept" || !Array.isArray(pin?.scope) || pin.scope.length !== 1 ||
+      pin.scope[0] !== proof?.entry || !/^[\p{L}\p{N}][\p{L}\p{N} -]{1,63}$/u.test(alias) ||
+      deriveMemoryRoute(graph,alias,{impact:true}).reason !== "NO_ANCHOR_MATCH") return gap;
+  const route=deriveMemoryRoute(graph,alias,{scope:pin.scope,impact:true});
+  if (!evaluateTaskDisposition(task,proof,route).productAccepted) return gap;
+  const anchor=route.anchors.find(a=>a.id===proof.entry);
+  const source=task.acceptanceEvidence;
+  if (!anchor || !/^[\p{L}\p{N}_.:/@ -]{1,120}$/u.test(source)) return gap;
+  const prefix="| "+anchor.id+" | "+anchor.kind+" | "+anchor.name+" |";
+  const lines=graph.split("\n"), found=lines.filter(line=>line.startsWith(prefix));
+  if (found.length!==1 || !found[0].endsWith(" |")) return gap;
+  const before=found[0], after=prefix.slice(0,-2)+" / "+alias+" |"+before.slice(prefix.length,-2)+" + "+source+" |";
+  lines[lines.indexOf(before)]=after;
+  const warmed=deriveMemoryRoute(lines.join("\n"),alias,{impact:true});
+  if (warmed.status!=="RECALL_CANDIDATE" || JSON.stringify(warmed.impact.required)!==JSON.stringify(route.impact.required) ||
+      JSON.stringify(warmed.roots)!==JSON.stringify(route.roots)) return gap;
+  return {status:"PROPOSED",graphSha256:pin.graphSha256,before,after};
+}
+
 export function validateMemoryGraph(content, manifest, {inspectionOnly = false} = {}) {
   const label = "Project Memory Graph";
   const graphVersion = memoryGraphVersion(content);

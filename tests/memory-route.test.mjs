@@ -1179,3 +1179,50 @@ test("change target survives an exact preservation clause and literal commitment
   const retained=deriveMemoryRoute(g,"quotation. Preserve next consumer.",{impact:true});
   assert.ok(retained.items.some(n=>n.id==="MEM-RETURN"));
 });
+
+test("host learns a verified alias once and tests substitution of the shared rule",async()=>{
+  const {prepareImpact,proposeAlias}=await import("../scripts/vydykhai.mjs");
+  const {evaluateTaskDisposition,briefTask}=await import("../scripts/task-continuity.mjs");
+  const g=graph(), v=dispositionFixture();
+  v.assignment.obligations=[{id:"output",state:"READY",owner:v.owner,evidence:"case"}];
+  delete v.assignment.outcomes;
+  v.routing={boundary:"work-routing",work:v.work,revision:v.revision,actor:v.owner,orchestrator:"manager",
+    purpose:"correct public output",source:"brief",expectedOutput:"observed example",operation:"implement",evidenceNeed:"ready"};
+  const request="commercial proposal";
+  const c={producer:"ENT-QUOTE",input:"ENT-DATA",source:"contract@v2",signal:"amount",given:"zero",control:"missing",
+    expected:{"ENT-DOWNSTREAM":"visible"},absent:{"ENT-DOWNSTREAM":"reject"},
+    rule:"formatAmount",probe:{"ENT-DOWNSTREAM":"wrapped"}};
+  const proof={work:v.work,revision:v.revision,authority:v.authority,candidate:v.candidate,request,entry:"ENT-QUOTE",contract:[c]};
+  const prepared=prepareImpact(v,g,proof);
+  assert.equal(prepared.status,"PROPOSED",prepared.reason);
+  const task={...structuredClone(v),assignment:prepared.assignment};
+  const route=deriveMemoryRoute(g,request,{impact:true,scope:[proof.entry]});
+  assert.equal(briefTask(task,proof,route).brief.outcomes[0].rule,c.rule);
+  task.assignment.obligations[0].state="DONE";
+  task.action="accept";task.acceptanceEvidence="review-v2";task.review.verdict.decision="ACCEPT";
+  delete task.routing;
+  const run=receiver=>{
+    const row={...task.assignment.outcomes[0],observed:receiver(0,()=>"visible"),preserved:receiver(undefined,()=>"visible"),
+      substituted:receiver(0,()=>"wrapped"),evidence:"receiver run",probeEvidence:"rule substitution"};
+    proof.outcomes=[row];
+    return evaluateTaskDisposition(task,proof,route);
+  };
+  assert.equal(run(amount=>amount===undefined?"reject":"visible").productAccepted,false);
+  assert.equal(proposeAlias(task,g,proof).status,"UNVERIFIED");
+  assert.equal(run((amount,format)=>amount===undefined?"reject":format(amount)).productAccepted,true);
+  proof.outcomes[0].extension={previous:"visible",evidence:"existing function"};
+  assert.equal(evaluateTaskDisposition(task,proof,route).productAccepted,false);
+  delete proof.outcomes[0].extension;
+  const edit=proposeAlias(task,g,proof);
+  assert.equal(edit.status,"PROPOSED");
+  const warm=g.replace(edit.before,edit.after);
+  assert.deepEqual(validateMemoryGraph(warm,manifest,{inspectionOnly:true}),[]);
+  const next=prepareImpact(v,warm,{...proof,entry:undefined});
+  assert.equal(next.status,"PROPOSED",next.reason);
+  assert.equal(next.assignment.impact.scope,null);
+  assert.deepEqual(next.assignment.obligations[0].covers,prepared.assignment.obligations[0].covers);
+  assert.equal(proposeAlias(task,warm,proof).status,"UNVERIFIED");
+  assert.equal(proposeAlias(task,g.replace("revision-2","revision-3"),proof).status,"UNVERIFIED");
+  c.source="contract@v3";
+  assert.equal(evaluateTaskDisposition(task,proof,route).productAccepted,false);
+});
