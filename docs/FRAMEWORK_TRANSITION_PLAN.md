@@ -5,7 +5,7 @@
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
 Preserve existing gates and activation limits. This branch is for isolated evaluation only.
 The branch implements in-memory indexes, single-step routing, interrupted publication diagnostics,
-structured brief delivery and isolated worker verification. See the linked acceptance commands.
+structured brief delivery and isolated worker verification. [A3](design/executable-core.md#experiment-a3) tests compact delivery, single-action recovery and independent coverage of graph-bound changes.
 Source checks do not certify application, host enforcement, semantic understanding or whole-outcome savings.
 No version change, release, project adoption or comparative result is implied.
 

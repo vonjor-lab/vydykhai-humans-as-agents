@@ -21,7 +21,7 @@ Read `AGENTS.md` once and `docs/workflows/start-work.md` for new shaping or a ma
 
 - Preserve latest human decisions, accepted baseline, nearest DOD, complete applicable obligations and progress already earned. A current-contract continuation is not a new approval gate.
 - A consumer reads a public contract, obligations and fixed release; it does not repair producer internals. A new or changed module boundary needs explicit human agreement. Route actual missing meaning to bounded Discovery; Lab transfer needs separate authority.
-- Build one Low-ready execution contract with first action, acceptance, ownership, scope, source/recipient permissions and Return route. The worker completes ordinary fixes inside that scope and consults at a material undeclared boundary. For a new eligible product packet give the assigned worker its confirmed output directory and worker identity for `context-prepare brief`.
+- Build one Low-ready execution contract with first action, acceptance, ownership, scope, source/recipient permissions and Return route. The worker completes ordinary fixes inside that scope and consults at a material undeclared boundary. For a new eligible product packet deliver the result of `work --output <confirmed-directory> --worker <assigned-id>` to that worker.
 
 ## Finish
 

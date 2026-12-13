@@ -20,6 +20,22 @@ node /accepted-project/scripts/vydykhai.mjs memory-recall --graph <graph-or-stor
 
 Use `--scope` once with one or more comma-separated, case-sensitive `ENT-...` IDs and no spaces (API: `deriveMemoryRoute(content, request, {scope: ["ENT-MODULE", "ENT-CONTRACT"]})`). Unknown, malformed or duplicate IDs block recall instead of falling back to aliases. Without a scope, names and aliases still locate roots. With a scope, incidental alias words do not add roots; matching literal commitment return conditions still do. The same traversal follows declared ancestors, dependencies, `requires` and `constrains` without adding unrelated siblings to the packet. Rejected alternatives, supersession links, conflicts and applicable pending events retain their existing treatment. A broad outcome alone still needs Discovery.
 
+## Change impact
+
+Before lookup the owner identifies promised transfers and preserved behavior from the approved brief. For a cross-module change run `node scripts/vydykhai.mjs memory-recall --impact --graph graph.md --request "original request"` from the trusted installation. Supply `--scope` only for confirmed roots. Review the inferred target and preservation hints against the original. Unknown terms or ambiguous restrictions need bounded source review. Trace outputs to consumers and their downstream scenarios. Sharing an input alone does not enroll siblings.
+
+For an enrolled task copy `impact.binding` to `assignment.impact`. Group `impact.required` IDs in `covers` on existing obligations. Inspect `action-receipt --input input.json --graph graph.md` for gaps, remaining owners and the current workerStep. Pass that step with the existing assignment. Scope, permissions and the original goal still govern. Route work outside them to its owner.
+
+At accept add `--receipt proof.json`. On the independent receipt retain any required review fields and match `work`, `revision`, `candidate`, `authority` and the original `request`. Supply nonempty `outcomes` from the prior promises, one row per required transfer, for example:
+
+```json
+{"producer":"ENT-QUOTE","input":"ENT-DATA","consumer":"ENT-DOWNSTREAM","observed":"receiver test 21","preserved":"receiver regression 14"}
+```
+
+The check requires both produces and consumes links and distinct observations for new and preserved behavior. A shortened graph cannot satisfy an independently retained missing transfer. Only the trusted reviewer can establish the list's completeness, provenance and actual observations. Never derive it from the route or a worker's coverage. Keep the enrollment across retries. A plain assignment or a prepared action alone carries no such certification.
+
+## Graph interpretation
+
 The entry validates the existing Graph v4 representation, follows purpose upward from the selected roots and projects public dependencies and consumers. It retains attached current decisions, commitments and linked prerequisites without ranking away low-match obligations. It does not read producer implementations or change the graph. Multipart storage uses the same logical graph, not another store. Selected `POINTER` items retain `protectedPointer`: the existing six-field safe reference, owner, scope, permitted check, historical observation and re-entry rule. Recall does not open the referenced resource or prove current access. An old check is neither current readiness nor evidence of expiry. Missing records remain gaps; the locator cannot recover a decision that was never integrated into the graph. An unrelated pending event does not block read-only inspection; an applicable pending event, provisional/conflicting meaning or unavailable source remains a gap. The normal graph readiness validator still refuses pending integration.
 
 Follow the selected work, its inputs, outputs and explicit `requires`. Keep applicable `constrains`, including cross-module safeguards and obligations inherited from the product goal and scenario. Inheriting a safeguard does not activate a sibling process. A shared `About` alone locates evidence, not another action. Keep its source, contracts and pending coverage visible; resolve uncertain `navigationCandidates` from sources before use, never as a silent PASS. Neither a contract nor a reference to an oversized obligation authorizes execution.

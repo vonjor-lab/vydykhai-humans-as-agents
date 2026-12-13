@@ -1077,6 +1077,8 @@ test("installed work accepts plain text, runs once and requires current action e
   const fixed=(await readFile(path.join(w.root,"candidate.mjs"),"utf8")).replace(
     "const key = entry.id;","const key = entry.id.toLowerCase();");
   await w.put("candidate.mjs",fixed);
+  assert.deepEqual(w.cli("work","--output","prepared","--worker","bundle-worker"),ready);
+  assert.equal(w.cli("work","--output","prepared","--worker","other").code,"PACKAGE_WORKER_MISMATCH");
   assert.equal(w.run("accept").code,"ACTION_COMPLETION_UNCONFIRMED");
   const race=async()=>{
     const proc=spawn(process.execPath,[cli,...ready.next.args],{cwd:w.root});
@@ -1089,6 +1091,7 @@ test("installed work accepts plain text, runs once and requires current action e
   assert.deepEqual(results.map(r=>r.code??r.status).sort(),["ACTION_ALREADY_CLAIMED_RECONCILE","ACTION_COMPLETED"]);
   assert.equal(w.run("accept").status,"VERIFIED");
   assert.equal(w.run("resume").replayRequiresReconciliation,true);
+  assert.equal(w.cli("work","--output","prepared","--worker","bundle-worker").code,"ACTION_ALREADY_CLAIMED_RECONCILE");
   await w.put("candidate.mjs",fixed+"\n");
   assert.equal(w.run("accept").code,"ACTION_COMPLETION_MISMATCH");
   await w.put("prepared/execution.json","");

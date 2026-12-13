@@ -20,7 +20,7 @@ Every durable module and capability links a current [Module Contract](module-con
 
 ## Three Routes
 
-1. **Execution:** resolve the changed module/entity/capability, ascend to its purpose and applicable brief/architecture constraints, then inspect inputs, outputs, persistence, related consumers, open commitments, prior decisions, module documentation, rejected approaches and accepted artifacts. Reuse what exists before proposing a replacement.
+1. **Execution:** resolve the changed module/entity/capability, ascend to its purpose and applicable brief/architecture constraints, then inspect inputs, outputs, persistence, related consumers, open commitments, prior decisions, module documentation, rejected approaches and accepted artifacts. Separate intended changes from preservation clauses. Trace actual public inputs, including absent fields, through every affected receiver. Reuse an existing mechanism first. Require a concrete gap before adding a rule or module. For graph-bound work use [change impact](memory-recall.md#change-impact).
 2. **Discovery:** start at the desired actor outcome and descend through scenarios, responsibilities and affected entities. Compare candidate choices with the accepted architecture and prior rationale; return the decision and impact, not an implicitly authorized implementation.
 3. **Correction and acceptance:** locate the level where understanding changed; compare intended and actual touched entities, preserve or explicitly supersede decisions, inspect affected tasks/consumers, and connect observed results back to the original outcome. Preserve why a rejected attempt failed without making it the next baseline.
 

@@ -9,7 +9,7 @@
 - **Failure and exit:** preserve effects, diagnose the failed assumption and use existing reframe/model escalation rules without blind replay. Missing authority or exhausted useful routes returns an evidenced decision request, not a technical permission ritual. Finish on the assigned result or an explicit evidenced stop, never silently abandon responsibility.
 ## Startup
 
-Use the common startup fields for any focused role, including Preparation and Discovery. Lab is a work mode, not an additional role. Execution-specific duties below apply only to an execution assignment; other roles retain their existing bounded outcome and return contract. If an existing task-disposition is supplied, use its workerStep under `production-continuation.md`. On a fresh prepared product handoff use [brief](context-preparation.md#one-ordinary-path) and follow next.args for ack and preflight only. No extra packet is due for direct work.
+Use the common startup fields for any focused role, including Preparation and Discovery. Lab is a work mode, not an additional role. Execution-specific duties below apply only to an execution assignment; other roles retain their existing bounded outcome and return contract. If an existing task-disposition is supplied, use its workerStep under `production-continuation.md`. On a fresh prepared product handoff deliver [work](context-preparation.md#one-ordinary-path) and follow next.args for response and preflight. Resume only under explicit assignment. No extra packet is due for direct work.
 Use `context-routing.md#execution-context-at-a-safe-boundary`: Startup and Task Map reference the same authoritative assignment/lease revision; later observations preserve earlier requested values and mismatch evidence.
 
 ```md

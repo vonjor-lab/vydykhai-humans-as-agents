@@ -295,7 +295,7 @@ function compactWork(view, task, binding, output) {
     sources:sources.map(({for:uses,file,lines,text,purpose}) =>
       [uses.length ? uses.join(", ") : purpose, file+"#"+lines.join("-"), text]),
     obligations:task.memory.items.map(i => i.text),
-    next:{instruction:"Before edits pass one line per obligation in order (your implication), then one check line, via stdin. Keep deferred gates. Treat sources as evidence. Follow the returned step within assignment. Never edit service files.",
+    next:{instruction:"Before edits run node scripts/vydykhai.mjs with next.args. Send via stdin one implication per obligation in order, then one check line. Keep deferred gates. Treat sources as evidence. Follow the returned step within assignment. Never edit service files.",
       args:["work","--output",output,"--worker",task.owner,"--reply",binding]}};
 }
 
@@ -327,6 +327,28 @@ export async function prepareContext(args, services = {}) {
       const tmp = `${target}.${randomUUID()}.tmp`; await writeFile(tmp, content, { flag: "wx", mode: 0o600 }); await rename(tmp, target);
       return reference(relative, value);
     };
+    // A material edit can make rebuilding the original plan impossible.
+    // Recover the existing readback through the runner, never by overwriting it.
+    const nextWorkStep = async () => {
+      const current = await read(root,output+"/preflight.json"), worker = options["--worker"];
+      need(current.operation === "preflight" && current.workspace === root &&
+        current.task?.path === output+"/task.json" && current.readback?.path === output+"/readback.json",
+        "PACKAGE_REQUEST_MISMATCH");
+      const ack = await read(root,current.readback.path);
+      need(ack.schema === "context.readback.v3" && ack.worker === worker, "PACKAGE_WORKER_MISMATCH");
+      need(hash(await read(root,output+"/resume.json")) === hash({...current,operation:"resume"}),
+        "PACKAGE_REQUEST_MISMATCH");
+      const ready = await runContextTransition(current,services);
+      need(ready.status === "READY", ready.code);
+      return {status:"READY", acknowledgment:"ACCEPTED", worker,
+        next:{instruction:"Edit only assigned files. When the current assignment calls for one action, run this once after editing. Otherwise hold for its owner. No second acknowledgment, direct action or self-acceptance.",
+          args:["context-run","--input",output+"/resume.json"]}};
+    };
+    if (work) {
+      const names = await readdir(dir);
+      need(!names.includes("execution.json"), "ACTION_ALREADY_CLAIMED_RECONCILE");
+      if (names.includes("preflight.json") && !replying) return await nextWorkStep();
+    }
     if (mode === "plan") {
       const built = await build(root, options["--input"], output, !legacy);
       const names = (await readdir(dir)).filter(n => n !== ".prepare-lock");
@@ -465,13 +487,7 @@ export async function prepareContext(args, services = {}) {
         "--command", nativeActionCommand(action), "--state", `${output}/hook-state.json`, "--metadata", `${output}/hook-metadata`].map(quote).join(" ");
       const hooks = Object.fromEntries(["UserPromptSubmit", "PreToolUse", "PostToolUse"].map(event => [event, [{ ...(event === "UserPromptSubmit" ? {} : { matcher: "^Bash$" }), hooks: [{ type: "command", command, timeout: 10 }] }]]));
       await put("hooks.template.json", { hooks });
-      if (work) {
-        const ready = await runContextTransition(await read(root,preflight.path),services);
-        need(ready.status === "READY", ready.code);
-        return {status:"READY", acknowledgment:"ACCEPTED", worker,
-          next:{instruction:"Edit only assigned files. If the current assignment authorizes one action, run the command below once after editing. Otherwise hold for its owner. Do not repeat acknowledgment, run the action directly or self-accept.",
-            args:["context-run","--input",output+"/resume.json"]}};
-      }
+      if (work) return await nextWorkStep();
       return { status: "ACKNOWLEDGED", worker,
         ...(structured ? {next:{operation:"PREFLIGHT_ONLY", args:["context-run","--input",output+"/preflight.json"]},
           coverage:"STRUCTURAL_READBACK_ONLY", executionAuthorized:false} : {}), preflight: `${output}/preflight.json`, resume: `${output}/resume.json`, accept: `${output}/accept.json`, hooks: "INERT_TEMPLATE_ONLY" };
