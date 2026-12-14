@@ -1,6 +1,10 @@
 # Framework Efficiency Transition
 
-## Experimental branch • executable core
+## 2.3.0: local A8 Integration candidate
+
+Source 8871516f7606e888c95ef4b549e0726ad2b0eef0. Independent trial: six of six accepted, but FAIL on both small-task cost thresholds. Three of four complete access responses. Rehearse upgrade and rollback before any pilot. Stable publication, ongoing services and migration require separate decisions.
+
+## Experiment history: executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
 [A8 integration](design/a8-integration.md) keeps the A8 baseline. The independent final matrix failed both team gates. Later adapter diagnostics do not replace that result. Keep ordinary work direct. Verify reconstruction, access continuity, clean upgrades and macOS scheduling separately before adoption.

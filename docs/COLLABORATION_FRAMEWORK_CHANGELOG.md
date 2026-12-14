@@ -1,6 +1,10 @@
 # Collaboration Framework Changelog
 
-## Experimental branch • unreleased
+## 2.3.0 - 2026-12-14
+
+A8 Integration: keep local changes direct. For linked work, preserve exceptions, compare declared transfers against independent receiver observations and resume confirmed returns. Retain access dependencies during cleanup. Audit routes and protected references on a copy before switching. Reconcile unfinished work at a safe checkpoint; do not activate services or grant access by installation. Local RC 1 only; the comparative small-task cost gate failed.
+
+## Experiment history
 
 A8 integration keeps conditions in ordinary work, compares optional public outcomes with graph transfers and isolates possible calls for owner review. Recheck affected work and earlier abbreviated rules at a safe checkpoint. Retain all authority and adoption gates.
 
