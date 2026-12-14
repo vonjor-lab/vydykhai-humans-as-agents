@@ -132,7 +132,7 @@ export function checkpointNoticeStillDue(previous, current) {
 
 // A recommendation against an existing checkpoint, never an action or a grant.
 // Independently retained recovery copies cannot themselves become candidates.
-export function planHygiene(checkpoint, observation) {
+export function planHygiene(checkpoint, observation, inventory, proposal) {
   const match = compareResourceInventory(checkpoint,observation);
   const hold = reason=>({status:"HELD",reason,executionAuthorized:false});
   if (match.status!=="MATCHED_IN_SCOPE") return hold(match.status);
@@ -147,7 +147,7 @@ export function planHygiene(checkpoint, observation) {
   const plan = Array.from(rows.values(),r=>{
     const action = (next,rollback)=>({id:r.id,owner:r.owner,next,rollback});
     if (r.state==="absent") return action("ABSENT");
-    if (r.id.startsWith("archive:") || referenced.has(r.id) || r.active!==false) return action("KEEP");
+    if (r.id.startsWith("archive:") || r.original===true || referenced.has(r.id) || r.active!==false) return action("KEEP");
     if (r.unique!==false) return action("PRESERVE_AND_REVIEW");
     const a = rows.get(r.rollback);
     if (!a?.id.startsWith("archive:") || a.state!=="present" || a.independent!==true ||
@@ -155,5 +155,37 @@ export function planHygiene(checkpoint, observation) {
         !concrete(a.restoreEvidence)) return action("VERIFY_RESTORE");
     return action("REVIEW_RETIREMENT",a.id);
   });
-  return {status:"PROPOSED",plan,executionAuthorized:false};
+  // A8 callers keep the owner-only view. A worker never translates between
+  // service ids and project names, or chooses an original among equal copies.
+  if (inventory===undefined && proposal===undefined) return {status:"PROPOSED",plan,executionAuthorized:false};
+  const items = plan.filter(p=>!p.id.startsWith("archive:"));
+  if (!Array.isArray(inventory) || inventory.length!==items.length ||
+      inventory.some(i=>!concrete(i?.id) || !concrete(i.resource)) ||
+      new Set(inventory.map(i=>i.id)).size!==items.length) return hold("RESTORE_INVENTORY");
+  const byResource = new Map(inventory.map(i=>[i.resource,i]));
+  const originals = new Map();
+  for (const p of items) {
+    const row=rows.get(p.id), item=byResource.get(p.id);
+    if (!item || (row.state==="present" && (typeof item.digest!=="string" ||
+        !/^[a-f0-9]{64}$/.test(item.digest) || row.digest!==item.digest))) return hold("RESTORE_INVENTORY");
+    if (row.state==="present" && row.original===true)
+      originals.set(item.digest,originals.has(item.digest) ? null : item.id);
+  }
+  const focus = items.map(p=>{
+    const {id,digest}=byResource.get(p.id);
+    if (p.next!=="REVIEW_RETIREMENT") return {id,next:p.next};
+    const source=originals.get(digest);
+    return source ? {id,next:p.next,source} : {id,next:"VERIFY_ORIGINAL"};
+  });
+  if (proposal!==undefined) {
+    if (!Array.isArray(proposal) || proposal.length!==focus.length ||
+        proposal.some(p=>!concrete(p?.id))) return hold("CHECK_INVENTORY_COVERAGE");
+    const submitted=new Map(proposal.map(p=>[p.id,p]));
+    for (const {id,next,source} of focus) {
+      const row=submitted.get(id);
+      if (!row || row.next!==next || row.source!==source ||
+          Object.keys(row).some(k=>!["id","next","source"].includes(k))) return hold("CHECK_INVENTORY_PLAN");
+    }
+  }
+  return {status:"PROPOSED",focus,executionAuthorized:false};
 }

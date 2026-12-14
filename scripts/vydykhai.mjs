@@ -3646,8 +3646,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
 
   if (command === "work" && rest[0] === "--hygiene" && rest.length===1) {
     const {planHygiene} = await import("./checkpoint-review.mjs");
-    const {checkpoint,observation} = await dispatchInput();
-    const result = planHygiene(checkpoint,observation);
+    const {checkpoint,observation,inventory,proposal} = await dispatchInput();
+    const result = planHygiene(checkpoint,observation,inventory,proposal);
     console.log(JSON.stringify(result));
     if (result.status==="HELD") process.exitCode = 2;
     return;
