@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A10 compares scoped calls and imports with directed memory routes before and after edits. Review observed receiver tests and short aliases on existing anchors. Verify unused generated output through its build and recovery evidence. Keep rollout experimental, reconcile affected assignments at safe checkpoints and preserve all adoption gates.
+
 A9 unifies the two work previews behind a reusable owner API. Keep inventory keys in worker plans, verify proposed sources and separate original from recovery copy. Optional evidence fits the existing brief. Recheck actual changes and source drift. Rebrief changed work at a safe checkpoint. Retain all authority and adoption gates.
 
 A8 adds optional scope and hygiene checks to work. One host call can now prepare, reserve, retry and check a fresh draft. Reuse examples by decision, verify physical consumers and retain recovery copies. Compact allowance history is opt-in for isolated journals. Reconcile existing work at a safe checkpoint. Retain all authority and adoption gates.
