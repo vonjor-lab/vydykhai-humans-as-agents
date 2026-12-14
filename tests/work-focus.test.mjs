@@ -113,3 +113,32 @@ test("A8 disallows a false local classification and stale independent verificati
   services.verify=async x=>({...await verify(x),candidate:"old"});
   assert.equal((await host.runChange(job,services)).reason,"VERIFY_AFFECTED_PATHS");
 });
+
+test("A8 parallel reservations stop only intersecting writes and allow a fresh continuation",async t=>{
+  const {host,job,services,usage} = await fixture(t);
+  const rename = (work,file)=>{
+    const x=structuredClone(job), a=x.task.assignment;
+    x.task.work=a.work=a.directions[0].work=x.task.routing.work=x.observation.work=x.observation.registry.work=work;
+    x.observation.registry.files=[file];
+    x.sources={[file]:"old"};
+    return x;
+  };
+  const submit = (x,wait)=>host.runChange(x,{...services,worker:async(brief,send)=>{
+    if (wait) await wait();
+    await send({op:"edit",file:x.observation.registry.files[0],before:"old",after:"right"});
+    return usage;
+  },measure:async()=>({actual:"right",evidence:"fresh"}),verify:async({impact})=>({
+    registry:x.observation.registry,passed:true,checked:impact.affected,candidate:impact.candidate,evidence:"confirmed"})});
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const first = submit(job,()=>{started.resolve();return release.promise;});
+  await started.promise;
+  const overlap = rename("other","rule.ts");
+  const second = await submit(overlap);
+  assert.equal(second.reason,"WORK_OVERLAP");
+  assert.equal(second.blockedBy,job.task.work);
+  assert.ok((await submit(rename("third","other.ts"))).productAccepted);
+  release.resolve();
+  assert.ok((await first).productAccepted);
+  assert.ok((await submit(overlap)).productAccepted);
+  await assert.rejects(submit(overlap),/WORK_ALLOWANCE_EXISTS/);
+});

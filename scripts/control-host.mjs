@@ -102,14 +102,18 @@ function workerAllowance(update,state) {
     units.every(k=>["limit","next","spent"].every(f=>valid(b.bounds?.[k]?.[f])));
   const factKey=fact=>hash(fact.normalize("NFKC").toLowerCase().replace(/\s+/gu," ").trim());
   return {
-    async enrollAllowance(task) {
+    async enrollAllowance(task, resumeFresh=false) {
       const t=structuredClone(task);
       need(filled(t.work) && consistent(t.budget) && Array.isArray(t.attempts),"WORK_ALLOWANCE_INVALID");
       const key=hash(t.work);
       await update(s=>{
         s.allowances??={};
-        need(!s.paused && !s.allowances[key],"WORK_ALLOWANCE_EXISTS_OR_PAUSED");
-        s.allowances[key]={terms:terms(t),spent:counters(t.budget,"spent"),history:history(t.attempts),
+        const previous=s.allowances[key];
+        if (resumeFresh && previous && !previous.pending && !previous.history.length &&
+            !t.attempts.length && !s.paused && previous.terms===terms(t) &&
+            previous.initial===hash(t)) return;
+        need(!s.paused && !previous,"WORK_ALLOWANCE_EXISTS_OR_PAUSED");
+        s.allowances[key]={...(resumeFresh ? {initial:hash(t)} : {}),terms:terms(t),spent:counters(t.budget,"spent"),history:history(t.attempts),
           facts:t.attempts.filter(a=>filled(a.discovery?.fact)).map(a=>factKey(a.discovery.fact))};
       });
     },
@@ -117,6 +121,12 @@ function workerAllowance(update,state) {
       const t=structuredClone(task), result=briefTask(t,readback,route);
       if (!result.brief) return result;
       const key=hash(t.work), id=randomUUID();
+      // A claim covers actual writes and shared transfer identities only.
+      // An unknown effect keeps the claim even after a worker disappears.
+      const claims = t.assignment.surface ? [
+        ...readback.surface.files.map(f=>hash(["file",f.normalize("NFC").toLowerCase()])),
+        ...readback.surface.groups.map(g=>hash(["transfer",g.producer,g.input]))
+      ] : [];
       const tools = t.assignment.surface ? draftTools(t,readback,files,async()=>{
         const s = await state();
         return !s.paused && s.allowances?.[key]?.pending?.id===id;
@@ -126,13 +136,18 @@ function workerAllowance(update,state) {
         need(row && !s.paused && !row.pending && consistent(b) && terms(t)===row.terms &&
           hash(history(t.attempts))===hash(row.history) && units.every(k=>row.spent[k]===b.bounds[k].spent &&
             b.bounds[k].next>0),"WORK_ALLOWANCE_HELD");
+        if (claims.length) {
+          const touched = new Set(claims);
+          const conflict = Object.values(s.allowances).find(a=>a.pending?.claims?.some(k=>touched.has(k)));
+          if (conflict) throw Object.assign(Error("WORK_OVERLAP"),{blockedBy:conflict.pending.work});
+        }
         const discovery=result.brief.difference?.discovery;
         if (discovery) {
           const fact=factKey(discovery.fact);
           need(!row.facts.includes(fact),"WORK_FACT_REPEATED");
           row.facts.push(fact);
         }
-        row.pending={id,next:counters(b,"next"),binding:hash(t)};
+        row.pending={id,next:counters(b,"next"),binding:hash(t),...(claims.length ? {work:t.work,claims} : {})};
       });
       return {...result,reservationId:id,...(tools ? {tools} : {})};
     },
@@ -1089,10 +1104,15 @@ async function runChange(host,input,services) {
   for (;;) {
     if (await authorize(structuredClone(task),baseline.candidate)!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
     if (!enrolled) {
-      await host.enrollAllowance(task);
+      await host.enrollAllowance(task,true);
       enrolled = true;
     }
-    const grant = await host.reserveBrief(task,p.readback,p.route,files);
+    let grant;
+    try { grant = await host.reserveBrief(task,p.readback,p.route,files); }
+    catch (error) {
+      if (error.message==="WORK_OVERLAP") return stop("WORK_OVERLAP",{blockedBy:error.blockedBy,files});
+      throw error;
+    }
     if (!grant.tools) return stop(grant.reason,{next:grant.ownerNext,files});
     const {reservationId,tools} = grant;
     let draft,usage,result,verified,impact,reason;
