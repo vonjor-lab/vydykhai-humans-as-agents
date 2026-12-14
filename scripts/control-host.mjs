@@ -1,6 +1,7 @@
 // Local trusted host capabilities. Never expose these mutation methods directly
 // as worker tools. OS/process identity and sandbox setup belong to the launcher.
-import {briefTask} from "./task-continuity.mjs";
+import {inspectChange} from "./work-focus.mjs";
+import {briefTask,observeChange} from "./task-continuity.mjs";
 import {openControlStore} from "./control-store.mjs";
 import {validProductAcceptance, observeRetention, observeAcceptanceSources, postAcceptKey, assessPostAccept, reviewedResultUse,
   observeTerminalDisposition, reviewedTerminalDisposition, terminalActions, confirmedControlActions} from "./post-accept.mjs";
@@ -346,6 +347,10 @@ export async function openControlHost(directory, config, {createReturnSync, obse
   return {
     health,
     ...workerAllowance(update,state),
+    async runChange(input,services) {
+      need(!config.requirePreparation,"PREPARATION_REVIEW_REQUIRED");
+      return runChange(this,input,services);
+    },
     async initialize() {
       return store.initialize({schema, configKey, paused: false,
         acceptances: {}, grants: {}, reservations: {}, ...(health ? {health:initialHealth(config)} : {})});
@@ -1060,4 +1065,96 @@ export async function openControlHost(directory, config, {createReturnSync, obse
       });
     }
   };
+}
+
+// One protected entry for a fresh assignment. The launcher owns isolated
+// transport and actual measurements. No worker-supplied command is evaluated.
+async function runChange(host,input,services) {
+  const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
+  const {task,observation,graph,sources} = structuredClone(input);
+  const {authorize,discover,worker,measure,verify,memory} = services;
+  const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
+  if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
+      task.attempts?.length || !observation.registry) return stop("FRESH_AUTHORIZED_RUN_REQUIRED");
+  const p = await prepareChange(task,graph,observation,discover,memory);
+  if (!p.assignment) return stop(p.reason,{next:p.ownerNext});
+  task.assignment = p.assignment;
+  const targets = p.readback.surface.files;
+  let files = Object.fromEntries(targets.map(f=>[f,sources[f]]));
+  const baseline = inspectChange(sources,sources,targets);
+  if (!p.route && baseline.affected.some(f=>!targets.includes(f)))
+    return stop("LOCAL_SCOPE_HAS_CONSUMERS",{impact:baseline});
+  if (!targets.every(f=>typeof files[f]==="string")) return stop("MISSING_SOURCE");
+  let enrolled = false;
+  for (;;) {
+    if (await authorize(structuredClone(task),baseline.candidate)!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
+    if (!enrolled) {
+      await host.enrollAllowance(task);
+      enrolled = true;
+    }
+    const grant = await host.reserveBrief(task,p.readback,p.route,files);
+    if (!grant.tools) return stop(grant.reason,{next:grant.ownerNext,files});
+    const {reservationId,tools} = grant;
+    let draft,usage,result,verified,impact,reason;
+    try {
+      usage = await worker(grant.brief,tools.send);
+      draft = tools.close();
+      files = draft.files;
+      need(usage?.commands>=draft.usage.commands && usage?.readBytes>=draft.usage.readBytes,"WORK_USAGE_INCOMPLETE");
+      impact = inspectChange(sources,{...sources,...files},targets);
+      if (draft.usage.denied) reason = "DENIED_TOOL";
+      else {
+        const snapshot = {files,impact};
+        result = await observeChange(task,p.readback,q=>measure(q,structuredClone(snapshot)));
+        if (result.status==="OBSERVED") {
+          verified = await verify(structuredClone(snapshot));
+          const current = traceChange(task,verified?.registry,observation.roots);
+          if (!current || hash(current)!==hash(p.readback.surface)) reason = "RECHECK_REGISTRATIONS";
+          else if (p.route && graph!==verified.graph) reason = "RECHECK_GRAPH";
+          else if (verified.candidate!==impact.candidate || !filled(verified.evidence) ||
+              verified.passed!==true || !Array.isArray(verified.checked) ||
+              !impact.affected.every(f=>verified.checked.includes(f)) ||
+              (impact.unresolved.length && !filled(verified.resolution))) reason = "VERIFY_AFFECTED_PATHS";
+        } else if (result.status!=="DIFFERENCE") reason = result.reason;
+      }
+    } catch (error) {
+      if (!draft) { try { tools.close(); } catch {} }
+      if (!draft || !(usage?.commands>=draft.usage.commands && usage?.readBytes>=draft.usage.readBytes))
+        return stop("RECONCILE_WORK_METER",{reservationId});
+      reason = "RECONCILE_CHECKS";
+    }
+    const checks = result?.checks;
+    const ok = !reason && result?.status==="OBSERVED";
+    const attempt = {id:reservationId,outcome:ok?"succeeded":"failed",hypothesis:task.next.hypothesis,
+      escalated:task.next.escalated,evidence:reason ?? checks?.[0]?.evidence ?? verified.evidence,
+      ...(checks ? {checks} : {}),...(ok ? {progressEvidence:verified.evidence} : {})};
+    try { await host.observeBrief(task,reservationId,attempt,usage); }
+    catch { return stop("RECONCILE_WORK_METER",{reservationId}); }
+    task.attempts.push(attempt);
+    task.budget.spent += usage.tokens;
+    for (const k of ["tokens","readBytes","commands","ms"]) task.budget.bounds[k].spent += usage[k];
+    if (reason) return stop(reason,{files,impact});
+    if (ok) {
+      task.action="accept";
+      task.assignment.obligations[0].state="DONE";
+      task.acceptanceEvidence=verified.evidence;
+      delete task.routing;
+      if (task.review.required) {
+        task.review.verdict=verified.verdict;
+        task.review.application=verified.application;
+      }
+      if ((await host.snapshot()).paused || await authorize(structuredClone(task),impact.candidate)!==true)
+        return stop("CURRENT_AUTHORITY_REQUIRED",{files,impact});
+      const proof={...verified.reviewReadback,...result.proof,changed:impact.changed};
+      const verdict=acceptChange(task,graph,proof,memory);
+      return {...verdict,task,files,impact,proof,reused:p.reused,published:false};
+    }
+    const diff = checks[0];
+    if (task.review.required || task.attempts.length>=task.maxAttempts ||
+        task.attempts.slice(0,-1).some(a=>a.checks?.some(c=>c.check===diff.check &&
+          c.expected===diff.expected && c.actual===diff.actual)))
+      return stop("NEW_EVIDENCE_OR_REVIEW_REQUIRED",{files,impact,difference:diff});
+    task.next = {...task.next,check:diff.check,hypothesis:"public difference "+hash([diff.check,diff.expected,diff.actual]),
+      reason:"repair the observed public mismatch",escalated:false};
+  }
 }

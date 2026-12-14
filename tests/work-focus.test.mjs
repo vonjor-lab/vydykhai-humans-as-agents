@@ -48,3 +48,68 @@ test("A8 follows reexports, removed consumers, new branches and cycles without l
   assert.equal(inspectChange(sources,{...edited,"rule.ts":"import './view'"},input.targets).affected.length,3);
   assert.ok(inspectChange(edited,{...edited,"new.ts":"import './rule'"},input.targets).outside.includes("new.ts"));
 });
+
+import {openControlHost} from "../scripts/control-host.mjs";
+import {dispositionFixture} from "./assignment-fixture.mjs";
+import {realpath} from "node:fs/promises";
+async function fixture(t) {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(),"flow-")));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const host = await openControlHost(dir,{workspace:"lab",owner:"manager",executor:"owner",reviewer:"reviewer",policy:"1".repeat(64)},{});
+  await host.initialize();
+  const task = dispositionFixture();
+  const {work,revision,candidate,authority,owner} = task;
+  task.review = {required:false,triggers:[],basis:"bounded work"};
+  task.routing = {boundary:"work-routing",work,revision,actor:owner,orchestrator:"manager",
+    purpose:request,source:"contract",expectedOutput:"label",operation:"implement",evidenceNeed:"ready"};
+  task.assignment.obligations = [{id:"output",state:"READY",owner,evidence:"contract"}];
+  delete task.assignment.outcomes;
+  task.budget.bounds = Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:5000,spent:10,next:1000}]));
+  Object.assign(task.budget.bounds.tokens,{limit:1000,next:100});
+  const identity = {work,revision,candidate,authority};
+  const registry = {...identity,complete:true,source:"registry",files:input.targets,check:"choice",expected:"right",
+    modules:[{id:"rule",outputs:[]}]};
+  const job = {task,observation:{...identity,registry,roots:["rule"]},sources:{"rule.ts":"old"}};
+  const usage = {tokens:10,commands:2,readBytes:300,ms:20};
+  const services = {authorize:async()=>true,worker:async(brief,send)=>{
+    assert.equal(brief.purpose,request);
+    const before = (await send({op:"read",file:"rule.ts"})).text;
+    await send({op:"edit",file:"rule.ts",before,after:brief.difference?"right":"wrong"});
+    return usage;
+  },measure:async(q,{files})=>({actual:files["rule.ts"],evidence:"fresh run"}),
+  verify:async({impact})=>({registry,passed:true,checked:impact.affected,candidate:impact.candidate,evidence:"independent verification"})};
+  return {host,job,services,usage};
+}
+
+test("A8 one host call repairs a fresh draft after a public failure and charges both turns",async t=>{
+  const {host,job,services} = await fixture(t);
+  const result = await host.runChange(job,services);
+  assert.ok(result.productAccepted,result.reason);
+  assert.equal(result.task.budget.spent,30);
+  assert.equal(result.files["rule.ts"],"right");
+  assert.equal(result.published,false);
+  assert.equal(job.sources["rule.ts"],"old");
+});
+
+test("A8 repeated observation needs new evidence, missing usage keeps the reservation",async t=>{
+  const {host,job,services,usage} = await fixture(t);
+  services.worker=async()=>usage;
+  const r = await host.runChange(job,services);
+  assert.equal(r.reason,"NEW_EVIDENCE_OR_REVIEW_REQUIRED");
+  assert.equal(r.task.attempts.length,2);
+  const other = await fixture(t);
+  other.services.worker=async()=>{throw Error("transport lost");};
+  const gap = await other.host.runChange(other.job,other.services);
+  assert.equal(gap.reason,"RECONCILE_WORK_METER");
+  assert.equal(Object.values((await other.host.snapshot()).allowances)[0].pending.id,gap.reservationId);
+});
+
+test("A8 disallows a false local classification and stale independent verification",async t=>{
+  const {host,job,services} = await fixture(t);
+  job.sources["consumer.ts"]="import './rule'";
+  assert.equal((await host.runChange(job,services)).reason,"LOCAL_SCOPE_HAS_CONSUMERS");
+  delete job.sources["consumer.ts"];
+  const verify = services.verify;
+  services.verify=async x=>({...await verify(x),candidate:"old"});
+  assert.equal((await host.runChange(job,services)).reason,"VERIFY_AFFECTED_PATHS");
+});
