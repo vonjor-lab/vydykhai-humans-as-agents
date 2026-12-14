@@ -3600,7 +3600,7 @@ export async function prepareWork(input, directory=process.cwd(), mode="--focus"
   const {checkpoint,observation,inventory,proposal}=input;
   if (mode==="--hygiene") return planHygiene(checkpoint,observation,inventory,proposal);
   if (mode!=="--focus") throw Error("UNKNOWN_WORK_MODE");
-  const {focusWork,readScope,inspectChange}=await import("./work-focus.mjs");
+  const {focusWork,readScope}=await import("./work-focus.mjs");
   const root=await realpath(directory), job=structuredClone(input);
   const scope=job.scope ?? job.targets;
   const graphAt=async()=>job.graph ? (await readMemoryGraph(path.resolve(root,job.graph))).text : undefined;
@@ -3611,14 +3611,11 @@ export async function prepareWork(input, directory=process.cwd(), mode="--focus"
   const files=await readScope(scope,root);
   const before=job.base ? await readScope(scope,path.resolve(root,job.base)) : files;
   const result=focusWork(job,files,graph,before,refs);
-  const gap=result.impact.gap;
   if (result.status==="FOCUS" && !job.base) result.check=async()=>{
     if (graph!==await graphAt() || (refs && canonicalJson(refs)!==canonicalJson(await refsAt())))
       return {status:"HELD",reason:"REFRESH_SOURCES",executionAuthorized:false,productAccepted:false};
-    const impact=inspectChange(before,await readScope(scope,root),job.targets);
-    if (gap) impact.gap=gap;
-    return {...(impact.outside.length ? {status:"HELD",reason:"CHECK_OUTSIDE_CHANGES"} : {status:"FOCUS"}),
-      impact,executionAuthorized:false,productAccepted:false};
+    const {status,reason,impact}=focusWork(job,await readScope(scope,root),graph,before,refs);
+    return {status,reason,impact,executionAuthorized:false,productAccepted:false};
   };
   return result;
 }

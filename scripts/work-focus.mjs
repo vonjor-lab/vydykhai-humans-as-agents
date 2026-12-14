@@ -3,7 +3,7 @@
 import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
-import {deriveMemoryRoute,locateTargets,termsOf} from "./memory-route.mjs";
+import {reviewMemory,termsOf} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
 const unique = xs=>Array.isArray(xs) && xs.length && xs.every(named) && new Set(xs).size===xs.length;
@@ -67,7 +67,7 @@ export function withReferences(brief, references) {
   return leads.length ? {...brief,references:leads} : brief;
 }
 
-export function focusWork({request,targets}, files, graph, before=files, references) {
+export function focusWork({request,targets,entry}, files, graph, before=files, references) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
   const focus = {request,targets:[...targets]};
@@ -75,14 +75,15 @@ export function focusWork({request,targets}, files, graph, before=files, referen
   if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"owner"} : consumers;
   if (impact.unresolved.length) focus.unknown = impact.unresolved.length;
   if (graph!==undefined) {
-    const route = deriveMemoryRoute(graph,request,{impact:true});
+    const available={targets,files:new Set([...Object.keys(files),...Object.keys(references??{})])};
+    const {route,memory}=reviewMemory(graph,request,impact,available,entry);
+    if (memory) {
+      impact.memory=memory;
+      if (memory.checks?.length) focus.checks=memory.checks;
+      if (memory.contracts?.length) focus.contracts=memory.contracts;
+    }
     if (route.status!=="RECALL_CANDIDATE") {
       impact.gap = route.reason ?? route.gaps?.[0] ?? route.code ?? "CHECK_GRAPH";
-      if (impact.gap==="NO_ANCHOR_MATCH") {
-        const paths=locateTargets(graph,targets);
-        const hints=paths.length ? paths : route.suggestions ?? [];
-        if (hints.length) impact.suggestions=hints.slice(0,5).map(({id,name})=>({id,name}));
-      }
       focus.gap=impact.gap;
     } else {
       focus.decisions = route.items.map(({id,apply,because,avoid,verify,scope,source,ownerGate,returnWhen,protectedPointer})=>

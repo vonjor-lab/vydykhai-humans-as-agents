@@ -102,17 +102,96 @@ function obligationPage(packet, request, scope, cursor, limit) {
   }
 }
 
-// Navigation only. Exact declared paths may identify a place to investigate
-// when the wording misses. They never select a decision or authorize a read.
-export function locateTargets(content, targets) {
-  const hints=[];
+// Rebuild a reverse index from the existing anchor table, scoped to this
+// observation. Paths are evidence for navigation, never permission to read.
+function locations(content) {
+  const anchors=new Map(), paths=new Map();
   for (const [id,kind,name,,location] of rows(content,headings[0],/^ID$/i)) {
-    if (!["MODULE","CAPABILITY"].includes(kind)) continue;
-    const paths=location.split(";").map(s=>s.trim().match(/^(?:implementation|contract):\s*(.+)$/i)?.[1]).filter(Boolean);
-    if (paths.some(p=>targets.some(f=>f===p || (p.endsWith("/") && f.startsWith(p)))))
-      hints.push({id,name});
+    const links=[];
+    for (const field of location.split(";")) {
+      const match=field.trim().match(/^(implementation|contract|check):\s*(.+)$/i);
+      if (!match) continue;
+      const path=match[2].replace(/^\.\//,""), role=match[1].toLowerCase();
+      links.push({role,path});
+      if (role==="check") continue;
+      if (!paths.has(path)) paths.set(path,new Set());
+      paths.get(path).add(id);
+    }
+    anchors.set(id,{id,kind,name,links});
   }
-  return hints;
+  const lookup=file=>{
+    const ids=new Set(paths.get(file));
+    for (let i=file.indexOf("/"); i>=0; i=file.indexOf("/",i+1))
+      for (const id of paths.get(file.slice(0,i+1))??[]) ids.add(id);
+    return [...ids].sort();
+  };
+  return {anchors,lookup};
+}
+
+export function locateTargets(content, targets) {
+  const {anchors,lookup}=locations(content);
+  return [...new Set(targets.flatMap(lookup))].map(id=>({id,name:anchors.get(id).name}));
+}
+
+// Distinguish a missing name from a missing implementation or transfer.
+// A successfully validated graph may still describe a different project state.
+export function reviewMemory(content,request,impact,available,entry) {
+  const initial=deriveMemoryRoute(content,request,{impact:true});
+  if (initial.status==="BLOCKED" || !initial.graphSha256) return {route:initial};
+  const {anchors,lookup}=locations(content);
+  const links=impact.affected.map(file=>({file,ids:lookup(file)}));
+  const roots=new Set(impact.changed.length ? impact.changed : available.targets);
+  const starts=links.filter(x=>roots.has(x.file));
+  const ids=[...new Set(starts.flatMap(x=>x.ids))];
+  const missed=initial.reason==="NO_ANCHOR_MATCH";
+  const single=ids.length===1 && starts.every(x=>x.ids.length===1);
+  // Only an owner supplied entry can resolve a wording miss for assignment.
+  const scope=missed && (entry || (single && ids[0]));
+  const trace=scope ? deriveMemoryRoute(content,request,{impact:true,scope:[scope]}) : initial;
+  const route=entry && missed ? trace : initial;
+  const memory={graphSha256:initial.graphSha256,watermark:initial.watermark,
+    query:initial.reason ?? initial.status,roots:trace.roots??[],links,
+    unmapped:links.filter(x=>!x.ids.length).map(x=>x.file),
+    ambiguous:links.filter(x=>x.ids.length>1).map(x=>x.file)};
+  if (missed && ids.length) impact.suggestions=ids.slice(0,5).map(id=>({id,name:anchors.get(id).name}));
+  if (trace.status!=="RECALL_CANDIDATE") {
+    memory.gaps=trace.gaps ?? [trace.reason ?? trace.code];
+    return {route,memory};
+  }
+  const required=new Set(trace.impact.required);
+  memory.unreached=links.filter(x=>x.ids.length && x.ids.some(id=>!required.has(id))).map(x=>x.file);
+  const seen=new Set(links.flatMap(x=>x.ids));
+  // Directed purpose is stricter than belonging to the same connected component.
+  const children=new Map();
+  for (const {from,relation,to} of trace.routes) {
+    const down=relation==="serves" || relation==="part-of";
+    if (!down && !(relation==="depends-on" && ["JOURNEY","OPERATION"].includes(anchors.get(from)?.kind))) continue;
+    const parent=down?to:from;
+    if (!children.has(parent)) children.set(parent,[]);
+    children.get(parent).push(down?from:to);
+  }
+  memory.transfers=trace.routes.filter(r=>["consumes","produces"].includes(r.relation) &&
+    required.has(r.to) && required.has(r.from)).map(r=>[r.from,r.relation,r.to]);
+  const receivers=new Set(memory.transfers.filter(r=>r[1]==="consumes").map(r=>r[0]));
+  memory.receivers=[...receivers];
+  memory.unobserved=[...receivers].filter(id=>!seen.has(id));
+  memory.goals=trace.anchors.filter(a=>a.kind==="OUTCOME").map(a=>a.id);
+  memory.scenarios=trace.anchors.filter(a=>a.kind==="JOURNEY").map(a=>a.id);
+  const grounded=new Set(memory.goals);
+  for (const id of grounded) for (const child of children.get(id)??[]) grounded.add(child);
+  memory.missingPurpose=[...new Set([...receivers,...seen])].filter(id=>!grounded.has(id) &&
+    ["OPERATION","MODULE","CAPABILITY"].includes(anchors.get(id)?.kind));
+  memory.checks=[];
+  memory.contracts=[];
+  memory.unavailable=[];
+  for (const id of required) for (const {role,path} of anchors.get(id)?.links??[]) {
+    if (role==="implementation") continue;
+    if (!available.files.has(path)) memory.unavailable.push({id,role,path});
+    else (role==="check"?memory.checks:memory.contracts).push(path);
+  }
+  memory.checks=[...new Set(memory.checks)];
+  memory.contracts=[...new Set(memory.contracts)];
+  return {route,memory};
 }
 
 export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope, cursor, impact = false} = {}) {

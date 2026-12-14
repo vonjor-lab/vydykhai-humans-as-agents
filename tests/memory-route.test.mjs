@@ -1562,3 +1562,41 @@ test("A9 exact paths on a name miss guide the owner without silently binding a m
   const miss=focusWork({request,targets:[other]},{[other]:""},graph());
   assert.ok(!miss.impact.suggestions?.some(s=>s.id==="ENT-QUOTE"));
 });
+
+const mappedGraph=()=>graph().replace("private/invoice/","private/invoice/; check: tests/bill.test.ts");
+const fileSet={"private/quote/rate.ts":"export const cents=0","private/invoice/view.ts":"import '../quote/rate'",
+  "public/quote.md":"Public rule","tests/bill.test.ts":"export const sample=1"};
+const mappedJob={request:"quotation",targets:["private/quote/rate.ts"]};
+test("A10 separates missing words, missing paths, missing purpose and an unobserved receiver",()=>{
+  const g=mappedGraph();
+  assert.deepEqual(validateMemoryGraph(g,manifest,{inspectionOnly:true}),[]);
+  const cold={...mappedJob,request:"Recalculate the supplier amount tomorrow"};
+  const r=focusWork(cold,fileSet,g);
+  assert.equal(r.focus.gap,"NO_ANCHOR_MATCH");
+  assert.equal(r.focus.decisions,undefined);
+  assert.deepEqual(r.focus.contracts,["public/quote.md"]);
+  assert.deepEqual(r.focus.checks,["tests/bill.test.ts"]);
+  assert.deepEqual(r.impact.memory.receivers,["ENT-DOWNSTREAM"]);
+  assert.deepEqual(r.impact.memory.missingPurpose,["ENT-DOWNSTREAM"]);
+  assert.ok(r.impact.memory.unavailable.some(x=>x.path==="public/invoice.md"));
+  const confirmed=focusWork({...cold,entry:"ENT-QUOTE"},fileSet,g);
+  assert.ok(confirmed.focus.decisions.some(d=>d.id==="MEM-RATE"));
+  assert.equal(confirmed.executionAuthorized,false);
+  const sparse=focusWork(mappedJob,{[mappedJob.targets[0]]:""},g);
+  assert.deepEqual(sparse.impact.memory.unobserved,["ENT-DOWNSTREAM"]);
+  assert.equal(sparse.focus.checks,undefined);
+  const unknown=focusWork({...cold,targets:["other.ts"]},{"other.ts":""},g);
+  assert.deepEqual(unknown.impact.memory.unmapped,["other.ts"]);
+  assert.equal(unknown.impact.suggestions,undefined);
+});
+test("A10 graph and physical links can disagree in a valid connected graph",()=>{
+  const g=mappedGraph().replace("ENT-DOWNSTREAM | consumes | ENT-DATA","ENT-DOWNSTREAM | serves | ENT-GOAL");
+  assert.deepEqual(validateMemoryGraph(g,manifest,{inspectionOnly:true}),[]);
+  const r=focusWork(mappedJob,fileSet,g);
+  assert.deepEqual(r.impact.memory.unreached,["private/invoice/view.ts"]);
+  const ambiguous=focusWork({...mappedJob,request:"Revise details tomorrow"},fileSet,
+    mappedGraph().replace("private/inventory/","private/quote/"));
+  assert.deepEqual(ambiguous.impact.memory.ambiguous,mappedJob.targets);
+  assert.equal(ambiguous.focus.decisions,undefined);
+  assert.equal(ambiguous.impact.memory.receivers,undefined);
+});
