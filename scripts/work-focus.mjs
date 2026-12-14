@@ -3,6 +3,7 @@
 import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
+import {workerConstraint,checkTransfers} from "./task-continuity.mjs";
 import {deriveMemoryRoute} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
@@ -36,25 +37,43 @@ export async function readScope(scope, directory=process.cwd()) {
   return Object.fromEntries(files);
 }
 
-export function focusWork({request,targets}, files, graph, before=files) {
+export function focusWork({request,targets,entry,outcomes}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
+  const result = {executionAuthorized:false,productAccepted:false,impact};
+  const hold = reason=>({...result,status:"HELD",reason});
+  if (impact.outside.length) return hold("CHECK_OUTSIDE_CHANGES");
   const focus = {request,targets};
   const consumers = impact.affected.filter(f=>!targets.includes(f));
-  if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"impact.affected"} : consumers;
-  if (impact.unresolved.length) focus.unknown = impact.unresolved.length;
+  if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"owner"} : consumers;
+  if (graph===undefined && (entry!==undefined || outcomes!==undefined)) return hold("RESTORE_GRAPH");
   if (graph!==undefined) {
-    const route = deriveMemoryRoute(graph,request,{impact:true});
+    let route = deriveMemoryRoute(graph,request,{impact:true});
+    // A confirmed entry can resolve a miss. Never narrow another match.
+    if (entry!==undefined && route.reason==="NO_ANCHOR_MATCH")
+      route = deriveMemoryRoute(graph,request,{impact:true,scope:[entry]});
     if (route.status!=="RECALL_CANDIDATE") {
-      focus.gap = route.reason ?? route.gaps?.[0] ?? "CHECK_GRAPH";
+      impact.gap = route.reason ?? route.gaps?.[0] ?? route.code ?? "CHECK_GRAPH";
+      if (route.reason!=="NO_ANCHOR_MATCH" || outcomes!==undefined || entry!==undefined)
+        return hold("RESOLVE_MEMORY");
     } else {
-      focus.decisions = route.items.map(({id,apply,because,avoid,verify,source,ownerGate,returnWhen})=>
-        ({id,apply,because,avoid,verify,source,ownerGate,returnWhen}));
-      focus.preserve = route.impact.preserve;
-      focus.reuse = route.impact.reuse;
+      if (entry!==undefined && !route.roots.includes(entry)) return hold("CHECK_ENTRY");
+      if (outcomes!==undefined) {
+        const mismatch = checkTransfers(outcomes,route,new Set(route.impact.required),
+          (reason,missing)=>({reason,missing}));
+        if (mismatch) {
+          impact.transfer = mismatch;
+          return hold("CHECK_RECEIVERS");
+        }
+      }
+      if (route.items.some(item=>!named(item.scope))) return hold("RESTORE_CONDITION");
+      focus.decisions = route.items.map(item=>({...workerConstraint(item),because:item.because}));
+      if (route.impact.preserve) focus.preserve = route.impact.preserve;
+      if (route.impact.reuse) focus.reuse = route.impact.reuse;
     }
   }
-  return {status:impact.outside.length ? "HELD" : "FOCUS",executionAuthorized:false,productAccepted:false,focus,impact};
+  if (Buffer.byteLength(JSON.stringify(focus))>4096) return hold("SPLIT_WITHOUT_DROPPING_CONSTRAINTS");
+  return {...result,status:"FOCUS",focus};
 }
 
 // A lower bound on impact, independent of the graph and registry. Include

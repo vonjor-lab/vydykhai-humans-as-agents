@@ -1550,3 +1550,51 @@ test("A8 linked host run replays all registered outputs and checks physical cons
   assert.deepEqual(r.impact.affected,["label.mjs","panel.ts"]);
   assert.equal(seen.length,6);
 });
+
+test("A8 Final ordinary focus keeps exceptions, owner gates and only relevant decisions", async()=>{
+  const {focusWork}=await import("../scripts/work-focus.mjs");
+  const request="quotation", targets=["offer.ts"], files={"offer.ts":""};
+  const fee=node("MEM-FEE","DECISION","ENT-QUOTE","Add fee",{"Applies / exceptions":"Express only. Exclude pickup."});
+  const run=(g,options={})=>focusWork({request,targets,...options},files,g);
+  const original=run(graph([fee]));
+  assert.equal(original.focus.decisions.find(x=>x.id==="MEM-FEE").scope,"Express only. Exclude pickup.");
+  assert.equal(original.focus.decisions.find(x=>x.id==="MEM-RETURN").ownerGate,"owner");
+  const many=id=>graph([fee,...Array.from({length:180},(_,i)=>node("MEM-S"+i,"DECISION",id,"Stock decision "+i))]);
+  const sibling=many("ENT-OTHER");
+  assert.deepEqual(validateMemoryGraph(sibling,manifest),[]);
+  assert.deepEqual(run(sibling).focus,original.focus);
+  const tooWide=run(many("ENT-QUOTE"));
+  assert.equal(tooWide.impact.gap,"RECALL_PACKET_TOO_LARGE");
+  assert.equal(tooWide.status,"HELD");
+  assert.equal(tooWide.focus,undefined);
+  const large=run(graph([fee.replace("Add fee","Я".repeat(1800))]));
+  assert.equal(large.reason,"SPLIT_WITHOUT_DROPPING_CONSTRAINTS");
+  assert.equal(large.focus,undefined);
+  assert.equal(run(graph([fee.replace("Express only. Exclude pickup.","")])).reason,"RESTORE_CONDITION");
+  const cold={request:"Display adjusted totals"};
+  const r=run(graph([fee]),cold);
+  assert.deepEqual(r.focus,{...cold,targets});
+  assert.equal(r.impact.gap,"NO_ANCHOR_MATCH");
+  assert.equal(run(graph([fee]),{...cold,entry:"ENT-QUOTE"}).focus.request,cold.request);
+  assert.equal(run(graph([fee]),{entry:"ENT-OTHER"}).reason,"CHECK_ENTRY");
+});
+
+test("A8 Final validates a directed handoff against the independent public cases in both directions",async()=>{
+  const {focusWork}=await import("../scripts/work-focus.mjs");
+  const {g,prepare}=change();
+  const {assignment}=await prepare();
+  const run=(graph,outcomes)=>focusWork({request:"quotation",targets:["offer.ts"],outcomes},{"offer.ts":""},graph);
+  const good=run(g,assignment.outcomes);
+  assert.equal(good.status,"FOCUS");
+  assert.equal(good.productAccepted,false);
+  assert.equal(good.executionAuthorized,false);
+  const lost=g.replace("ENT-DOWNSTREAM | consumes | ENT-DATA","ENT-DOWNSTREAM | serves | ENT-GOAL");
+  assert.deepEqual(validateMemoryGraph(lost,manifest),[]);
+  const gap=run(lost,assignment.outcomes);
+  assert.equal(gap.reason,"CHECK_RECEIVERS");
+  assert.equal(gap.impact.transfer.missing[0].consumer,"ENT-DOWNSTREAM");
+  assert.equal(gap.focus,undefined);
+  assert.equal(run(change(2).g,assignment.outcomes).reason,"CHECK_RECEIVERS");
+  assert.equal(run(undefined,assignment.outcomes).reason,"RESTORE_GRAPH");
+  assert.equal(run(g,[]).reason,"CHECK_RECEIVERS");
+});
