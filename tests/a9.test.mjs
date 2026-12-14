@@ -45,3 +45,73 @@ test("A9 inventory fails closed on ambiguous, absent or stale identities",()=>{
   rows[0].original=rows[1].original=false;
   assert.equal(run().focus[2].next,"VERIFY_ORIGINAL");
 });
+
+import {mkdtemp,writeFile,rm,mkdir} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {prepareWork} from "../scripts/vydykhai.mjs";
+import {focusWork,withReferences} from "../scripts/work-focus.mjs";
+const request="Preserve the previous booking when the selected seat disappears";
+const targets=["src/save.ts"];
+async function sample(t){
+  const root=await mkdtemp(path.join(tmpdir(),"source-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await mkdir(path.join(root,"src"));
+  const put=(name,text)=>writeFile(path.join(root,name),text);
+  await put(targets[0],"export const store=1");
+  await put("src/view.ts","import './save'");
+  await put("rules.md","Other unrelated work\nPreserve the previous booking if a seat disappears: STALE_SEAT\n");
+  return {root,put};
+}
+test("A9 shares one owner snapshot, surfaces relevant evidence, holds on drift and never accepts",async t=>{
+  const {root,put}=await sample(t);
+  const input={request,targets:[...targets],scope:["src"],references:["rules.md"]};
+  const result=await prepareWork(input,root);
+  assert.deepEqual(result.focus.verify,["src/view.ts"]);
+  assert.deepEqual(result.focus.references,[{file:"rules.md",line:2,text:"Preserve the previous booking if a seat disappears: STALE_SEAT"}]);
+  assert.ok(!JSON.stringify(result).includes("store=1"));
+  input.targets.push("src/view.ts");
+  result.focus.targets.push("src/view.ts");
+  await put(targets[0],"export const store=2");
+  const current=await result.check();
+  assert.equal(current.productAccepted,false);
+  assert.deepEqual(current.impact.changed,targets);
+  await put("src/view.ts","");
+  const after=await result.check();
+  assert.equal(after.status,"HELD");
+  assert.deepEqual(after.impact.outside,["src/view.ts"]);
+  await put("rules.md","changed");
+  assert.equal((await result.check()).reason,"REFRESH_SOURCES");
+  await assert.rejects(prepareWork({...input,references:["src"]},root),/NAME_PUBLIC_FILES/);
+});
+test("A9 a local request is unchanged, optional leads fit the existing brief limit",()=>{
+  const minimal={request,targets};
+  assert.deepEqual(focusWork(minimal,{[targets[0]]:""}).focus,minimal);
+  const refs=Object.fromEntries(Array.from({length:5},(_,i)=>[i+".md",request+" "+i]));
+  const brief=withReferences({purpose:request},refs);
+  assert.equal(brief.references.length,3);
+  assert.ok(Buffer.byteLength(JSON.stringify(brief.references))<=768);
+  assert.deepEqual(withReferences(minimal,{"none.md":"unrelated work"}),minimal);
+  assert.equal(focusWork({...minimal,request:request.repeat(100)},{[targets[0]]:""}).status,"HELD");
+});
+
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {readdir} from "node:fs/promises";
+test("A9 a shared read-only kit runs both existing commands without installing into the worker tree",async t=>{
+  const {root}=await sample(t);
+  const run=(mode,data,exit=0)=>{
+    const file=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+    const r=spawnSync(process.execPath,[file,"work",mode],{cwd:root,input:JSON.stringify(data),encoding:"utf8"});
+    assert.equal(r.status,exit,r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const job={request,targets,references:["rules.md"],scope:["src"]};
+  const out=run("--focus",job);
+  assert.deepEqual(out.focus,(await prepareWork(job,root)).focus);
+  const input=resources(), rendered=run("--hygiene",input);
+  assert.equal(rendered.focus.length,5);
+  assert.ok(!JSON.stringify(rendered).includes("output:"));
+  assert.equal(run("--hygiene",{...input,proposal:[]},2).status,"HELD");
+  assert.deepEqual((await readdir(root)).sort(),["rules.md","src"]);
+});

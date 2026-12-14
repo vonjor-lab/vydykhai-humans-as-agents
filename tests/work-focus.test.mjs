@@ -194,3 +194,17 @@ test("A8 allowance deltas preserve history, capacity and tamper checks on restar
   await writeFile(file,JSON.stringify(row));
   await assert.rejects(store.read(),/HISTORY_INVALID/);
 });
+
+test("A9 public leads use the same compact worker brief without displacing a correction",async t=>{
+  const {host,job,services}=await fixture(t);
+  const worker=services.worker, sent=[];
+  job.references={"public.md":"Keep the user's choice if eligible.\nInternal unrelated note"};
+  services.worker=async(brief,send)=>{sent.push(brief);return worker(brief,send);};
+  assert.ok((await host.runChange(job,services)).productAccepted);
+  assert.equal(sent.length,2);
+  assert.ok(sent[1].difference);
+  for (const brief of sent) {
+    assert.equal(brief.references[0].line,1);
+    assert.ok(!JSON.stringify(brief).includes("unrelated"));
+  }
+});

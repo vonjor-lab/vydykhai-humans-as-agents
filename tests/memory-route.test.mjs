@@ -1550,3 +1550,15 @@ test("A8 linked host run replays all registered outputs and checks physical cons
   assert.deepEqual(r.impact.affected,["label.mjs","panel.ts"]);
   assert.equal(seen.length,6);
 });
+
+test("A9 exact paths on a name miss guide the owner without silently binding a module",()=>{
+  const request="Update details after an earlier trip", file="private/quote/detail.ts";
+  const r=focusWork({request,targets:[file]},{[file]:""},graph());
+  assert.equal(r.impact.gap,"NO_ANCHOR_MATCH");
+  assert.deepEqual(r.impact.suggestions,[{id:"ENT-QUOTE",name:"quotation / supplier offer"}]);
+  assert.equal(r.focus.decisions,undefined);
+  assert.equal(r.executionAuthorized,false);
+  const other="private/quotes/detail.ts";
+  const miss=focusWork({request,targets:[other]},{[other]:""},graph());
+  assert.ok(!miss.impact.suggestions?.some(s=>s.id==="ENT-QUOTE"));
+});

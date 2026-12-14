@@ -1,6 +1,6 @@
 // Local trusted host capabilities. Never expose these mutation methods directly
 // as worker tools. OS/process identity and sandbox setup belong to the launcher.
-import {inspectChange} from "./work-focus.mjs";
+import {inspectChange,withReferences} from "./work-focus.mjs";
 import {briefTask,observeChange} from "./task-continuity.mjs";
 import {openControlStore} from "./control-store.mjs";
 import {validProductAcceptance, observeRetention, observeAcceptanceSources, postAcceptKey, assessPostAccept, reviewedResultUse,
@@ -117,9 +117,10 @@ function workerAllowance(update,state) {
           facts:t.attempts.filter(a=>filled(a.discovery?.fact)).map(a=>factKey(a.discovery.fact))};
       });
     },
-    async reserveBrief(task, readback, route, files) {
+    async reserveBrief(task, readback, route, files, references) {
       const t=structuredClone(task), result=briefTask(t,readback,route);
       if (!result.brief) return result;
+      result.brief = withReferences(result.brief,references);
       const key=hash(t.work), id=randomUUID();
       // A claim covers actual writes and shared transfer identities only.
       // An unknown effect keeps the claim even after a worker disappears.
@@ -1086,7 +1087,7 @@ export async function openControlHost(directory, config, {createReturnSync, obse
 // transport and actual measurements. No worker-supplied command is evaluated.
 async function runChange(host,input,services) {
   const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
-  const {task,observation,graph,sources} = structuredClone(input);
+  const {task,observation,graph,sources,references} = structuredClone(input);
   const {authorize,discover,worker,measure,verify,memory} = services;
   const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
   if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
@@ -1108,7 +1109,7 @@ async function runChange(host,input,services) {
       enrolled = true;
     }
     let grant;
-    try { grant = await host.reserveBrief(task,p.readback,p.route,files); }
+    try { grant = await host.reserveBrief(task,p.readback,p.route,files,references); }
     catch (error) {
       if (error.message==="WORK_OVERLAP") return stop("WORK_OVERLAP",{blockedBy:error.blockedBy,files});
       throw error;

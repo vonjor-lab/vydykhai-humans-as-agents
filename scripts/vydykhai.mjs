@@ -29,7 +29,7 @@ import { parseContextJson, runContextFile } from "./context-run.mjs";
 import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.mjs";
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
-import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
+import { classifyCheckpointReviews, compareResourceInventory, validResourceScope, planHygiene } from "./checkpoint-review.mjs";
 import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
@@ -3594,6 +3594,33 @@ async function reportGuardSetup(target,result,flags){
   }catch(e){console.log('Project Guard: LIMITED (kit installed; '+e.message+')');return true;}
 }
 
+// A trusted owner can import this once from a pinned kit outside the worker
+// tree. Keep the baseline in memory until check(), never in the worker view.
+export async function prepareWork(input, directory=process.cwd(), mode="--focus") {
+  const {checkpoint,observation,inventory,proposal}=input;
+  if (mode==="--hygiene") return planHygiene(checkpoint,observation,inventory,proposal);
+  if (mode!=="--focus") throw Error("UNKNOWN_WORK_MODE");
+  const {focusWork,readScope,inspectChange}=await import("./work-focus.mjs");
+  const root=await realpath(directory), job=structuredClone(input);
+  const scope=job.scope ?? job.targets;
+  const graphAt=async()=>job.graph ? (await readMemoryGraph(path.resolve(root,job.graph))).text : undefined;
+  const refsAt=async()=>job.references!==undefined ? readScope(job.references,root,true) : undefined;
+  const graph=await graphAt(), refs=await refsAt();
+  if (graph!==undefined && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
+    throw Error("MEMORY_GRAPH_INVALID");
+  const files=await readScope(scope,root);
+  const before=job.base ? await readScope(scope,path.resolve(root,job.base)) : files;
+  const result=focusWork(job,files,graph,before,refs);
+  if (result.status==="FOCUS" && !job.base) result.check=async()=>{
+    if (graph!==await graphAt() || (refs && canonicalJson(refs)!==canonicalJson(await refsAt())))
+      return {status:"HELD",reason:"REFRESH_SOURCES",executionAuthorized:false,productAccepted:false};
+    const impact=inspectChange(before,await readScope(scope,root),job.targets);
+    const status=impact.outside.length ? "HELD" : "FOCUS";
+    return {status,impact,executionAuthorized:false,productAccepted:false};
+  };
+  return result;
+}
+
 const readInput=async()=>{
   const chunks=[];let bytes=0;
   for await(const chunk of process.stdin){
@@ -3644,24 +3671,9 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     return;
   }
 
-  if (command === "work" && rest[0] === "--hygiene" && rest.length===1) {
-    const {planHygiene} = await import("./checkpoint-review.mjs");
-    const {checkpoint,observation,inventory,proposal} = await dispatchInput();
-    const result = planHygiene(checkpoint,observation,inventory,proposal);
-    console.log(JSON.stringify(result));
-    if (result.status==="HELD") process.exitCode = 2;
-    return;
-  }
-  if (command === "work" && rest[0] === "--focus") {
-    if (rest.length!==1) throw Error("work --focus takes JSON on stdin");
-    const {focusWork,readScope} = await import("./work-focus.mjs");
-    const input = await dispatchInput();
-    const files = await readScope(input.scope ?? input.targets);
-    const graph = input.graph ? (await readMemoryGraph(input.graph)).text : undefined;
-    if (graph && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
-      throw Error("MEMORY_GRAPH_INVALID");
-    const before = input.base ? await readScope(input.scope ?? input.targets,input.base) : files;
-    const result = focusWork(input,files,graph,before);
+  if (command === "work" && ["--focus","--hygiene"].includes(rest[0])) {
+    if (rest.length!==1) throw Error("work takes JSON on stdin");
+    const result = await prepareWork(await dispatchInput(),process.cwd(),rest[0]);
     console.log(JSON.stringify(result));
     if (result.status==="HELD") process.exitCode = 2;
     return;

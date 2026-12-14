@@ -6,7 +6,7 @@ import {section, tableRows, bulletFields} from "./artifact-markdown.mjs";
 const ids = value => value?.match(/(?:ENT|MEM)-[A-Za-z0-9_-]+/g) || [];
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const matches = (request, alias) => alias && ` ${request} `.includes(` ${alias} `);
-const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" ")
+export const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" ")
   .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|(?:ть|ли|ет|ит|ют|ят)(?:ся|сь)?|[аеиоуыюя])$/, "$1"))
   .map(word => word.replace(/ь$/, ""))
   .filter(word => word.length >= 3));
@@ -100,6 +100,19 @@ function obligationPage(packet, request, scope, cursor, limit) {
     p.page.next = pages[i+1] ? digest + ":" + pages[i+1].page.offset : null;
     if (cursor === (i ? digest + ":" + p.page.offset : "")) return p;
   }
+}
+
+// Navigation only. Exact declared paths may identify a place to investigate
+// when the wording misses. They never select a decision or authorize a read.
+export function locateTargets(content, targets) {
+  const hints=[];
+  for (const [id,kind,name,,location] of rows(content,headings[0],/^ID$/i)) {
+    if (!["MODULE","CAPABILITY"].includes(kind)) continue;
+    const paths=location.split(";").map(s=>s.trim().match(/^(?:implementation|contract):\s*(.+)$/i)?.[1]).filter(Boolean);
+    if (paths.some(p=>targets.some(f=>f===p || (p.endsWith("/") && f.startsWith(p)))))
+      hints.push({id,name});
+  }
+  return hints;
 }
 
 export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope, cursor, impact = false} = {}) {
