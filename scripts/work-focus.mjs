@@ -10,7 +10,7 @@ const named = x=>typeof x==="string" && x.trim().length>0;
 const unique = xs=>Array.isArray(xs) && xs.length && xs.every(named) && new Set(xs).size===xs.length;
 const need = (condition,code)=>{ if (!condition) throw Error(code); };
 const hash = data=>sha256(canonicalJson(data));
-const source = /\.(?:[cm]?[jt]sx?|json)$/i;
+const source = /\.(?:[cm]?[jt]sx?|json|py)$/i;
 const safe = file=>named(file) && !/[\\:\0]/.test(file) &&
   file.split("/").every(p=>p && p!=="." && p!==".." && p!==".git" && p!=="node_modules");
 
@@ -83,35 +83,67 @@ export function inspectChange(before,after,targets) {
   const names = new Set([...Object.keys(before),...Object.keys(after)]);
   const changed = [...names].filter(f=>before[f]!==after[f]).sort();
   const outside = changed.filter(f=>!targets.includes(f));
-  const uses = new Map(), unresolved = new Set();
-  for (const files of [before,after]) for (const [file,body] of Object.entries(files)) {
-    need(safe(file) && typeof body==="string","INVALID_SOURCE_SNAPSHOT");
-    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
-    if (/\b(?:require|import)\s*\(\s*(?![\s'"])/.test(body)) unresolved.add(file);
-    const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']([^"'\r\n]+)["']/g;
-    for (const [,spec] of body.matchAll(imports)) {
-      if (!spec.startsWith(".")) {
-        if (!spec.startsWith("node:")) unresolved.add(file);
+  const uses = new Map(), hints = new Map(), unresolved = new Set();
+  const link=(map,from,to)=>{
+    if (!map.has(from)) map.set(from,new Set());
+    map.get(from).add(to);
+  };
+  // Only relative JS/TS imports enter the normal worker projection.
+  // Named calls and Python module resolution are leads for the owner.
+  for (const files of before===after ? [before] : [before,after]) {
+    const symbols = new Map();
+    const code = Object.entries(files).filter(([file,body])=>{
+      need(safe(file) && typeof body==="string","INVALID_SOURCE_SNAPSHOT");
+      return /\.(?:[cm]?[jt]sx?|py)$/.test(file);
+    });
+    const symbol=(file,id)=>(file.endsWith(".py")?"py:":"js:")+id;
+    for (const [file,body] of code) {
+      const py=file.endsWith(".py");
+      const pattern=py ? /^[ \t]*(?:async[ \t]+)?def[ \t]+(\w{6,})\s*\(/gm : /\bfunction\s+(\w{6,})\s*\(/g;
+      for (const [,id] of body.matchAll(pattern)) link(symbols,symbol(file,id),file);
+      if (py) {
+        for (const [,mod,member] of body.matchAll(/^[ \t]*(?:from\s+([.\w]+)\s+)?import\s+([.\w]+)/gm)) {
+          const name=mod??member, dots=name.match(/^\.+/)?.[0].length??0;
+          const root=dots?path.posix.join(path.posix.dirname(file),"../".repeat(dots-1)):"";
+          const base=path.posix.join(root,name.slice(dots).replaceAll(".","/"));
+          const paths=[base+".py",base+"/__init__.py"];
+          if (mod) paths.push(path.posix.join(base,member+".py"));
+          if (!dots) paths.push(...paths.map(p=>path.posix.join(path.posix.dirname(file),p)));
+          for (const key of paths) if (Object.hasOwn(files,key) && key!==file) link(hints,key,file);
+        }
         continue;
       }
-      const base = path.posix.join(path.posix.dirname(file),spec);
-      const candidates = new Set([base]);
-      for (const suffix of [".ts",".tsx",".js",".jsx",".mjs",".cjs",".mts",".cts",".json"]) {
-        candidates.add(base+suffix);
-        candidates.add(base+"/index"+suffix);
-        candidates.add(base.replace(/\.[cm]?jsx?$/,suffix));
+      if (/\b(?:require|import)\s*\(\s*(?![\s'"])/.test(body)) unresolved.add(file);
+      const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']([^"'\r\n]+)["']/g;
+      for (const [,spec] of body.matchAll(imports)) {
+        if (!spec.startsWith(".")) {
+          if (!spec.startsWith("node:")) unresolved.add(file);
+          continue;
+        }
+        const base = path.posix.join(path.posix.dirname(file),spec);
+        const candidates = new Set([base]);
+        for (const suffix of [".ts",".tsx",".js",".jsx",".mjs",".cjs",".mts",".cts",".json"]) {
+          candidates.add(base+suffix);
+          candidates.add(base+"/index"+suffix);
+          candidates.add(base.replace(/\.[cm]?jsx?$/,suffix));
+        }
+        const hits = [...candidates].filter(name=>Object.hasOwn(files,name));
+        if (hits.length!==1) unresolved.add(file);
+        for (const name of hits) link(uses,name,file);
       }
-      const hits = [...candidates].filter(name=>Object.hasOwn(files,name));
-      if (hits.length!==1) unresolved.add(file);
-      for (const name of hits) {
-        if (!uses.has(name)) uses.set(name,new Set());
-        uses.get(name).add(file);
-      }
+    }
+    for (const [file,body] of code) for (const [,id] of body.matchAll(/\b(\w{6,})\s*\(/g)) {
+      const found=symbols.get(symbol(file,id));
+      if (found?.size===1 && !found.has(file)) link(hints,found.values().next().value,file);
     }
   }
   const touched = new Set(changed.length ? changed : targets);
   for (const name of touched) for (const user of uses.get(name) ?? []) touched.add(user);
   const affected = [...touched].sort();
-  const candidate = hash(affected.map(f=>[f,before[f]??null,after[f]??null]));
-  return {changed,outside,affected,unresolved:[...unresolved].sort(),candidate};
+  const possible = new Set(touched);
+  for (const file of possible) for (const index of [uses,hints])
+    for (const user of index.get(file) ?? []) possible.add(user);
+  const review = [...possible].filter(f=>!touched.has(f)).sort();
+  const candidate = hash([...affected,...review].map(f=>[f,before[f]??null,after[f]??null]));
+  return {changed,outside,affected,unresolved:[...unresolved].sort(),candidate,...(review.length?{review}:{})};
 }
