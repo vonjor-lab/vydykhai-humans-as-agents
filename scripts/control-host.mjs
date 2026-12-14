@@ -1,6 +1,6 @@
 // Local trusted host capabilities. Never expose these mutation methods directly
 // as worker tools. OS/process identity and sandbox setup belong to the launcher.
-import {inspectChange,withReferences} from "./work-focus.mjs";
+import {inspectChange,withReferences,focusWork} from "./work-focus.mjs";
 import {briefTask,observeChange} from "./task-continuity.mjs";
 import {openControlStore} from "./control-store.mjs";
 import {validProductAcceptance, observeRetention, observeAcceptanceSources, postAcceptKey, assessPostAccept, reviewedResultUse,
@@ -120,7 +120,7 @@ function workerAllowance(update,state) {
     async reserveBrief(task, readback, route, files, references) {
       const t=structuredClone(task), result=briefTask(t,readback,route);
       if (!result.brief) return result;
-      result.brief = withReferences(result.brief,references);
+      result.brief = withReferences(result.brief,references,files);
       const key=hash(t.work), id=randomUUID();
       // A claim covers actual writes and shared transfer identities only.
       // An unknown effect keeps the claim even after a worker disappears.
@@ -1097,7 +1097,9 @@ async function runChange(host,input,services) {
   task.assignment = p.assignment;
   const targets = p.readback.surface.files;
   let files = Object.fromEntries(targets.map(f=>[f,sources[f]]));
-  const baseline = inspectChange(sources,sources,targets);
+  const inspect=next=>p.route ? focusWork({request:observation.request,entry:observation.entry,targets},
+    next,graph,sources,references).impact : inspectChange(sources,next,targets);
+  const baseline = inspect(sources);
   if (!p.route && baseline.affected.some(f=>!targets.includes(f)))
     return stop("LOCAL_SCOPE_HAS_CONSUMERS",{impact:baseline});
   if (!targets.every(f=>typeof files[f]==="string")) return stop("MISSING_SOURCE");
@@ -1122,7 +1124,7 @@ async function runChange(host,input,services) {
       draft = tools.close();
       files = draft.files;
       need(usage?.commands>=draft.usage.commands && usage?.readBytes>=draft.usage.readBytes,"WORK_USAGE_INCOMPLETE");
-      impact = inspectChange(sources,{...sources,...files},targets);
+      impact = inspect({...sources,...files});
       if (draft.usage.denied) reason = "DENIED_TOOL";
       else {
         const snapshot = {files,impact};
@@ -1134,8 +1136,9 @@ async function runChange(host,input,services) {
           else if (p.route && graph!==verified.graph) reason = "RECHECK_GRAPH";
           else if (verified.candidate!==impact.candidate || !filled(verified.evidence) ||
               verified.passed!==true || !Array.isArray(verified.checked) ||
-              !impact.affected.every(f=>verified.checked.includes(f)) ||
-              (impact.unresolved.length && !filled(verified.resolution))) reason = "VERIFY_AFFECTED_PATHS";
+              ![...impact.affected,...(impact.memory?.checks??[])].every(f=>verified.checked.includes(f)) ||
+              ((impact.unresolved.length || impact.duplicates || impact.memory?.unreached?.length ||
+                impact.memory?.unavailable?.some(l=>l.role==="check")) && !filled(verified.resolution))) reason = "VERIFY_AFFECTED_PATHS";
         } else if (result.status!=="DIFFERENCE") reason = result.reason;
       }
     } catch (error) {

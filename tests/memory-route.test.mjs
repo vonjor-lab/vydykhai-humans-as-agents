@@ -1600,3 +1600,21 @@ test("A10 graph and physical links can disagree in a valid connected graph",()=>
   assert.equal(ambiguous.focus.decisions,undefined);
   assert.equal(ambiguous.impact.memory.receivers,undefined);
 });
+
+test("A10 a new downstream dependency on disk reopens the graph comparison after preparation",async t=>{
+  const {prepareWork}=await import("../scripts/vydykhai.mjs");
+  const dir=await mkdtemp(path.join(tmpdir(),"recheck-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await mkdir(path.join(dir,"private/quote"),{recursive:true});
+  await mkdir(path.join(dir,"private/inventory"),{recursive:true});
+  await writeFile(path.join(dir,"graph.md"),graph());
+  await writeFile(path.join(dir,mappedJob.targets[0]),"export const cents=0;");
+  const job=await prepareWork({...mappedJob,scope:["private"],graph:"graph.md"},dir);
+  assert.deepEqual(job.impact.memory.unreached,[]);
+  await writeFile(path.join(dir,"private/inventory/new.ts"),"import '../quote/rate'");
+  const checked=await job.check();
+  assert.equal(checked.status,"HELD");
+  assert.deepEqual(checked.impact.memory.unreached,["private/inventory/new.ts"]);
+  assert.deepEqual(checked.impact.outside,["private/inventory/new.ts"]);
+  assert.equal(checked.productAccepted,false);
+});
