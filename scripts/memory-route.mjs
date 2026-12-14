@@ -72,7 +72,7 @@ function parseNodes(content) {
       const [heading, ...lines] = record.split(/\r?\n/);
       const {fields, duplicates} = bulletFields(lines);
       const [type, status] = (fields.get("Type / status") || "").split(/\s*\/\s*/);
-      return {id: heading.match(/^(MEM-[A-Za-z0-9_-]+)/)?.[1], type, status, fields, duplicates,
+      return {id: heading.match(/^(MEM-[A-Za-z0-9_-]+)/)?.[1], type:type.toUpperCase(), status, fields, duplicates,
         about:ids(fields.get("About")), relations:parseRelations(fields)};
     });
 }
@@ -539,6 +539,51 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     return Buffer.byteLength(JSON.stringify(preview)) <= maxBytes ? preview : refused;
   }
   return result;
+}
+
+// Owner-only comparison against independently listed expectations. Never return
+// graph prose, request text, locators, credentials or command lines in this report.
+export function auditMemory(content, input) {
+  const blocked={...base,status:"BLOCKED",code:"INVALID_AUDIT_INPUT"};
+  if (!content.includes("<!-- vydykhai:project-memory-graph v4 -->") ||
+      !Array.isArray(input?.checks) || !input.checks.length || input.checks.length>32 ||
+      Object.keys(input).some(k=>k!=="checks")) return blocked;
+  const nodes=parseNodes(content);
+  const anchors=new Set(rows(content,headings[0],/^ID$/i).map(a=>a[0]));
+  const known=new Set([...anchors,...nodes.map(n=>n.id)]);
+  const pointers=nodes.filter(n=>n.type==="POINTER" && current(n));
+  const links=new Set(rows(content,headings[1],/^From$/i).map(r=>r.slice(0,3).join("|")));
+  const reports=[];
+  for (const check of input.checks) {
+    if (!check || typeof check.request!=="string" || !check.request.trim() ||
+        Object.keys(check).some(k=>!["request","required","access","transfers"].includes(k))) return blocked;
+    const {required=[],access=[],transfers=[]}=check;
+    const id=s=>typeof s==="string" && /^ENT-[A-Za-z0-9_-]{1,100}$/.test(s);
+    if (![required,access,transfers].every(Array.isArray) || !(required.length+access.length+transfers.length) ||
+        !required.every(x=>id(x) || (typeof x==="string" && /^MEM-[A-Za-z0-9_-]{1,100}$/.test(x))) ||
+        !access.every(id) || !transfers.every(t=>Array.isArray(t) && t.length===3 && t.every(id))) return blocked;
+    const route=deriveMemoryRoute(content,check.request,{impact:true});
+    const selected=new Set([...(route.anchors??[]).map(a=>a.id),...(route.items??[]).map(n=>n.id)]);
+    const expected=[...new Set([...required,...transfers.flat()])];
+    const missing=expected.filter(x=>!known.has(x));
+    const missed=expected.filter(x=>known.has(x) && !selected.has(x));
+    const broken=transfers.filter(([producer,data,consumer])=>
+      !links.has([producer,"produces",data].join("|")) || !links.has([consumer,"consumes",data].join("|")));
+    const affected=new Set(route.impact?.required);
+    const offRoute=transfers.filter(t=>!t.every(id=>affected.has(id)));
+    const accessReview=access.map(anchor=>{
+      const found=pointers.filter(n=>n.about.includes(anchor));
+      const state=!found.length?"MISSING_POINTER":found.length>1?"SELECT_ENVIRONMENT":
+        found[0].status!=="ACTIVE"?"RECONCILE_POINTER":!selected.has(found[0].id)?"RETRIEVAL_MISS":"RECHECK_ACCESS";
+      return {anchor,state,nodes:found.map(n=>n.id)};
+    });
+    reports.push({index:reports.length,recall:route.reason??route.code??route.status,
+      missing,missed,broken,offRoute,accessReview});
+  }
+  const gaps=reports.some(r=>r.recall!=="RECALL_CANDIDATE" || r.missing.length ||
+    r.missed.length || r.broken.length || r.offRoute.length || r.accessReview.length);
+  return {...base,status:gaps?"NEEDS_DISCOVERY":"EXPECTED_LINKS_FOUND",
+    graphSha256:createHash("sha256").update(content).digest("hex"),checks:reports};
 }
 
 export async function memoryRecallCommand(args, {validateGraph, manifest}) {

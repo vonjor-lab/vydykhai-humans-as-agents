@@ -146,6 +146,8 @@ export function planHygiene(checkpoint, observation) {
   }
   const plan = Array.from(rows.values(),r=>{
     const action = (next,rollback)=>({id:r.id,owner:r.owner,next,rollback});
+    // Stable access dependencies outlive the thread, even with no live session.
+    if (r.id.startsWith("runtime:access:")) return action(r.state==="absent"?"VERIFY_ACCESS":"KEEP");
     if (r.state==="absent") return action("ABSENT");
     if (r.id.startsWith("archive:") || referenced.has(r.id) || r.active!==false) return action("KEEP");
     if (r.unique!==false) return action("PRESERVE_AND_REVIEW");

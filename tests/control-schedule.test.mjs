@@ -98,7 +98,9 @@ test('persisted events wake the same schedule promptly; pause and active work su
     assert.equal(pending.status,'PENDING');
     await requestScheduledObservation(x.options);
     const done=await waitControlObservation({descriptorFile:x.options.descriptorFile,waitMs:10000});
-    assert.equal(done.status,'OBSERVED');assert.equal(done.receipt.calls,0);
+    if(done.status!=='OBSERVED') assert.fail(JSON.stringify({status:done.status,reason:done.reason,
+      elapsedMs:Date.now()-started,...await checkpointEvidence(x.root,(await controlSchedulePlan(x.options)).target)}));
+    assert.equal(done.receipt.calls,0);
     assert.ok(Date.now()-started<15000);
     assert.equal((await requestScheduledObservation(x.options,{directory:'/wrong',config:x.profile.config})).reason,'CONTROL_EVENT_HOST_MISMATCH');
     await x.service.host.pause(true);
@@ -223,12 +225,32 @@ async function waitFile(file, target = null) {
   for(let i=0;i<100;i++) {
     try {await lstat(file);return;} catch(e) {if(e.code!=="ENOENT")throw e;await sleep(100);}
   }
-  const root = path.dirname(file), observed = target ? await nativeCtl(["print",target]) : null;
-  const evidence = {};
-  for (const name of ["observer.lease","observer-latest.json","observer-error.log","observer-output.log"])
-    evidence[name] = await readFile(path.join(root,name),"utf8").catch(e=>e.code);
-  assert.fail(`Missing disposable checkpoint: ${JSON.stringify({file,target,observed,evidence})}`);
+  assert.fail("Missing disposable checkpoint: "+JSON.stringify({
+    file:path.basename(file),...await checkpointEvidence(path.dirname(file),target)}));
 }
+// Keep the deadlines. Distinguish no launch, in-flight work and delayed output
+// without dumping process environments, receipts or raw logs into CI.
+async function checkpointEvidence(root,target) {
+  const state={};
+  if(target) {
+    const observed=await nativeCtl(["print",target]);
+    state.launchctl=observed.code;
+    state.running=/^\s*pid = \d+/m.test(observed.output);
+  }
+  for(const name of ["observer.lease","observer-latest.json","observer-error.log","observer-output.log"]) {
+    state[name]=await lstat(path.join(root,name)).then(f=>({bytes:f.size,ageMs:Math.round(Date.now()-f.mtimeMs)}),e=>e.code);
+  }
+  return state;
+}
+test("Integration checkpoint diagnostics omit private log and receipt contents",async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),"checkpoint-info-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(path.join(dir,"observer-error.log"),"private-canary");
+  const info=await checkpointEvidence(dir,null);
+  assert.equal(info["observer.lease"],"ENOENT");
+  assert.equal(info["observer-error.log"].bytes,14);
+  assert.doesNotMatch(JSON.stringify(info),/private-canary/);
+});
 test("owned removal can stop an idle post-tick PID, but never crosses a retained dispatch lease",darwin,async()=>{
   const x=await fixture("SESSION",true);let plan;
   try {

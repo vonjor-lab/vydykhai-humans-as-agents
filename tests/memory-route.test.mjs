@@ -1598,3 +1598,49 @@ test("A8 Final validates a directed handoff against the independent public cases
   assert.equal(run(undefined,assignment.outcomes).reason,"RESTORE_GRAPH");
   assert.equal(run(g,[]).reason,"CHECK_RECEIVERS");
 });
+
+test("Integration audits public transfers and recovers access references without disclosing their fields",async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"access-recall-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const cli=path.resolve(import.meta.dirname,"../scripts/vydykhai.mjs");
+  const file=path.join(dir,"graph.md");
+  const pointer="service owner | vault:reader-demo | test read | check identity | prior receipt | recheck on return";
+  const record=node("MEM-READ","POINTER","ENT-QUOTE","Read through owner",{"Protected pointer (POINTER only)":pointer});
+  const g=graph([record]);
+  const check={request:"quotation",required:["MEM-RATE"],transfers:[["ENT-QUOTE","ENT-DATA","ENT-DOWNSTREAM"]]};
+  const run=(input,filename=file)=>{
+    const p=spawnSync(process.execPath,[cli,"memory-recall","--audit","--graph",filename],
+      {cwd:dir,input:typeof input==="string"?input:JSON.stringify({checks:[input]}),encoding:"utf8"});
+    assert.doesNotMatch(p.stdout+p.stderr,/reader-demo|private-canary|prior receipt|Read through owner/);
+    const r=JSON.parse(p.stdout);
+    assert.equal(r.admission,"NOT_GRANTED");
+    assert.equal(p.status,r.status==="BLOCKED"?1:r.status==="NEEDS_DISCOVERY"?2:0);
+    return r;
+  };
+  await writeFile(file,graph());
+  assert.equal(run(check).status,"EXPECTED_LINKS_FOUND");
+  const access={...check,access:["ENT-QUOTE"]};
+  assert.equal(run(access).checks[0].accessReview[0].state,"MISSING_POINTER");
+  await writeFile(file,graph().replace("ENT-DOWNSTREAM | consumes | ENT-DATA","ENT-DOWNSTREAM | serves | ENT-GOAL"));
+  assert.deepEqual(run(check).checks[0].broken,check.transfers);
+  await writeFile(file,g);
+  const packed=await packMemoryGraph(file,path.join(dir,"packed"),4096);
+  const r=run(access,packed.path);
+  assert.deepEqual(r,run(access));
+  assert.equal(r.status,"NEEDS_DISCOVERY");
+  assert.deepEqual(r.checks[0].accessReview,[{anchor:"ENT-QUOTE",nodes:["MEM-READ"],state:"RECHECK_ACCESS"}]);
+  assert.equal(run({...access,request:"unknown-probe"}).checks[0].accessReview[0].state,"RETRIEVAL_MISS");
+  assert.deepEqual(run({...check,required:["MEM-MISSING"]}).checks[0].missing,["MEM-MISSING"]);
+  await writeFile(file,g.replace("POINTER / ACTIVE","pointer / ACTIVE"));
+  assert.equal(run(access).status,"NEEDS_DISCOVERY");
+  await writeFile(file,graph([record,record.replaceAll("MEM-READ","MEM-OTHER")]));
+  assert.equal(run(access).checks[0].accessReview[0].state,"SELECT_ENVIRONMENT");
+  for (const value of ["password=private-canary","https://user:private-canary@invalid.test","unknown","a | | b"]) {
+    await writeFile(file,g.replace("vault:reader-demo",value));
+    assert.equal(run(access).code,"MEMORY_GRAPH_INVALID");
+  }
+  await writeFile(file,g);
+  assert.equal(run('{"private-canary"').status,"BLOCKED");
+  assert.equal(run({request:"private-canary"}).status,"BLOCKED");
+  assert.equal(await readFile(file,"utf8"),g);
+});

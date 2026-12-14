@@ -95,6 +95,7 @@ Usage:
   node scripts/vydykhai.mjs memory-storage plan --input <current-graph> --candidate <next-graph> --limit <number|unknown> --unit <utf8-bytes|unicode-points|utf16-units>
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
   node scripts/vydykhai.mjs action-receipt --input <task-disposition.json> [--brief] [--graph <current-graph>] [--receipt <independent-evidence.json>]
+  node scripts/vydykhai.mjs memory-recall --audit --graph <graph-or-storage-manifest>  # JSON checks on stdin
   node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
@@ -3094,10 +3095,15 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
         issues.push(`${label}: ${id} commitment lacks a return or close condition`);
       }
     }
-    if (effectiveVersion >= 4 && type === "POINTER") {
+    if (effectiveVersion >= 4 && type.toUpperCase() === "POINTER") {
       const pointer = fields.get("Protected pointer (POINTER only)");
-      const parts = pointer?.split(/\s*\|\s*/).filter((value) => present(value)) || [];
-      if (parts.length !== manifest.memoryPolicy.protectedPointerRequiredFields.length) {
+      // Catch common pasted credentials before a locator can be projected.
+      // This is a guardrail, not proof that arbitrary prose is safe.
+      if (/(?:-----BEGIN [^|]*PRIVATE KEY|\bBearer\s+\S+|:\/\/[^/\s|]*@|(?:password|passwd|secret|token|signature|api[_-]?key)\s*=)/i.test(pointer??""))
+        issues.push(`${label}: ${id} unsafe protected pointer, replace with an opaque reference`);
+      const parts = pointer?.split(/\s*\|\s*/) || [];
+      if (parts.length !== manifest.memoryPolicy.protectedPointerRequiredFields.length ||
+          parts.some(value=>!present(value) || /^(none|tbd|unknown)$/i.test(value))) {
         issues.push(`${label}: ${id} protected pointer must contain ${manifest.memoryPolicy.protectedPointerRequiredFields.length} complete fields`);
       }
     }
@@ -3686,7 +3692,21 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     return;
   }
   if (command === "memory-recall") {
-    const { memoryRecallCommand } = await import("./memory-route.mjs");
+    const { memoryRecallCommand, auditMemory } = await import("./memory-route.mjs");
+    if (rest[0]==="--audit") {
+      let result={status:"BLOCKED",code:"INVALID_AUDIT_INPUT",admission:"NOT_GRANTED"};
+      try {
+        if (rest.length===3 && rest[1]==="--graph") {
+          const content=(await readMemoryGraph(rest[2])).text;
+          const issues=validateMemoryGraph(content,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true});
+          if (issues.length) result.code="MEMORY_GRAPH_INVALID";
+          else result=auditMemory(content,await dispatchInput());
+        }
+      } catch { /* Do not echo malformed JSON or private source paths. */ }
+      console.log(JSON.stringify(result));
+      process.exitCode=result.status==="BLOCKED"?1:result.status==="NEEDS_DISCOVERY"?2:0;
+      return;
+    }
     const result = await memoryRecallCommand(rest, {validateGraph: validateMemoryGraph,
       manifest: await loadManifest(SCRIPT_ROOT)});
     console.log(JSON.stringify(result));

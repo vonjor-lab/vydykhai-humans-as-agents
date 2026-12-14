@@ -229,3 +229,34 @@ test("A8 Final fresh owner review includes a possible receiver absent from decla
   assert.deepEqual(r.impact.review,["other.ts"]);
   assert.equal(r.productAccepted,false);
 });
+
+test("Integration cleanup keeps an access route without an active session and detects loss",()=>{
+  const digest="0".repeat(64),id="runtime:access:demo";
+  const rows=[id,"archive:backup"].map(id=>({id,state:"present",owner:"dev",purpose:"fixture",
+    evidence:"observed",active:false,unique:false,uses:[],digest,rollback:"archive:backup"}));
+  Object.assign(rows[1],{restored:digest,independent:true,restoreEvidence:"read back"});
+  const cp={receiptId:"cp",resources:{phase:"run",ids:rows.map(r=>r.id)}};
+  const run=()=>planHygiene(cp,{receipt:"cp",phase:"run",rows,evidence:"inventory"});
+  assert.equal(run().plan[0].next,"KEEP");
+  rows[0].state="absent";
+  assert.equal(run().plan[0].next,"VERIFY_ACCESS");
+  assert.equal(run().executionAuthorized,false);
+});
+
+test("Integration host refuses an omitted JSON input then checks a fresh complete snapshot",async t=>{
+  for (const complete of [false,true]) {
+    const {host,job,services,usage}=await fixture(t);
+    const check="checks/accepted.cjs", source="require('../examples.json')";
+    job.observation.registry.files=[check];
+    job.sources={[check]:"old",...(complete?{"examples.json":"{}"}:{})};
+    services.worker=async(_,send)=>{
+      await send({op:"edit",file:check,before:"old",after:source});
+      return usage;
+    };
+    services.measure=async(q,{files})=>({actual:files[check]===source?"right":"wrong",evidence:"draft readback"});
+    const result=await host.runChange(job,services);
+    assert.deepEqual(result.impact.unresolved,complete?[]:[check]);
+    assert.equal(result.productAccepted,complete);
+    if(!complete)assert.equal(result.reason,"VERIFY_AFFECTED_PATHS");
+  }
+});
