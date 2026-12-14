@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A9 unifies the two work previews behind a reusable owner API. Keep inventory keys in worker plans, verify proposed sources and separate original from recovery copy. Optional evidence fits the existing brief. Recheck actual changes and source drift. Rebrief changed work at a safe checkpoint. Retain all authority and adoption gates.
+
 A8 adds optional scope and hygiene checks to work. One host call can now prepare, reserve, retry and check a fresh draft. Reuse examples by decision, verify physical consumers and retain recovery copies. Compact allowance history is opt-in for isolated journals. Reconcile existing work at a safe checkpoint. Retain all authority and adoption gates.
 
 A7 adds a host path for fresh assignments. Reconcile actual registrations with graph and public examples, reuse unchanged preparation, project common rules once and replay all cases on the candidate. A bounded draft keeps shell access outside the worker tool set. Rebrief affected work at a safe checkpoint. Retain all authority and adoption gates.

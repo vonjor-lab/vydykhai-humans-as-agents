@@ -12,19 +12,19 @@ Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do n
 
 Scale through reusable contract-bound modules. Agree new/changed boundaries with the human. Consume fixed accepted releases through public contracts and obligations, including cheap preparation. Respect declared paths and do not claim arbitrary native reads/edits are sandboxed.
 
-For cross-module changes use `memory-recall --impact`. Trace public fields to receivers and back. Check changed and removed links. Reuse existing rules. Check public cases, controls and shared rules against live registrations, brief and graph. Allow missing optional data. CONSULT at unknown boundaries. Use only permitted commands and paths.
+Keep project names. Reuse rules. For cross-module changes use `memory-recall --impact`. Trace public fields both ways including removed links. Verify cases, controls and shared rules against registrations, brief and graph. Allow missing optional data. CONSULT at unknown boundaries. Use only permitted commands and paths.
 
 ### Ownership And Continuation
 
 Orchestrators coordinate. Reuse one executor. At dispatch/resume verify authority, context, model and Return per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`.
 
-For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. Keep passing work. Target the first public mismatch within caps. Repeats need new evidence. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
+For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. Keep passing work. Fix the first public mismatch. Repeats need new evidence. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
 
 At checkpoint, blocker or result the task uses the canonical writer and authorized outbox per `docs/workflows/task-context-handoff-template.md#return-authorization`. Use one single accepted notification owner, never parallel Guard delivery. Receiver applies once and does not rewrite producer evidence. Use events or bounded waits per `docs/workflows/production-continuation.md#terminal-delivery-before-turn-release`. Quiet unchanged waits create no model call or user message.
 
 ### Proof And Retention
 
-Prove each outcome and refusal independently at the consumer. Even good finite tests do not prove all inputs. Retain findings and project-health obligations beyond task completion. Update affected contracts and graph through owners. Preserve approval and deployment limits.
+Prove each outcome and refusal independently at the consumer. Passing finite tests do not prove all inputs. Retain findings and project-health obligations beyond task completion. Update affected contracts and graph through owners. Preserve approval and deployment limits.
 
 ### Event Routes
 
