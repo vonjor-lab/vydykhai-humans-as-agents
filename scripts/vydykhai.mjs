@@ -2856,6 +2856,37 @@ export function acceptChange(task, graph, proof, memory) {
   return {...verdict,learned};
 }
 
+// The independent verifier can nominate one actually exercised test. Only
+// propose an edit to an existing accepted receiver. Never execute graph paths.
+const checkPath=file=>typeof file==="string" && /^[\p{L}\p{N}_@./ -]{1,240}$/u.test(file) &&
+  file.trim()===file && file.split("/").every(part=>part && ![".","..",".git","node_modules"].includes(part));
+
+export function proposeCheck(task,graph,proof,impact,verified) {
+  const gap={status:"UNVERIFIED",reason:"review receiver, test and observed revision",executionAuthorized:false};
+  const {anchor,path:file,evidence}=verified?.exercised??{};
+  if (!task?.assignment?.impact || !impact?.candidate || verified?.candidate!==impact.candidate ||
+      verified.graph!==graph || verified.passed!==true || verified.evidence!==task.acceptanceEvidence ||
+      !Array.isArray(verified.checked) || !verified.checked.includes(file) ||
+      !impact.tests?.includes(file) || !/^ENT-[A-Za-z0-9_-]+$/.test(anchor) ||
+      !checkPath(file) ||
+      typeof evidence!=="string" || !/^[\p{L}\p{N}_:./@ -]{1,120}$/u.test(evidence) || !evidence.trim() ||
+      !proof?.surface?.groups?.some(g=>g.consumers.includes(anchor)) ||
+      !acceptChange(task,graph,proof).productAccepted) return gap;
+  const lines=section(graph,"## Anchor Index",["## Entity Routes"]).split("\n");
+  const matches=lines.filter(line=>line.startsWith("| "+anchor+" | "));
+  if (matches.length!==1) return gap;
+  const before=matches[0], row=tableRows(before,/^ID$/i)[0];
+  if (row?.length!==6 || before!=="| "+row.join(" | ")+" |") return gap;
+  if (row[4].split(";").some(s=>s.trim()==="check: "+file)) return {status:"NO_CHANGE"};
+  row[4]+="; check: "+file;
+  row[5]+=" + "+evidence;
+  const after="| "+row.join(" | ")+" |";
+  const pin=task.assignment.impact;
+  const replay=deriveMemoryRoute(graph.replace(before,()=>after),pin.request,{impact:true,scope:pin.scope??undefined});
+  if (replay.status!=="RECALL_CANDIDATE" || !replay.impact.required.includes(anchor)) return gap;
+  return {status:"PROPOSED",graphSha256:pin.graphSha256,before,after,executionAuthorized:false};
+}
+
 // Refine an existing decision in the graph. The proposal has no write power.
 // Only the owner can approve it, revalidate the graph and rerun recall.
 export function proposeLesson(task,graph,proof,{id,apply,because,verify}={}) {
@@ -2955,13 +2986,14 @@ export function prepareImpact(task, graph, readback) {
 
 // Propose a single edit to the current anchor. No parallel alias store and
 // no automatic publication. Only a proven cold miss can teach a new name.
-export function proposeAlias(task, graph, proof) {
-  const pin = task?.assignment?.impact, alias = pin?.request;
+export function proposeAlias(task, graph, proof, phrase) {
+  const pin = task?.assignment?.impact, alias = phrase ?? pin?.request;
   const gap = {status:"UNVERIFIED",owner:task?.owner,reason:"check acceptance, source and unique alias"};
   if (task?.action !== "accept" || !Array.isArray(pin?.scope) || pin.scope.length !== 1 ||
       pin.scope[0] !== proof?.entry || !/^[\p{L}\p{N}][\p{L}\p{N} -]{1,63}$/u.test(alias) ||
+      !pin.request?.includes(alias) || deriveMemoryRoute(graph,pin.request,{impact:true}).reason!=="NO_ANCHOR_MATCH" ||
       deriveMemoryRoute(graph,alias,{impact:true}).reason !== "NO_ANCHOR_MATCH") return gap;
-  const route=deriveMemoryRoute(graph,alias,{scope:pin.scope,impact:true});
+  const route=deriveMemoryRoute(graph,pin.request,{scope:pin.scope,impact:true});
   if (!evaluateTaskDisposition(task,proof,route).productAccepted) return gap;
   const anchor=route.anchors.find(a=>a.id===proof.entry);
   const source=task.acceptanceEvidence;
@@ -2971,9 +3003,11 @@ export function proposeAlias(task, graph, proof) {
   if (found.length!==1 || !found[0].endsWith(" |")) return gap;
   const before=found[0], after=prefix.slice(0,-2)+" / "+alias+" |"+before.slice(prefix.length,-2)+" + "+source+" |";
   lines[lines.indexOf(before)]=after;
-  const warmed=deriveMemoryRoute(lines.join("\n"),alias,{impact:true});
-  if (warmed.status!=="RECALL_CANDIDATE" || JSON.stringify(warmed.impact.required)!==JSON.stringify(route.impact.required) ||
-      JSON.stringify(warmed.roots)!==JSON.stringify(route.roots)) return gap;
+  for (const query of new Set([alias,pin.request])) {
+    const warmed=deriveMemoryRoute(lines.join("\n"),query,{impact:true});
+    if (warmed.status!=="RECALL_CANDIDATE" || JSON.stringify(warmed.impact.required)!==JSON.stringify(route.impact.required) ||
+        JSON.stringify(warmed.roots)!==JSON.stringify(route.roots)) return gap;
+  }
   return {status:"PROPOSED",graphSha256:pin.graphSha256,before,after};
 }
 
@@ -3039,7 +3073,13 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
       issues.push(`${label}: unknown anchor kind ${row[1]}`);
     }
     anchorKinds.set(row[0], row[1]?.toLowerCase());
-    if (effectiveVersion >= 4) anchorDocs.set(row[0], row[4]);
+    if (effectiveVersion >= 4) {
+      const fields=(row[4]??"").split(";").map(field=>field.trim());
+      const checks=fields.filter(field=>/^check:/i.test(field)).map(field=>field.slice(6).trim());
+      if (checks.some(file=>!checkPath(file)) || new Set(checks).size!==checks.length)
+        issues.push(`${label}: invalid or duplicate check path on ${row[0]}`);
+      anchorDocs.set(row[0],fields.filter(field=>!/^check:/i.test(field)).join("; "));
+    }
   }
   if (effectiveVersion >= 4) {
     const duplicateNames = duplicateValues(anchorRows.map((row) => row[2]?.trim().toLowerCase()).filter(Boolean));

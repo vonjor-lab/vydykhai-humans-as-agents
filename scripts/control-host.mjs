@@ -1086,7 +1086,7 @@ export async function openControlHost(directory, config, {createReturnSync, obse
 // One protected entry for a fresh assignment. The launcher owns isolated
 // transport and actual measurements. No worker-supplied command is evaluated.
 async function runChange(host,input,services) {
-  const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
+  const {prepareChange,acceptChange,traceChange,proposeCheck} = await import("./vydykhai.mjs");
   const {task,observation,graph,sources,references} = structuredClone(input);
   const {authorize,discover,worker,measure,verify,memory} = services;
   const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
@@ -1171,6 +1171,8 @@ async function runChange(host,input,services) {
         return stop("CURRENT_AUTHORITY_REQUIRED",{files,impact});
       const proof={...verified.reviewReadback,...result.proof,changed:impact.changed};
       const verdict=acceptChange(task,graph,proof,memory);
+      if (verdict.productAccepted && verified.exercised)
+        verdict.proposal=proposeCheck(task,graph,proof,impact,verified);
       return {...verdict,task,files,impact,proof,reused:p.reused,published:false};
     }
     const diff = checks[0];

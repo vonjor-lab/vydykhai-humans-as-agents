@@ -1618,3 +1618,76 @@ test("A10 a new downstream dependency on disk reopens the graph comparison after
   assert.deepEqual(checked.impact.outside,["private/inventory/new.ts"]);
   assert.equal(checked.productAccepted,false);
 });
+
+test("A10 one accepted consumer check returns to the next task and cannot be silently skipped",async t=>{
+  const {openControlHost}=await import("../scripts/control-host.mjs");
+  const {proposeCheck}=await import("../scripts/vydykhai.mjs");
+  const file="tests/total.test.ts", anchor="ENT-DOWNSTREAM";
+  async function run(g,connected,checked) {
+    const dir=await realpath(await mkdtemp(path.join(tmpdir(),"roundtrip-")));
+    t.after(()=>rm(dir,{recursive:true,force:true}));
+    const host=await openControlHost(dir,{workspace:"lab",owner:"manager",executor:"owner",reviewer:"reviewer",policy:"1".repeat(64)},{});
+    await host.initialize();
+    const {task,contract,observation}=change();
+    task.budget.bounds=Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:1000,spent:10,next:k==="tokens"?100:900}]));
+    const {groups,...registry}=observation.surface;
+    const {producer,input,consumers}=groups[0];
+    registry.modules=[{id:producer,outputs:[{input,consumers,shared:true,sources:["spec"]}]},{id:anchor,outputs:[]}];
+    delete observation.surface;
+    Object.assign(observation,{registry,roots:[producer]});
+    const sources={"label.mjs":"copy",[file]:connected?"import '../label.mjs'":"test('integration')"};
+    let verified;
+    const r=await host.runChange({task,graph:g,observation,sources},{
+      authorize:async()=>true,discover:async()=>contract,
+      worker:async(brief,send)=>{
+        await send({op:"edit",file:"label.mjs",before:"copy",after:"shared"});
+        return {commands:2,readBytes:300,tokens:10,ms:20};
+      },
+      measure:async({given,consumer})=>({actual:consumer+":"+(given==="zero"?"0":"-"),evidence:"fresh run"}),
+      verify:async({impact})=>verified={registry,graph:g,passed:true,checked,candidate:impact.candidate,evidence:"run",
+        exercised:{anchor,path:file,evidence:"public-run-1"}}
+    });
+    return {r,verified,sources};
+  }
+  const g=graph(), {r,verified,sources}=await run(g,true,["label.mjs",file]);
+  assert.ok(r.productAccepted,r.reason);
+  assert.equal(r.proposal.status,"PROPOSED");
+  const next=g.replace(r.proposal.before,r.proposal.after);
+  assert.deepEqual(validateMemoryGraph(next,manifest,{inspectionOnly:true}),[]);
+  const discovered=focusWork({request:"supplier offer",targets:["label.mjs"]},sources,next);
+  assert.deepEqual(discovered.focus.checks,[file]);
+  assert.equal(proposeCheck(r.task,g,r.proof,r.impact,{...verified,candidate:"old"}).status,"UNVERIFIED");
+  assert.equal(proposeCheck(r.task,g,r.proof,r.impact,{...verified,checked:[]}).status,"UNVERIFIED");
+  assert.equal((await run(next,false,["label.mjs"])).r.reason,"VERIFY_AFFECTED_PATHS");
+  assert.ok((await run(next,false,["label.mjs",file])).r.productAccepted);
+});
+
+test("A10 one short name from a long accepted request reaches a new unprompted request",async()=>{
+  const {proposeAlias}=await import("../scripts/vydykhai.mjs");
+  const {task,observation,g,prepare}=change();
+  observation.entry="ENT-QUOTE";
+  observation.request="Please update the commercial proposal for tomorrow and leave previous reports unchanged.";
+  const p=await prepare();
+  assert.equal(p.status,"PROPOSED",p.reason);
+  const {done,proof}=finishChange(task,p);
+  assert.equal(proposeAlias(done,g,proof,"invented term").status,"UNVERIFIED");
+  const edit=proposeAlias(done,g,proof,"commercial proposal");
+  assert.equal(edit.status,"PROPOSED",edit.reason);
+  const next=g.replace(edit.before,edit.after);
+  assert.deepEqual(validateMemoryGraph(next,manifest,{inspectionOnly:true}),[]);
+  const fresh=deriveMemoryRoute(next,"Revise my commercial proposal for Monday",{impact:true});
+  assert.deepEqual(fresh.roots,["ENT-QUOTE"]);
+  assert.ok(fresh.impact.required.includes("ENT-DOWNSTREAM"));
+});
+
+test("A10 trace the retained journey back to its own goal and distinguish a sibling",()=>{
+  const g=addRoutes(impactGraph(),[["ENT-HISTORY","serves","ENT-GOAL"]]);
+  const r=focusWork(mappedJob,{...fileSet,"private/ARCHIVE/report.ts":"import '../invoice/view'"},g);
+  assert.deepEqual(r.impact.memory.scenarios,["ENT-HISTORY"]);
+  assert.ok(r.impact.memory.receivers.includes("ENT-ARCHIVE"));
+  assert.ok(!r.impact.memory.missingPurpose.includes("ENT-ARCHIVE"));
+  assert.ok(!JSON.stringify(r.impact.memory).includes("ENT-SIDE"));
+  assert.ok(r.focus.decisions.some(d=>d.id==="MEM-HISTORY"));
+  assert.ok(validateMemoryGraph(mappedGraph().replace("tests/bill.test.ts","../elsewhere.ts"),manifest,
+    {inspectionOnly:true}).some(x=>x.includes("invalid or duplicate check")));
+});
