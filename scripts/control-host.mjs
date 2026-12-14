@@ -65,8 +65,8 @@ function draftTools(task,proof,files,current) {
     if (op==="read" && exactKeys(req,["op","file"]) && draft.has(file))
       result = {text:draft.get(file)};
     else if (op==="changes" && exactKeys(req,["op"])) result = {changed:changes()};
-    else if (op==="case" && exactKeys(req,["op","input","consumer"])) {
-      const row = task.assignment.outcomes.find(o=>o.input===req.input && o.consumer===req.consumer);
+    else if (op==="case" && exactKeys(req,["op","producer","input","index"]) && Number.isSafeInteger(req.index)) {
+      const row = task.assignment.outcomes.filter(o=>o.producer===req.producer && o.input===req.input)[req.index];
       if (row) result = structuredClone(row);
     } else if (op==="edit" && task.routing.operation==="implement" && draft.has(file) &&
         exactKeys(req,["op","file","before","after"]) && typeof req.before==="string" &&
@@ -81,7 +81,7 @@ function draftTools(task,proof,files,current) {
       usage.denied++;
       result = {error:"outside assigned tools or scope"};
     }
-    usage.readBytes += bytes(req)+bytes(result);
+    usage.readBytes += bytes(req ?? null)+bytes(result);
     need(usage.readBytes <= caps.readBytes.next,"WORK_DRAFT_LIMIT");
     if (edit!==undefined) draft.set(file,edit);
     return result;

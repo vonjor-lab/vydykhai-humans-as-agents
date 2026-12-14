@@ -1284,6 +1284,8 @@ function change(n=1) {
 function finishChange(task,p) {
   const done = {...task,assignment:structuredClone(p.assignment),action:"accept",acceptanceEvidence:"verified"};
   delete done.routing;
+  if (!done.attempts.length) done.attempts = [{id:"attempt",outcome:"succeeded",hypothesis:"changed",escalated:false,
+    evidence:"attempt evidence",progressEvidence:"live replay"}];
   done.assignment.obligations[0].state = "DONE";
   const proof = {...structuredClone(p.readback),changed:["label.mjs"]};
   if (done.assignment.impact) proof.outcomes = done.assignment.outcomes.map(o=>({...o,observed:o.expected,preserved:o.absent,evidence:"observed"}));
@@ -1409,4 +1411,62 @@ test("A7 finds a public counterexample, preserves the failed attempt and verifie
   assert.ok(acceptChange(done,g,receipt).productAccepted);
   receipt.outcomes.at(-1).edges.pop();
   assert.equal(acceptChange(done,g,receipt).productAccepted,false);
+});
+
+import {traceChange} from "../scripts/vydykhai.mjs";
+
+test("A7 walks actual registrations transitively, including cycles, and refuses an unknown leaf",async()=>{
+  const {task,observation,contract,g} = change();
+  const {surface,...proof} = observation;
+  const root = {id:"ENT-QUOTE",outputs:[{input:"ENT-DATA",consumers:["ENT-DOWNSTREAM"],sources:["spec v2","adapter v1"]}]};
+  const leaf = {id:"ENT-DOWNSTREAM",outputs:[]};
+  const registry = {...surface,modules:[root,leaf]};
+  delete registry.groups;
+  const roots = [root.id];
+  const run = ()=>prepareChange(task,g,{...proof,registry,roots},()=>contract);
+  assert.equal((await run()).status,"PROPOSED");
+  leaf.outputs.push({input:"ENT-BACK",consumers:[root.id],sources:["callback v1"]});
+  assert.equal(traceChange(task,registry,roots).groups.length,2);
+  assert.equal((await run()).status,"UNVERIFIED");
+  registry.modules.pop();
+  assert.equal(traceChange(task,registry,roots),undefined);
+  assert.equal((await run()).status,"UNVERIFIED");
+});
+
+test("A7 host path builds, edits and checks one draft with real substitution and metering",async t=>{
+  const {openControlHost} = await import("../scripts/control-host.mjs");
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(),"draft-")));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const host = await openControlHost(dir,{workspace:"lab",owner:"manager",executor:"owner",reviewer:"reviewer",policy:"1".repeat(64)},{});
+  await host.initialize();
+  const {task,contract,prepare,g} = change(10);
+  task.budget.bounds = Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:1000,spent:10,next:k==="tokens"?100:900}]));
+  contract.rule = "format";
+  contract.probe = Object.fromEntries(Object.keys(contract.expected).map(id=>[id,id+":alt"]));
+  const p = await prepare();
+  task.assignment = p.assignment;
+  await host.enrollAllowance(task);
+  const grant = await host.reserveBrief(task,p.readback,p.route,{"label.mjs":"copy"});
+  const {send,close} = grant.tools;
+  assert.equal((await send({op:"case",producer:contract.producer,input:contract.input,index:9})).consumer,"ENT-PANEL9");
+  await send({op:"edit",file:"label.mjs",before:"copy",after:"shared"});
+  const draft = close();
+  const measure = async({given,consumer,substitute})=>{
+    const format = substitute ? ()=>"alt" : ()=>"0";
+    const render = draft.files["label.mjs"]==="shared" ? format : ()=>"0";
+    return {actual:consumer+":"+(given==="zero" ? render() : "-"),evidence:"fresh public run"};
+  };
+  const observations = await observeChange(task,p.readback,measure);
+  assert.equal(observations.status,"OBSERVED");
+  const attempt = {id:"one",outcome:"succeeded",hypothesis:task.next.hypothesis,escalated:false,evidence:"run",progressEvidence:"observed"};
+  const usage = {...draft.usage,tokens:10,ms:20};
+  await host.observeBrief(task,grant.reservationId,attempt,usage);
+  task.attempts.push(attempt);
+  task.budget.spent += usage.tokens;
+  for (const [k,v] of Object.entries(task.budget.bounds)) v.spent += usage[k];
+  const {done} = finishChange(task,p);
+  const receipt = {...observations.proof,changed:draft.changed};
+  assert.ok(acceptChange(done,g,receipt).productAccepted);
+  draft.files["label.mjs"] = "copy";
+  assert.equal((await observeChange(task,p.readback,measure)).status,"DIFFERENCE");
 });

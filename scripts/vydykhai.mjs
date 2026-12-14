@@ -2801,6 +2801,35 @@ function memoryGraphVersion(content) {
   return matches.length === 1 ? Number(matches[0][1]) : null;
 }
 
+// Adapt a complete, independently read registration table. Explicit leaves
+// distinguish a proven local target from an unobserved one.
+export function traceChange(task, registry, roots) {
+  const identity = ["work","revision","candidate","authority"];
+  if (!registry || !identity.every(k=>task?.[k] && registry[k]===task[k]) ||
+      registry.complete!==true || !Array.isArray(registry.modules) || !Array.isArray(roots) || !roots.length) return;
+  const modules = new Map(), groups = [];
+  for (const row of registry.modules) {
+    if (!row?.id || modules.has(row.id) || !Array.isArray(row.outputs)) return;
+    modules.set(row.id,row.outputs);
+  }
+  const frontier = new Set(roots);
+  for (const producer of frontier) {
+    const outputs = modules.get(producer);
+    if (!outputs) return;
+    for (const output of outputs) {
+      if (!Array.isArray(output?.consumers) || !output.consumers.length ||
+          !Array.isArray(output.sources) || !output.sources.length ||
+          !output.sources.every(s=>typeof s==="string" && s.trim())) return;
+      const {input,consumers,shared=false,sources} = output;
+      groups.push({producer,input,consumers:[...consumers],shared,digest:sha256(canonicalJson(sources))});
+      for (const id of consumers) frontier.add(id);
+    }
+  }
+  const {work,revision,candidate,authority,complete,source,files,check,expected} = registry;
+  return structuredClone({work,revision,candidate,authority,complete,source,files,roots,groups,
+    ...(groups.length ? {} : {check,expected})});
+}
+
 // Disposable index over accepted public examples. One entry per transfer
 // family in a trusted project context. Never cache an observed outcome.
 const slot = g => canonicalJson([g.producer,g.input]);
@@ -2829,6 +2858,11 @@ export function acceptChange(task, graph, proof, memory) {
 export async function prepareChange(task, graph, observation, discover, memory) {
   const gap = reason => ({status:"UNVERIFIED",owner:task?.owner,ownerNext:"RECONCILE_IMPACT",reason});
   const t = structuredClone(task), proof = structuredClone(observation);
+  if (proof?.registry) {
+    proof.surface = traceChange(t,proof.registry,proof.roots);
+    delete proof.registry;
+    delete proof.roots;
+  }
   const a = t?.assignment;
   if (!a || t.action !== "execute" || a.surface !== undefined || a.impact !== undefined ||
       a.outcomes !== undefined || a.obligations?.length !== 1 || a.obligations[0]?.owner !== t.owner ||

@@ -522,8 +522,8 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
     return hold("bounded cumulative attempt history unavailable");
   }
   if (v.attempts.some(a => a.outcome === "unknown")) return result("OUTCOME_UNKNOWN", "unknown attempt requires reconciliation");
-  if (a.surface && v.action === "accept" && v.attempts.length &&
-      (v.attempts.at(-1).outcome !== "succeeded" || !text(v.attempts.at(-1).progressEvidence)))
+  if (a.surface && v.action === "accept" &&
+      (v.attempts.at(-1)?.outcome !== "succeeded" || !text(v.attempts.at(-1).progressEvidence)))
     return hold("confirm a successful measured attempt after the last failure");
   const routing = evaluateEnrolledRouting(v);
   if (routing && routing.status !== "PASS") return hold(routing.reason);
@@ -849,7 +849,7 @@ function projectGroups(brief,{surface,contract}) {
       continue;
     }
     groups.push({condition,example:rows[0],receivers:rows.length,...qualifications.values().next().value,
-      verify:"Host checks every registered receiver. Inspect individual cases by input."});
+      verify:"Host checks every registered receiver. Inspect by producer, input and zero-based index."});
     for (const row of rows) delegated.add(row);
     brief.links = brief.links.filter(link=>!links.has(link));
   }
