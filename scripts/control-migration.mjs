@@ -89,10 +89,11 @@ export async function settledCommandHistory(store, journal, config) {
   }
   let current = journal;
   while (current.revision > 0 && pending.size) {
-    const previous = JSON.parse(await readFile(path.join(store.root,
+    let previous = JSON.parse(await readFile(path.join(store.root,
       `${String(current.revision - 1).padStart(10, "0")}.json`), "utf8"));
-    if (previous.revision !== current.revision - 1 || previous.digest !== current.parent ||
-      previous.digest !== hash({revision: previous.revision, parent: previous.parent, state: previous.state})) return false;
+    if (Object.hasOwn(previous,"delta")) previous = await store.readAt(current.revision - 1);
+    else if (previous.digest !== hash({revision: previous.revision, parent: previous.parent, state: previous.state})) return false;
+    if (previous?.revision !== current.revision - 1 || previous.digest !== current.parent) return false;
     if (pending.has(previous.digest)) {
       if (!pending.get(previous.digest).every(row => transitionMatches(previous, current, row))) return false;
       pending.delete(previous.digest);

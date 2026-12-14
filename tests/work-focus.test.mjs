@@ -142,3 +142,55 @@ test("A8 parallel reservations stop only intersecting writes and allow a fresh c
   assert.ok((await submit(overlap)).productAccepted);
   await assert.rejects(submit(overlap),/WORK_ALLOWANCE_EXISTS/);
 });
+
+import {planHygiene} from "../scripts/checkpoint-review.mjs";
+test("A8 cleanup keeps clean donors and unique drafts, requires independent restored content",()=>{
+  const digest="1".repeat(64), archive="archive:backup";
+  const rows=["worktree:donor","runtime:live","output:draft","temp:old",archive].map(id=>({
+    id,state:"present",owner:"dev",purpose:"fixture",evidence:"observed",active:false,unique:false,uses:[],digest,rollback:archive}));
+  Object.assign(rows[1],{active:true,uses:[rows[0].id]});
+  rows[2].unique=true;
+  Object.assign(rows[4],{restored:digest,independent:true,restoreEvidence:"read back"});
+  const cp={receiptId:"cp",resources:{phase:"run",ids:rows.map(r=>r.id)}};
+  const run=()=>planHygiene(cp,{receipt:"cp",phase:"run",rows,evidence:"inventory"});
+  assert.equal(run().executionAuthorized,false);
+  assert.deepEqual(run().plan.map(x=>x.next),["KEEP","KEEP","PRESERVE_AND_REVIEW","REVIEW_RETIREMENT","KEEP"]);
+  rows[4].restored="old";
+  assert.equal(run().plan[3].next,"VERIFY_RESTORE");
+  delete rows[1].uses;
+  assert.equal(run().status,"HELD");
+  rows.pop();
+  assert.equal(run().reason,"SCOPE_DIFFERS");
+});
+
+import {openControlStore} from "../scripts/control-store.mjs";
+import {readFile,readdir,stat} from "node:fs/promises";
+test("A8 allowance deltas preserve history, capacity and tamper checks on restart",async t=>{
+  const dir=await realpath(await mkdtemp(path.join(tmpdir(),"delta-")));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const store=await openControlStore(dir,{compactAllowances:true});
+  await store.initialize({allowances:{}});
+  let full=0, head;
+  for (let i=1;i<=32;i++) {
+    head=await store.transact(s=>{
+      s.allowances[String(i).padStart(64,"0")]={row:"a".repeat(512)};
+      return s;
+    });
+    full+=Buffer.byteLength(JSON.stringify(head)+"\n");
+  }
+  const size=(await Promise.all((await readdir(dir)).map(async f=>(await stat(path.join(dir,f))).size))).reduce((a,b)=>a+b);
+  t.diagnostic("32 allowances, bytes on disk "+size+", full rows excluding genesis "+full);
+  assert.ok(size<full/3);
+  assert.deepEqual(await (await openControlStore(dir)).read(),head);
+  assert.equal(Object.keys((await store.readAt(3)).state.allowances).length,3);
+  await assert.rejects(store.transact(s=>{
+    s.allowances["f".repeat(64)]={row:"a".repeat(8*1024*1024-5000)};
+    return s;
+  }),/CONTROL_STATE_CAPACITY/);
+  const file=path.join(dir,"0000000003.json");
+  const row=JSON.parse(await readFile(file));
+  assert.equal(Object.keys(row.delta).length,1);
+  row.delta={};
+  await writeFile(file,JSON.stringify(row));
+  await assert.rejects(store.read(),/HISTORY_INVALID/);
+});

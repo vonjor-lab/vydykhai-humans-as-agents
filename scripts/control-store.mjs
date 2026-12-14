@@ -10,23 +10,32 @@ const hash = value => sha256(canonicalJson(value));
 const name = revision => `${String(revision).padStart(10, "0")}.json`;
 const MAX_BYTES = 8 * 1024 * 1024;
 
-export async function openControlStore(directory) {
+export async function openControlStore(directory,{compactAllowances=false}={}) {
   const root = await realpath(directory), info = await lstat(directory);
   if (!info.isDirectory() || info.isSymbolicLink() || root !== path.resolve(directory) || (info.mode & 0o077))
     throw Error("CONTROL_STORAGE_NOT_PRIVATE");
-  const read = async () => {
+  const read = async (through=Infinity) => {
     const names = (await readdir(root)).filter(n => /^\d{10}\.json$/.test(n)).sort();
     if (!names.length) return null;
     let last = null;
-    for (let i = 0; i < names.length; i++) {
+    for (let i = 0; i < names.length && i <= through; i++) {
       if (names[i] !== name(i)) throw Error("CONTROL_HISTORY_GAP");
       const file = path.join(root, names[i]), stat = await lstat(file);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_BYTES) throw Error("CONTROL_REVISION_INVALID");
       const bytes = await readFile(file);
       if (bytes.length > MAX_BYTES) throw Error("CONTROL_REVISION_INVALID");
       const row = JSON.parse(bytes);
-      if (row.revision !== i || row.parent !== (last?.digest ?? null) || row.digest !== hash({revision: i, parent: row.parent, state: row.state}))
+      const {digest,...payload} = row;
+      if (row.revision !== i || row.parent !== (last?.digest ?? null) || row.digest !== hash(payload))
         throw Error("CONTROL_HISTORY_INVALID");
+      if (Object.hasOwn(row,"delta")) {
+        const previous = last?.state;
+        if (!previous?.allowances || Object.hasOwn(row,"state") || !row.delta ||
+            !Object.keys(row.delta).every(k=>/^[a-f0-9]{64}$/.test(k))) throw Error("CONTROL_HISTORY_INVALID");
+        Object.assign(previous.allowances,row.delta);
+        row.state = previous;
+        delete row.delta;
+      } else if (!Object.hasOwn(row,"state")) throw Error("CONTROL_HISTORY_INVALID");
       last = row;
     }
     return last;
@@ -36,8 +45,22 @@ export async function openControlStore(directory) {
     if (revision > 9999999999) throw Error("CONTROL_REVISION_CAPACITY");
     const row = {revision, parent: previous?.digest ?? null, state};
     row.digest = hash(row);
-    const body = canonicalJson(row) + "\n";
+    let body = canonicalJson(row) + "\n";
     if (Buffer.byteLength(body) > MAX_BYTES) throw Error("CONTROL_STATE_CAPACITY");
+    // Check capacity against the full logical state. Occasional full checkpoints
+    // and changes outside allowances keep the original snapshot representation.
+    const old = previous?.state;
+    if (compactAllowances && old?.allowances && state.allowances && !Number.isInteger(Math.log2(revision)) &&
+        hash({...old,allowances:null})===hash({...state,allowances:null}) &&
+        Object.keys(old.allowances).every(k=>Object.hasOwn(state.allowances,k))) {
+      const delta = Object.fromEntries(Object.entries(state.allowances).filter(([k,v])=>
+        !Object.hasOwn(old.allowances,k) || hash(v)!==hash(old.allowances[k])));
+      if (Object.keys(delta).every(k=>/^[a-f0-9]{64}$/.test(k))) {
+        const payload = {revision,parent:row.parent,delta};
+        row.digest = hash(payload);
+        body = canonicalJson({...payload,digest:row.digest}) + "\n";
+      }
+    }
     const temp = path.join(root, `.pending-${randomUUID()}`), file = path.join(root, name(revision));
     const handle = await open(temp, "wx", 0o600);
     try { await handle.writeFile(body); await handle.sync(); } finally { await handle.close(); }
@@ -48,7 +71,7 @@ export async function openControlStore(directory) {
     try { await dir.sync(); } finally { await dir.close(); }
     return row;
   };
-  return {root, read,
+  return {root, read:()=>read(), readAt:read,
     async initialize(state) {
       const old = await read();
       if (old) throw Error("CONTROL_ALREADY_INITIALIZED");

@@ -40,8 +40,8 @@ export function focusWork({request,targets}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
   const focus = {request,targets};
-  if (impact.affected.some(f=>!targets.includes(f)))
-    focus.verify = impact.affected.filter(f=>!targets.includes(f));
+  const consumers = impact.affected.filter(f=>!targets.includes(f));
+  if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"impact.affected"} : consumers;
   if (impact.unresolved.length) focus.unknown = impact.unresolved.length;
   if (graph!==undefined) {
     const route = deriveMemoryRoute(graph,request,{impact:true});

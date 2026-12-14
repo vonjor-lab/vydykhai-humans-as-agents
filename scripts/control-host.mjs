@@ -180,7 +180,7 @@ export async function openControlHost(directory, config, {createReturnSync, obse
   need(config.reviewSourceScopes === undefined, "CONTROL_SCOPE_TABLE_UNSUPPORTED");
   need(filled(config.workspace) && digest(config.policy) && [config.owner, config.executor, config.reviewer].every(filled) &&
     new Set([config.owner, config.executor, config.reviewer]).size === 3, "CONTROL_CONFIG_INVALID");
-  const store = await openControlStore(directory), configKey = hash(config);
+  const store = await openControlStore(directory,{compactAllowances:config.allowanceJournal==="delta-v1"}), configKey = hash(config);
   const schema = config.health ? "control.host.v2" : "control.host.v1";
   if(config.health)initialHealth(config);
   const retainedState = async () => {

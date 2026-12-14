@@ -129,3 +129,31 @@ export function checkpointNoticeStillDue(previous, current) {
     current.reviews.some(review => review.status === "REVIEW_DUE" && review.incidentId === previous.incidentId &&
       review.binding === previous.binding);
 }
+
+// A recommendation against an existing checkpoint, never an action or a grant.
+// Independently retained recovery copies cannot themselves become candidates.
+export function planHygiene(checkpoint, observation) {
+  const match = compareResourceInventory(checkpoint,observation);
+  const hold = reason=>({status:"HELD",reason,executionAuthorized:false});
+  if (match.status!=="MATCHED_IN_SCOPE") return hold(match.status);
+  const rows = new Map(observation.rows.map(r=>[r.id,r]));
+  const referenced = new Set();
+  for (const r of rows.values()) {
+    if (r.state==="absent") continue;
+    if (!concrete(r.owner) || !concrete(r.purpose) || !Array.isArray(r.uses) ||
+        r.uses.some(id=>rows.get(id)?.state!=="present")) return hold("RESTORE_RESOURCE_LINKS");
+    for (const id of r.uses) referenced.add(id);
+  }
+  const plan = Array.from(rows.values(),r=>{
+    const action = (next,rollback)=>({id:r.id,owner:r.owner,next,rollback});
+    if (r.state==="absent") return action("ABSENT");
+    if (r.id.startsWith("archive:") || referenced.has(r.id) || r.active!==false) return action("KEEP");
+    if (r.unique!==false) return action("PRESERVE_AND_REVIEW");
+    const a = rows.get(r.rollback);
+    if (!a?.id.startsWith("archive:") || a.state!=="present" || a.independent!==true ||
+        !/^[a-f0-9]{64}$/.test(r.digest) || a.digest!==r.digest || a.restored!==r.digest ||
+        !concrete(a.restoreEvidence)) return action("VERIFY_RESTORE");
+    return action("REVIEW_RETIREMENT",a.id);
+  });
+  return {status:"PROPOSED",plan,executionAuthorized:false};
+}
