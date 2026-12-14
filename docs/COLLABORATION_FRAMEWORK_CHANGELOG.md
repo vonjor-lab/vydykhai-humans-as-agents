@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A8 adds optional scope and hygiene checks to work. One host call can now prepare, reserve, retry and check a fresh draft. Reuse examples by decision, verify physical consumers and retain recovery copies. Compact allowance history is opt-in for isolated journals. Reconcile existing work at a safe checkpoint. Retain all authority and adoption gates.
+
 A7 adds a host path for fresh assignments. Reconcile actual registrations with graph and public examples, reuse unchanged preparation, project common rules once and replay all cases on the candidate. A bounded draft keeps shell access outside the worker tool set. Rebrief affected work at a safe checkpoint. Retain all authority and adoption gates.
 
 A6 keeps one executor on the ordinary path. Project one bounded brief and recheck public contract examples independently at dispatch and acceptance. Rebrief active cross-module work at the next safe checkpoint. Test a shared rule by substitution and propose a proven alias on its existing anchor. The protected host can reserve measured work across fresh copies. A standalone check cannot meter or dispatch.
