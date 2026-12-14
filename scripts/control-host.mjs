@@ -38,9 +38,60 @@ export const validPreparationAcceptanceIds = ids => Array.isArray(ids) && ids.le
   Array.from(ids).every(id => typeof id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(id) &&
     !["__proto__", "constructor", "prototype"].includes(id)) && new Set(ids).size === ids.length;
 
+// Expose only the JSON request handler through isolated transport. Editing
+// changes a private draft, never the filesystem or the accepted product.
+function draftTools(task,proof,files,current) {
+  const paths = [...proof.surface.files];
+  need(exactKeys(files,paths) && paths.every(p=>Object.hasOwn(files,p) && typeof files[p]==="string" &&
+    !p.split("/").some(part=>!part || part==="." || part==="..") && !/[\\:]/.test(p)), "WORK_DRAFT_SCOPE");
+  const original = new Map(Object.entries(files)), draft = new Map(original);
+  const changes = ()=>paths.filter(p=>draft.get(p)!==original.get(p));
+  const usage = {commands:0,readBytes:0,denied:0};
+  const caps = task.budget.bounds;
+  const bytes = x=>Buffer.byteLength(JSON.stringify(x));
+  let closed = false, started;
+  function close() {
+    need(!closed,"WORK_DRAFT_CLOSED");
+    closed = true;
+    return {usage:{...usage},changed:changes(),files:Object.fromEntries(draft)};
+  }
+  async function send(input) {
+    const req = structuredClone(input);
+    need(!closed && await current() && !closed,"WORK_DRAFT_HELD");
+    started ??= performance.now();
+    need(++usage.commands <= caps.commands.next && performance.now()-started <= caps.ms.next,"WORK_DRAFT_LIMIT");
+    let result, edit;
+    const {op,file} = req ?? {};
+    if (op==="read" && exactKeys(req,["op","file"]) && draft.has(file))
+      result = {text:draft.get(file)};
+    else if (op==="changes" && exactKeys(req,["op"])) result = {changed:changes()};
+    else if (op==="case" && exactKeys(req,["op","input","consumer"])) {
+      const row = task.assignment.outcomes.find(o=>o.input===req.input && o.consumer===req.consumer);
+      if (row) result = structuredClone(row);
+    } else if (op==="edit" && task.routing.operation==="implement" && draft.has(file) &&
+        exactKeys(req,["op","file","before","after"]) && typeof req.before==="string" &&
+        typeof req.after==="string" && req.before!==req.after) {
+      const text = draft.get(file), index = text.indexOf(req.before);
+      if ((req.before || !text) && index>=0 && index===text.lastIndexOf(req.before)) {
+        edit = text.slice(0,index)+req.after+text.slice(index+req.before.length);
+        result = {edited:file};
+      } else result = {error:"read current text and select a unique span"};
+    }
+    if (!result) {
+      usage.denied++;
+      result = {error:"outside assigned tools or scope"};
+    }
+    usage.readBytes += bytes(req)+bytes(result);
+    need(usage.readBytes <= caps.readBytes.next,"WORK_DRAFT_LIMIT");
+    if (edit!==undefined) draft.set(file,edit);
+    return result;
+  }
+  return {send,close};
+}
+
 // One protected allowance per logical work id, shared by every checkout.
 // Retain counters and fingerprints only. The original task ledger owns detail.
-function workerAllowance(update) {
+function workerAllowance(update,state) {
   const units=["tokens","commands","readBytes","ms"];
   const counters=(b,field)=>Object.fromEntries(units.map(k=>[k,b.bounds?.[k]?.[field]]));
   const terms=t=>hash([t.maxAttempts,t.maxEscalations,t.budget.limit,t.budget.reviewReserve,counters(t.budget,"limit")]);
@@ -61,10 +112,14 @@ function workerAllowance(update) {
           facts:t.attempts.filter(a=>filled(a.discovery?.fact)).map(a=>factKey(a.discovery.fact))};
       });
     },
-    async reserveBrief(task, readback, route) {
+    async reserveBrief(task, readback, route, files) {
       const t=structuredClone(task), result=briefTask(t,readback,route);
       if (!result.brief) return result;
       const key=hash(t.work), id=randomUUID();
+      const tools = t.assignment.surface ? draftTools(t,readback,files,async()=>{
+        const s = await state();
+        return !s.paused && s.allowances?.[key]?.pending?.id===id;
+      }) : undefined;
       await update(s=>{
         const row=s.allowances?.[key], b=t.budget;
         need(row && !s.paused && !row.pending && consistent(b) && terms(t)===row.terms &&
@@ -78,7 +133,7 @@ function workerAllowance(update) {
         }
         row.pending={id,next:counters(b,"next"),binding:hash(t)};
       });
-      return {...result,reservationId:id};
+      return {...result,reservationId:id,...(tools ? {tools} : {})};
     },
     async observeBrief(task,id,attempt,measured) {
       const [t,a,usage]=structuredClone([task,attempt,measured]);
@@ -290,7 +345,7 @@ export async function openControlHost(directory, config, {createReturnSync, obse
   };
   return {
     health,
-    ...workerAllowance(update),
+    ...workerAllowance(update,state),
     async initialize() {
       return store.initialize({schema, configKey, paused: false,
         acceptances: {}, grants: {}, reservations: {}, ...(health ? {health:initialHealth(config)} : {})});

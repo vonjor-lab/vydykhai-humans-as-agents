@@ -99,3 +99,37 @@ test("a new citation alone cannot release a repeated difference",async t=>{
   x.next.discovery.fact="Zero is valid";
   assert.ok((await host.reserveBrief(x)).brief);
 });
+
+test("A7 restricts a reserved draft to named tools and stops on pause or close",async t=>{
+  const {host,r,open} = await meter(t);
+  const {prepareChange} = await import("../scripts/vydykhai.mjs");
+  const {work,revision,candidate,authority} = r;
+  const identity = {work,revision,candidate,authority};
+  const surface = {...identity,complete:true,source:"registry",files:["public.txt"],groups:[],check:"label",expected:"new"};
+  delete r.assignment.outcomes;
+  const p = await prepareChange(r,null,{...identity,surface});
+  r.assignment = p.assignment;
+  r.budget.bounds.readBytes.next = 950;
+  const files = {"public.txt":"old"};
+  const reserve = data=>host.reserveBrief(r,p.readback,p.route,data);
+  await assert.rejects(reserve({...files,private:"outside"}),/SCOPE/);
+  const {tools,reservationId} = await reserve(files);
+  const {send} = tools;
+  const denied = [{op:"shell",command:"git diff"},{op:"read",file:"../private"},{op:"changes",unexpected:true}];
+  for (const q of denied) assert.ok((await send(q)).error);
+  assert.deepEqual(await send({op:"read",file:"public.txt"}),{text:"old"});
+  const remote = await open();
+  await remote.pause(true);
+  await assert.rejects(send({op:"changes"}),/HELD/);
+  await remote.pause(false);
+  assert.ok((await send({op:"edit",file:"public.txt",before:"old",after:"new"})).edited);
+  assert.deepEqual((await send({op:"changes"})).changed,["public.txt"]);
+  assert.equal(files["public.txt"],"old");
+  const draft = tools.close();
+  assert.equal(draft.files["public.txt"],"new");
+  assert.equal(draft.usage.denied,3);
+  assert.equal(draft.usage.commands,6);
+  await assert.rejects(send({op:"changes"}),/HELD/);
+  await host.observeBrief(r,reservationId,{id:"one",outcome:"failed",hypothesis:r.next.hypothesis,escalated:false,evidence:"run"},
+    {tokens:1,commands:draft.usage.commands,readBytes:draft.usage.readBytes,ms:1});
+});
