@@ -174,6 +174,14 @@ export function planHygiene(checkpoint, observation, inventory, proposal) {
   const focus = items.map(p=>{
     const {id,digest}=byResource.get(p.id);
     if (p.next!=="REVIEW_RETIREMENT") return {id,next:p.next};
+    // A verified, unused build can be archived on its own evidence. A copy
+    // must still name a retained original. A missing original proves neither.
+    const build=rows.get(p.id).build;
+    if (build!==undefined) {
+      const confirmed=build?.digest===digest && concrete(build.entry) && build.entryPresent===true &&
+        concrete(build.recipe) && concrete(build.evidence) && build.openFiles===0 && build.consumers===0;
+      return {id,next:confirmed ? p.next : "VERIFY_BUILD"};
+    }
     const source=originals.get(digest);
     return source ? {id,next:p.next,source} : {id,next:"VERIFY_ORIGINAL"};
   });
