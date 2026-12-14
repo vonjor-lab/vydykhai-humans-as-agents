@@ -160,7 +160,7 @@ export function planHygiene(checkpoint, observation, inventory, proposal) {
   if (inventory===undefined && proposal===undefined) return {status:"PROPOSED",plan,executionAuthorized:false};
   const items = plan.filter(p=>!p.id.startsWith("archive:"));
   if (!Array.isArray(inventory) || inventory.length!==items.length ||
-      inventory.some(i=>!concrete(i?.id) || !concrete(i.resource)) ||
+      inventory.some(i=>!concrete(i?.id) || rows.has(i.id) || !concrete(i.resource)) ||
       new Set(inventory.map(i=>i.id)).size!==items.length) return hold("RESTORE_INVENTORY");
   const byResource = new Map(inventory.map(i=>[i.resource,i]));
   const originals = new Map();
@@ -181,10 +181,11 @@ export function planHygiene(checkpoint, observation, inventory, proposal) {
     if (!Array.isArray(proposal) || proposal.length!==focus.length ||
         proposal.some(p=>!concrete(p?.id))) return hold("CHECK_INVENTORY_COVERAGE");
     const submitted=new Map(proposal.map(p=>[p.id,p]));
-    for (const {id,next,source} of focus) {
-      const row=submitted.get(id);
+    for (const expected of focus) {
+      const {id,next,source}=expected, row=submitted.get(id);
       if (!row || row.next!==next || row.source!==source ||
-          Object.keys(row).some(k=>!["id","next","source"].includes(k))) return hold("CHECK_INVENTORY_PLAN");
+          Object.keys(row).some(k=>!["id","next","source"].includes(k)))
+        return {...hold("CHECK_INVENTORY_PLAN"),difference:expected};
     }
   }
   return {status:"PROPOSED",focus,executionAuthorized:false};

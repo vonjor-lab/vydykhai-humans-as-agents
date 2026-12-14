@@ -115,3 +115,20 @@ test("A9 a shared read-only kit runs both existing commands without installing i
   assert.equal(run("--hygiene",{...input,proposal:[]},2).status,"HELD");
   assert.deepEqual((await readdir(root)).sort(),["rules.md","src"]);
 });
+
+test("A9 a wrong source returns just the first actionable difference in project terms",()=>{
+  const {run,inventory}=resources();
+  const proposal=run().focus;
+  proposal[2].source="archive:backup";
+  assert.deepEqual(run(proposal).difference,{id:"copy",next:"REVIEW_RETIREMENT",source:"master"});
+  inventory[0].id="archive:backup";
+  assert.equal(run().status,"HELD");
+});
+test("A9 ties or duplicates in approved notes cannot supply an arbitrary rule",()=>{
+  const brief={purpose:"preserve existing counter values"};
+  const a="preserve existing counter values for open records";
+  assert.equal(withReferences(brief,{"a.md":a+"\n"+a+" only"}),brief);
+  assert.equal(withReferences(brief,{"a.md":a,"b.md":a}).references.length,1);
+  const large={...brief,control:"x".repeat(4000)};
+  assert.equal(withReferences(large,{"a.md":a}),large);
+});

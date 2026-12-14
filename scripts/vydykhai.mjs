@@ -3611,12 +3611,14 @@ export async function prepareWork(input, directory=process.cwd(), mode="--focus"
   const files=await readScope(scope,root);
   const before=job.base ? await readScope(scope,path.resolve(root,job.base)) : files;
   const result=focusWork(job,files,graph,before,refs);
+  const gap=result.impact.gap;
   if (result.status==="FOCUS" && !job.base) result.check=async()=>{
     if (graph!==await graphAt() || (refs && canonicalJson(refs)!==canonicalJson(await refsAt())))
       return {status:"HELD",reason:"REFRESH_SOURCES",executionAuthorized:false,productAccepted:false};
     const impact=inspectChange(before,await readScope(scope,root),job.targets);
-    const status=impact.outside.length ? "HELD" : "FOCUS";
-    return {status,impact,executionAuthorized:false,productAccepted:false};
+    if (gap) impact.gap=gap;
+    return {...(impact.outside.length ? {status:"HELD",reason:"CHECK_OUTSIDE_CHANGES"} : {status:"FOCUS"}),
+      impact,executionAuthorized:false,productAccepted:false};
   };
   return result;
 }

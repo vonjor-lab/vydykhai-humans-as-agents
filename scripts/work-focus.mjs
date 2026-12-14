@@ -29,7 +29,7 @@ export async function readScope(scope, directory=process.cwd(), filesOnly=false)
       }
     } else if (explicit || source.test(name)) {
       if (files.has(name)) return;
-      need(stat.isFile() && (bytes+=stat.size)<=64*1024*1024 && files.size<10000,"SPLIT_SOURCE_SCOPE");
+      need(stat.isFile() && (bytes+=stat.size)<=(filesOnly ? 1 : 64)*1024*1024 && files.size<10000,"SPLIT_SOURCE_SCOPE");
       files.set(name,new TextDecoder("utf8",{fatal:true}).decode(await readFile(file)));
     }
   }
@@ -52,8 +52,9 @@ export function withReferences(brief, references) {
       if (line.length>256 || !line.trim()) continue;
       const score=[...termsOf(line)].filter(t=>t.length>=4 && query.has(t)).length;
       if (score>=2 && (!best || score>best.score)) best={score,ref:{file,line:i+1,text:line.trim()}};
+      else if (best?.score===score && best.ref.text!==line.trim()) best.tied=true;
     }
-    if (best) hits.push(best);
+    if (best && !best.tied) hits.push(best);
   }
   const leads=[];
   for (const {ref} of hits.sort((a,b)=>b.score-a.score)) {
