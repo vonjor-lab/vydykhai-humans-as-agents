@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A7 adds a host path for fresh assignments. Reconcile actual registrations with graph and public examples, reuse unchanged preparation, project common rules once and replay all cases on the candidate. A bounded draft keeps shell access outside the worker tool set. Rebrief affected work at a safe checkpoint. Retain all authority and adoption gates.
+
 A6 keeps one executor on the ordinary path. Project one bounded brief and recheck public contract examples independently at dispatch and acceptance. Rebrief active cross-module work at the next safe checkpoint. Test a shared rule by substitution and propose a proven alias on its existing anchor. The protected host can reserve measured work across fresh copies. A standalone check cannot meter or dispatch.
 
 A5 resumes confirmed worker Returns in the host and recognizes matching local completions without another launch. A5 limits corrections to the first public divergence with cumulative allowances. Repeated identical failures require a new sourced fact. A5 requires a public example and control per approved cross-module transfer. Compare both independent results and retain upstream signals in the worker step. Rebrief earlier transfers before reuse. Local assignments stay short.

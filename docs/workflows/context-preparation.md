@@ -68,7 +68,7 @@ requires aligned product navigation; explicit `--compatibility legacy` is only
 for legacy preparation, not adoption. Already approved legacy packets stay readable.
 
 ## One ordinary path
-For a new confirmed product package in A6 the owner supplies the output of `work` to the assigned worker. Keep ongoing `brief` deliveries on their original response and ack path. Existing read deliveries keep their original ack contract, with limited evidence. Never switch modes to bypass a rejection. Replace the sample identities and paths with the actual assignment. These commands illustrate separate decisions. Never run the block as a script.
+For the experimental A7 host follow [Change impact](memory-recall.md#change-impact). For a confirmed product package on the existing path the owner supplies the output of `work` to the assigned worker. Keep ongoing `brief` deliveries on their original response and ack path. Existing read deliveries keep their original ack contract, with limited evidence. Never switch modes to bypass a rejection. Replace the sample identities and paths with the actual assignment. These commands illustrate separate decisions. Never run the block as a script.
 
 ```sh
 node scripts/vydykhai.mjs context-prepare plan --input package-product.json --output prepared
