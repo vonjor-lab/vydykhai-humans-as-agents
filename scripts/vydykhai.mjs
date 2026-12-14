@@ -99,6 +99,7 @@ Usage:
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
+  node scripts/vydykhai.mjs work --focus  (read-only, JSON on stdin)
   node scripts/vydykhai.mjs work --output <prepared-dir> --worker <id> [--reply <binding>]  (reply lines on stdin)
   node scripts/vydykhai.mjs context-prepare <plan|confirm|brief|read|ack|bind> --output <task-local-dir> ...
   node scripts/vydykhai.mjs context-prepare estimate --input <cost-estimate.json>
@@ -3615,6 +3616,17 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     return;
   }
 
+  if (command === "work" && rest[0] === "--focus") {
+    if (rest.length!==1) throw Error("work --focus takes JSON on stdin");
+    const {focusWork,readScope} = await import("./work-focus.mjs");
+    const input = await dispatchInput();
+    const files = await readScope(input.scope ?? input.targets);
+    const graph = input.graph ? (await readMemoryGraph(input.graph)).text : undefined;
+    if (graph && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
+      throw Error("MEMORY_GRAPH_INVALID");
+    console.log(JSON.stringify(focusWork(input,files,graph)));
+    return;
+  }
   if (command === "work") {
     const result = await prepareContext(["work",...rest], {createReturnSync,parseDurableOutboxComment,readReply:readInput});
     console.log(JSON.stringify(result));

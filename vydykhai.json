@@ -560,6 +560,7 @@
     "scripts/control-runtime.mjs",
     "scripts/checkpoint-review.mjs",
     "scripts/task-continuity.mjs",
+    "scripts/work-focus.mjs",
     "scripts/resource-capacity.mjs",
     "scripts/memory-brief.mjs",
     "scripts/memory-storage.mjs",
