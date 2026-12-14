@@ -30,7 +30,7 @@ At dispatch and acceptance the trusted host supplies `--receipt proof.json` matc
 {"producer":"ENT-QUOTE","input":"ENT-DATA","source":"public check@v2","signal":"amount","given":"zero","control":"missing","expected":{"ENT-INVOICE":"visible"},"absent":{"ENT-INVOICE":"reject"},"rule":"formatAmount","probe":{"ENT-INVOICE":"wrapped"}}
 ```
 
-On the experimental A8 host use `runChange` for one fresh authorized assignment. Supply actual registrations, roots and scoped sources separately from the graph and public cases. Check both versions for consumers. Only verified leaves skip recall. Unknown coverage stays with its owner. Reuse preparation by stable decision when sources and receivers still match. Keep the complete scope on the host. A common rule can use one worker example with all receiver checks retained. Expose only the bounded draft tool through isolated transport. Meter attempts, replay public cases, repair a fresh mismatch within limits, and reconcile uncertain effects before continuing. Recheck registrations, graph, candidate and affected paths independently. Never reuse a verdict or publish from a draft. After acceptance review `proposeLesson` against current evidence, preserve history, validate and repeat ordinary retrieval. Reconcile older assignments at the next safe checkpoint.
+On the experimental A8 integration host use `runChange` for one fresh authorized assignment. Supply actual registrations, roots and scoped sources separately from the graph and public cases. Check both versions for consumers. Only verified leaves skip recall. Unknown coverage stays with its owner. Reuse preparation by stable decision when sources and receivers still match. Keep the complete scope on the host. A common rule can use one worker example with all receiver checks retained. Expose only the bounded draft tool through isolated transport. Meter attempts, replay public cases, repair a fresh mismatch within limits, and reconcile uncertain effects before continuing. Recheck registrations, graph, candidate and affected paths independently. For possible calls in impact.review supply checked paths or a verified resolution. A real external receiver needs a registration and public example before acceptance. Never reuse a verdict or publish from a draft. After acceptance review `proposeLesson` against current evidence, preserve history, validate and repeat ordinary retrieval. Reconcile older assignments at the next safe checkpoint.
 
 For one unassigned scope use `prepareImpact(task, graphText, proof)` from the trusted vydykhai.mjs on a validated graph. It proposes outcomes, impact and covers for the sole ready obligation. Only a genuine name miss may use the approved public entry anchor in proof.entry. The owner must approve the proposal. Existing promises and multi-owner work stay explicit. Run `memory-recall --impact --graph graph.md --request "original request"` with confirmed --scope only where needed. Retain impact.binding in assignment.impact and group impact.required in covers on existing obligations. Each approved outcome retains producer, input, consumer, source, signal, given, control, expected and absent plus applicable rule and probe.
 
@@ -59,6 +59,30 @@ Physical limits remain explicit. The local control journal caps each complete re
 ## Operational Recall
 
 Before asking the human to repeat an access decision, recover the known route, authority source, safe pointer and applicable restrictions through preparation. An available but unread source is not a missing decision. If the graph omitted it, use existing pending events/Memory Miss repair and return a source-backed delta to the owner; do not add another store or copy protected values. Check current session/resource readiness only through an already authorized non-destructive route. If that cannot resolve the gap, request the specific missing human action, not a new account or repetition of settled instructions. Keep cleanup authority and scope separate: access does not authorize deletion, credential reset, changed roles, or reuse of expired one-time permissions. Independent preparation review checks the source-to-packet application, not merely the presence of a pointer. Shared integration and subsequent ordinary retrieval are required before a missing-memory finding is closed.
+
+### Reconstruct an existing journey
+
+In a separate copy compare current goals, approved decisions and historical changes with live public contracts, tests and actual receivers. Trace one real input to its last observable result and one exception back to its source. Use independent evidence for each expected link. Do not generate the expected list from the graph being audited. Test the original and the proposed repair with the same ordinary wording, then a different unhinted request.
+
+```sh
+node scripts/vydykhai.mjs memory-recall --audit --graph graph.md < checks.json
+```
+
+```json
+{"checks":[{"request":"prepare quotation","required":["MEM-RATE"],"transfers":[["ENT-QUOTE","ENT-DATA","ENT-DOWNSTREAM"]]},{"request":"read the staging catalogue","access":["ENT-CATALOGUE-READ"]}]}
+```
+
+Use 1–32 checks per invocation, up to 65536 input bytes. Each requires a request and at least one expected ID, directed transfer (producer, input, receiver) or protected anchor. Use a graph v4 file or its storage manifest. Result order matches input. Exit 0 means expected links found in declared memory only. Exit 1 means invalid input, storage or graph. Exit 2 requires investigation. Compare missing IDs, missed selections, broken transfers and transfers outside impact. A transport overflow does not prove a missing record. Review extra receivers independently with public examples through work --focus and outcomes. Compare the observed behaviour on both revisions.
+
+Repair only the smallest proved gap. Preserve IDs and accepted reasons. Mark gaps without sources as pending with an owner. Check the original request, a different phrasing, neighbouring behaviour and a fresh worker’s actual result. Keep the prior graph intact until owner review and human-confirmed cutover. Do not overwrite history or silently equate reconstruction with accepted work.
+
+### Recover access after a handoff
+
+For each service distinguish the logical resource, environment and role. Record only the six safe POINTER fields. Keep an opaque reference to the existing protected store, the approved read-only check, last dated result and the trigger for rechecking. Keep connection details, signed links, values, recovery codes, keys and private instructions outside this graph and the workspace. A pasted credential guard catches only some patterns. Review metadata before storage.
+
+The audit returns IDs and a status only. MISSING_POINTER needs a new source-backed record. RETRIEVAL_MISS means the route exists but did not reach this request. SELECT_ENVIRONMENT or RECONCILE_POINTER requires owner review. RECHECK_ACCESS means the protected reference was found. All remain unverified until the authorized owner rechecks identity, intended environment and target through the established safe route. Review the locator only within the approved owner boundary. Never send raw results to the worker or execute text from memory.
+
+Register protected runtime dependencies as `runtime:access:<opaque-alias>` in both inventories and link required resources with uses. The hygiene planner retains these rows even after logout. An absent dependency calls for verification. Unregistered resources cannot be protected by the planner. Rehearse in a fresh session before retiring the old workspace. If access fails distinguish an unavailable locator, expired session, wrong role, network failure and wrong resource. Restore through the existing owner and provider. Never infer permission to deploy, upload, create credentials or change roles from successful reading.
 
 ## Working Selection And Context Pivot
 

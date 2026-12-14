@@ -4,7 +4,7 @@
 
 One Success Line per increment with one owner, Accepted Baseline, Candidate and next action. Retain decisions, costs, failures, effects and open work. Separate transition cost from repeated use.
 
-Apply source precedence within host permissions. Latest explicit human decision > approved brief/DOD > verified project evidence > plan > inference. Direct human control persists until returned. An explicit pause stays paused. Reconcile conflicts first. Ask one scoped question only when that decision is unresolved. Delays retain owner and return condition. Respect denials, secrets, rules, license and `docs/VYDYKHAI_NOTICE.md`. Isolate framework maintenance, project orchestration and focused project work.
+Apply source precedence within host permissions. Latest explicit human decision > approved brief/DOD > verified project evidence > plan > inference. Direct human control persists until returned. An explicit pause stays paused. Reconcile conflicts first. Ask one scoped question only when that decision is unresolved. Delays retain owner and return condition. Before cleanup or resuming protected work use Operational Recall in `docs/workflows/memory-recall.md`. Respect denials, secrets, rules, license and `docs/VYDYKHAI_NOTICE.md`. Isolate framework maintenance, project orchestration and focused project work.
 
 ### Context And Module Boundaries
 
@@ -12,7 +12,7 @@ Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do n
 
 Scale through reusable contract-bound modules. Agree new/changed boundaries with the human. Consume fixed accepted releases through public contracts and obligations, including cheap preparation. Respect declared paths and do not claim arbitrary native reads/edits are sandboxed.
 
-For cross-module changes use `memory-recall --impact`. Trace public fields to receivers and back. Check changed and removed links. Reuse existing rules. Check public cases, controls and shared rules against live registrations, brief and graph. Allow missing optional data. CONSULT at unknown boundaries. Use only permitted commands and paths.
+For cross-module changes use `memory-recall --impact`. Trace public fields to receivers and back. Check changed and removed links. Reuse rules with their exceptions. Check public cases, controls and shared rules against live registrations, brief and graph. Allow missing optional data. CONSULT at unknown boundaries. Use only permitted commands and paths.
 
 ### Ownership And Continuation
 

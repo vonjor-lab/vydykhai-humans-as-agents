@@ -3,6 +3,7 @@
 ## Experimental branch • executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
+[A8 integration](design/a8-integration.md) keeps the A8 baseline. The independent final matrix failed both team gates. Later adapter diagnostics do not replace that result. Keep ordinary work direct. Verify reconstruction, access continuity, clean upgrades and macOS scheduling separately before adoption.
 [A8](design/a8.md) ties the bounded draft to fresh observations and targeted retries. Synthetic tests cover decision reuse, removed links, overlap, retained resources and journal growth. Blind replay, cost, recovery on a supported host and participant adoption remain open. Keep A7 fixed.
 [A7](design/a7.md) checks independent registration coverage, repeated preparation, a bounded draft and public counterexamples. Synthetic tests include 100 receivers and stale evidence. The owner must still prove source completeness, isolated transport, measured savings and ordinary adoption. Keep A6 fixed for comparison.
 [A6](design/a6.md) adds one worker brief, a public contract check, reuse and alias probes, and protected work accounting. Synthetic checks cover a missed receiver, new name, shared rule and restart. Independent cost, coverage and adoption remain open.
