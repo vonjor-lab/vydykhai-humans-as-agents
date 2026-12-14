@@ -1252,3 +1252,91 @@ test("unrelated memory growth does not enlarge the linked worker brief",async()=
   assert.equal(run(related).status,"HELD");
   assert.equal(run(related).brief,undefined);
 });
+
+import {prepareChange} from "../scripts/vydykhai.mjs";
+import {briefTask, evaluateTaskDisposition} from "../scripts/task-continuity.mjs";
+
+function change(n=1) {
+  const task = dispositionFixture();
+  const {work,revision,candidate,authority,owner} = task;
+  const identity = {work,revision,candidate,authority};
+  task.review = {required:false,triggers:[],basis:"bounded work"};
+  task.routing = {boundary:"work-routing",work,revision,actor:owner,orchestrator:"manager",
+    purpose:"render the public label",source:"contract",expectedOutput:"label",operation:"implement",evidenceNeed:"ready"};
+  task.assignment.obligations = [{id:"output",state:"READY",owner,evidence:"contract"}];
+  delete task.assignment.outcomes;
+  const ids = Array.from({length:n},(_,i)=>i ? "ENT-PANEL"+i : "ENT-DOWNSTREAM");
+  const groups = n ? [{producer:"ENT-QUOTE",input:"ENT-DATA",consumers:ids,digest:"1".repeat(64),shared:true}] : [];
+  const surface = {...identity,complete:true,source:"integration registry",groups,files:["label.mjs"],...(n ? {} : {check:"label",expected:"shown"})};
+  const observation = {...identity,surface,...(n ? {request:"quotation"} : {})};
+  const table = value=>Object.fromEntries(ids.map(id=>[id,id+value]));
+  const contract = {producer:"ENT-QUOTE",input:"ENT-DATA",signal:"amount",source:"contract",given:"zero",
+    control:"absent",condition:"Show every numeric value, including zero",expected:table(":0"),absent:table(":-")};
+  const more = ids.slice(1);
+  const g = graph().replace("Declared anchors: 5","Declared anchors: "+(5+more.length))
+    .replace("Declared routes: 4","Declared routes: "+(4+more.length))
+    .replace("## Entity Routes",more.map(id=>"| "+id+" | MODULE | panel "+id+" | public | contract: public/panel.md; implementation: private/panel/ | checked |\n").join("")+"## Entity Routes")
+    .replace("## Current Memory Nodes",more.map(id=>"| "+id+" | consumes | ENT-DATA | downstream | contract / revision-1 |\n").join("")+"## Current Memory Nodes")
+    .replace("## Pending Memory Events",more.map(id=>"| "+id+" | revision-1 | "+id+" | none | EVIDENCE_ONLY | public fixture | reviewer |\n").join("")+"## Pending Memory Events");
+  return {task,observation,g,contract,prepare:()=>prepareChange(task,g,observation,()=>contract)};
+}
+
+function finishChange(task,p) {
+  const done = {...task,assignment:structuredClone(p.assignment),action:"accept",acceptanceEvidence:"verified"};
+  delete done.routing;
+  done.assignment.obligations[0].state = "DONE";
+  const proof = {...structuredClone(p.readback),changed:["label.mjs"]};
+  if (done.assignment.impact) proof.outcomes = done.assignment.outcomes.map(o=>({...o,observed:o.expected,preserved:o.absent,evidence:"observed"}));
+  else proof.local = {check:"label",expected:"shown",actual:"shown",evidence:"observed"};
+  return {done,proof,accept:()=>evaluateTaskDisposition(done,proof,p.route).productAccepted};
+}
+
+test("A7 local work skips recall and holds when its real boundary changes",async()=>{
+  const {task,observation} = change(0);
+  const run = ()=>prepareChange(task,null,observation,()=>assert.fail("no discovery"));
+  const p = await run();
+  assert.equal(p.status,"PROPOSED",p.reason);
+  const brief = briefTask({...task,assignment:p.assignment},p.readback).brief;
+  assert.deepEqual(Object.keys(brief),["purpose","source","deliver","check"]);
+  const {proof,accept} = finishChange(task,p);
+  assert.ok(accept());
+  proof.local.actual = "wrong";
+  assert.equal(accept(),false);
+  proof.local.actual = "shown";
+  proof.changed.push("policy.mjs");
+  assert.equal(accept(),false);
+  observation.surface.complete = false;
+  assert.equal((await run()).status,"UNVERIFIED");
+});
+
+test("A7 keeps one common rule for 100 real consumers and requires the last observation",async()=>{
+  for (const n of [3,10,30,100]) {
+    const {task,g,prepare} = change(n);
+    assert.deepEqual(validateMemoryGraph(g,manifest,{inspectionOnly:true}),[]);
+    const p = await prepare();
+    assert.equal(p.status,"PROPOSED",p.reason);
+    const {brief} = briefTask({...task,assignment:p.assignment},p.readback,p.route);
+    assert.equal(brief.shared[0].receivers,n);
+    assert.ok(Buffer.byteLength(JSON.stringify(brief)) < 4096);
+    assert.equal(p.assignment.outcomes.length,n);
+    const {proof,accept} = finishChange(task,p);
+    assert.ok(accept());
+    proof.outcomes.pop();
+    assert.equal(accept(),false);
+  }
+});
+
+test("A7 catches a receiver omitted from both graph and examples, rejects stale scope",async()=>{
+  const {task,prepare,observation,contract} = change(2);
+  const p = await prepare();
+  const {accept,proof} = finishChange(task,p);
+  proof.surface.groups[0].consumers.pop();
+  assert.equal(accept(),false);
+  observation.surface.groups[0].consumers.push("ENT-LATE");
+  assert.equal((await prepare()).ownerNext,"RECONCILE_IMPACT");
+  contract.expected["ENT-LATE"]="visible";
+  contract.absent["ENT-LATE"]="reject";
+  assert.equal((await prepare()).ownerNext,"RECONCILE_IMPACT");
+  observation.surface.revision = "old";
+  assert.equal((await prepare()).status,"UNVERIFIED");
+});

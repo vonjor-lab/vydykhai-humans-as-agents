@@ -30,7 +30,7 @@ import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.m
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
+import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -2801,6 +2801,41 @@ function memoryGraphVersion(content) {
   return matches.length === 1 ? Number(matches[0][1]) : null;
 }
 
+// Inputs are owner observations. Never derive the inventory from the graph.
+export async function prepareChange(task, graph, observation, discover) {
+  const gap = reason => ({status:"UNVERIFIED",owner:task?.owner,ownerNext:"RECONCILE_IMPACT",reason});
+  const t = structuredClone(task), proof = structuredClone(observation);
+  const a = t?.assignment;
+  if (!a || t.action !== "execute" || a.surface !== undefined || a.impact !== undefined ||
+      a.outcomes !== undefined || a.obligations?.length !== 1 || a.obligations[0]?.owner !== t.owner ||
+      a.obligations[0].covers !== undefined || !validSurface(t,proof) || proof.contract !== undefined)
+    return gap("need a fresh scope and independent inventory");
+  if (evaluateCurrentAssignment(t).status !== "PASS" || t.pause !== "CLEARED" || t.effects !== "RECONCILED")
+    return gap("reconcile authority, pause and effects before discovery");
+  const groups = proof.surface.groups;
+  if (groups.length) {
+    proof.contract = [];
+    for (const group of groups) {
+      if (typeof discover !== "function") return gap("supply the public contract");
+      proof.contract.push(structuredClone(await discover(structuredClone(group))));
+    }
+  }
+  a.surface = changeBinding(t,proof);
+  if (!a.surface) return gap("reconcile registered receivers with public examples");
+  let route;
+  if (groups.length) {
+    const p = prepareImpact(t,graph,proof);
+    if (p.status !== "PROPOSED") return {...p,owner:t.owner,ownerNext:p.ownerNext ?? "RECONCILE_IMPACT"};
+    t.assignment = p.assignment;
+    route = p.route;
+  } else {
+    a.outcomes = [];
+  }
+  const check = briefTask(t,proof,route);
+  if (!check.brief) return {...check,owner:t.owner};
+  return {status:"PROPOSED",assignment:t.assignment,readback:proof,route,executionAuthorized:false};
+}
+
 // One-owner proposal only. The owner approves the scope before dispatch.
 // Never overwrite an existing assignment or silently narrow an ambiguous hit.
 export function prepareImpact(task, graph, readback) {
@@ -2820,7 +2855,7 @@ export function prepareImpact(task, graph, readback) {
   if (!assignment.outcomes) return gap("restore current public examples and controls");
   const check = guideTask(proposed,readback,route);
   if (check.status !== "PASS") return check;
-  return {status:"PROPOSED",assignment,executionAuthorized:false};
+  return {status:"PROPOSED",assignment,route,executionAuthorized:false};
 }
 
 

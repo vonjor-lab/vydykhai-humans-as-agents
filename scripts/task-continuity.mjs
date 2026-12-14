@@ -1,4 +1,5 @@
 // Compare authenticated checkpoint projections; never infer intent from final prose.
+import {canonicalJson,sha256} from "./memory-brief.mjs";
 import { createHash } from "node:crypto";
 import { usableNativeWait } from "./manager-event-wait.mjs";
 
@@ -6,6 +7,47 @@ const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const keys = (v, names) => object(v) && Object.keys(v).length === names.length && names.every(k => Object.hasOwn(v, k));
 const text = v => typeof v === "string" && v.trim() === v && v.length > 0 && v.length <= 4096 &&
   !/[\r\n\0]/.test(v) && !/<[^>]*>/.test(v);
+
+// A trusted adapter reads affected registrations independently of recall and
+// executable examples. Bind that observation to both dispatch and acceptance.
+const stamp = value => sha256(canonicalJson(value));
+const sameTask = (task, proof) => object(proof) &&
+  ["work","revision","candidate","authority"].every(k => proof[k] === task[k]);
+export function validSurface(task, proof) {
+  const s = proof?.surface;
+  if (!sameTask(task,proof) || !sameTask(task,s) || s.complete !== true || !text(s.source) ||
+      !Array.isArray(s.groups) || s.groups.length > 128 ||
+      !Array.isArray(s.files) || !s.files.length || !s.files.every(text) ||
+      new Set(s.files).size !== s.files.length) return false;
+  const seen = new Set();
+  for (const g of s.groups) {
+    if (!object(g) || !text(g.producer) || !text(g.input) || !text(g.digest) ||
+        !/^[a-f0-9]{64}$/.test(g.digest) || !Array.isArray(g.consumers) || !g.consumers.length ||
+        !g.consumers.every(text) || new Set(g.consumers).size !== g.consumers.length ||
+        (g.shared !== undefined && typeof g.shared !== "boolean")) return false;
+    const key = JSON.stringify([g.producer,g.input]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+export function changeBinding(task, proof) {
+  if (!validSurface(task,proof)) return;
+  const {surface,contract} = proof;
+  if (!surface.groups.length) {
+    if (contract !== undefined || proof.request !== undefined || !text(surface.check) || !text(surface.expected)) return;
+    return stamp(surface);
+  }
+  if (!text(proof.request) || !Array.isArray(contract) || contract.length !== surface.groups.length) return;
+  for (const [i,g] of surface.groups.entries()) {
+    const c = contract[i];
+    if (c?.producer !== g.producer || c.input !== g.input || !keys(c.expected,g.consumers) ||
+        (g.shared && !text(c.condition)) || (c.condition !== undefined && !text(c.condition))) return;
+  }
+  return stamp([surface,contract]);
+}
+
 const identity = ["work", "revision", "checkpoint", "humanEvent", "contextEpoch"];
 const validProfile = p => keys(p, ["source","model","effort"]) && text(p.source) && text(p.model) &&
   /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(p.model) && ["low","medium","high","xhigh","max","ultra"].includes(p.effort);
@@ -383,6 +425,20 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
   // The host supplies a fresh recall separately. An assignment cannot specify
   // its own list of required consumers. A single proof can cover many links.
   const a = v.assignment;
+  if (Object.hasOwn(a,"surface") || reviewReadback?.surface !== undefined) {
+    const mismatch = reason => ({...hold(reason),owner:v.owner,ownerNext:"RECONCILE_IMPACT"});
+    if (!text(a.surface) || a.surface !== changeBinding(v,reviewReadback) ||
+        !!a.impact !== !!reviewReadback.surface.groups.length)
+      return mismatch("restore the current independent registration inventory and public contract");
+    if (v.action === "accept") {
+      const {changed,local} = reviewReadback;
+      if (!Array.isArray(changed) || !changed.every(file=>reviewReadback.surface.files.includes(file)))
+        return mismatch("read the actual change set and recheck its boundary");
+      if (!a.impact && (!object(local) || local.check !== reviewReadback.surface.check || local.expected !== reviewReadback.surface.expected ||
+          local.expected !== local.actual || !text(local.evidence)))
+        return mismatch("verify the local outcome independently");
+    }
+  }
   if (v.action === "accept" && !Array.isArray(a.outcomes))
     return {...hold("restore the approved local or cross-module boundary"),ownerNext:"RECONCILE_IMPACT"};
   if ((Object.hasOwn(a,"outcomes") && (!Array.isArray(a.outcomes) || a.outcomes.length)) ||
@@ -737,6 +793,11 @@ export function briefTask(task, readback, route) {
   const {operation,purpose,source,deliver,basis,obligation,check,correction,difference,impact} = s;
   const brief = {operation, purpose, source, obligation, ...(basis !== source ? {basis} : {}),
     deliver, ...(difference ? {difference} : {check}), ...(correction ? {correction} : {})};
+  if (task.assignment.surface && !impact && operation === "implement" &&
+      basis === source && !correction && !difference) {
+    delete brief.operation;
+    delete brief.obligation;
+  }
   if (impact) {
     const {covers,outcomes,upstream,downstream,preserve,reuse,items,handoffs} = impact;
     Object.assign(brief,{trace:impact.check,covers,outcomes,upstream,downstream,preserve,reuse,
@@ -744,8 +805,39 @@ export function briefTask(task, readback, route) {
         ({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})),
       links:handoffs.map(({from,relation,to,qualification,source})=>[from,relation,to,qualification,source])});
   }
+  if (impact && task.assignment.surface) projectGroups(brief,readback);
   if (Buffer.byteLength(JSON.stringify(brief)) > 4096)
     return {status:"HELD", reason:"split this obligation without dropping a receiver or constraint",
       ownerNext:"SELECT_OBLIGATION", replayAuthorized:false, productAccepted:false};
   return {status:"PASS",executionAuthorized:false,replayAuthorized:false,brief};
+}
+
+// Only owner-certified common changes can delegate receiver-specific checks
+// to the host. A differing qualification, separate path or constraint stays.
+function projectGroups(brief,{surface,contract}) {
+  const delegated = new Set(), groups = [];
+  for (const [i,g] of surface.groups.entries()) {
+    const rows = brief.outcomes.filter(o=>o.producer===g.producer && o.input===g.input);
+    const {condition} = contract[i];
+    if (!g.shared || rows.length < 2 || rows.length !== g.consumers.length) {
+      if (condition) for (const row of rows) row.condition = condition;
+      continue;
+    }
+    const ids = new Set(g.consumers);
+    const links = new Set(brief.links.filter(([id,rel,to])=>rel==="consumes" && to===g.input && ids.has(id)));
+    const qualifications = new Map([...links].map(([, , ,q,s])=>[JSON.stringify([q,s]),{qualification:q,source:s}]));
+    if (links.size !== ids.size || qualifications.size !== 1) {
+      for (const row of rows) row.condition = condition;
+      continue;
+    }
+    groups.push({condition,example:rows[0],receivers:rows.length,...qualifications.values().next().value,
+      verify:"Host checks every registered receiver. Inspect individual cases by input."});
+    for (const row of rows) delegated.add(row);
+    brief.links = brief.links.filter(link=>!links.has(link));
+  }
+  if (!groups.length) return;
+  brief.shared = groups;
+  brief.outcomes = brief.outcomes.filter(o=>!delegated.has(o));
+  const receivers = new Set([...delegated].map(o=>o.consumer));
+  brief.covers = brief.covers.filter(id=>!receivers.has(id) || brief.links.some(link=>link[0]===id));
 }
