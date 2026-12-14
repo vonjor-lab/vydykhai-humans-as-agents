@@ -1380,3 +1380,33 @@ test("A7 reuses accepted preparation across workers, refreshes only the changed 
   memory.values().next().value.contract.given = "damaged";
   assert.equal((await prepare()).reused,0);
 });
+
+import {observeChange} from "../scripts/task-continuity.mjs";
+
+test("A7 finds a public counterexample, preserves the failed attempt and verifies repair at every receiver",async()=>{
+  const {task,contract,prepare,g} = change(3);
+  task.budget.bounds = Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:1000,spent:10,next:100}]));
+  contract.edges = ["string-zero","null"].map(given=>({given,expected:contract.absent}));
+  const p = await prepare();
+  task.assignment = p.assignment;
+  const measure = bad=>async({consumer,given})=>({actual:consumer+(given==="zero" || bad && given!=="absent" ? ":0" : ":-"),evidence:"public fixture"});
+  const mismatch = await observeChange(task,p.readback,measure(true));
+  assert.equal(mismatch.status,"DIFFERENCE");
+  assert.match(mismatch.checks[0].check,/null/);
+  task.attempts.push({id:"one",outcome:"failed",hypothesis:"loose",evidence:"fixture",escalated:false,checks:mismatch.checks});
+  task.next.check = mismatch.checks[0].check;
+  const b = briefTask(task,p.readback,p.route);
+  assert.equal(b.brief.difference.actual,mismatch.checks[0].actual);
+  const held = await observeChange(task,p.readback,async()=>undefined);
+  assert.equal(held.owner,task.owner);
+  assert.equal(held.status,"UNVERIFIED");
+  const {done} = finishChange(task,p);
+  const good = await observeChange(task,p.readback,measure(false));
+  assert.equal(good.status,"OBSERVED");
+  const receipt = {...good.proof,changed:["label.mjs"]};
+  assert.equal(acceptChange(done,g,receipt).productAccepted,false);
+  done.attempts = [...done.attempts,{id:"two",outcome:"succeeded",hypothesis:"strict",evidence:"repair",escalated:false,progressEvidence:"receiver replay"}];
+  assert.ok(acceptChange(done,g,receipt).productAccepted);
+  receipt.outcomes.at(-1).edges.pop();
+  assert.equal(acceptChange(done,g,receipt).productAccepted,false);
+});

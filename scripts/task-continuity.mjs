@@ -42,6 +42,10 @@ export function changeBinding(task, proof) {
   if (!text(proof.request) || !Array.isArray(contract) || contract.length !== surface.groups.length) return;
   for (const [i,g] of surface.groups.entries()) {
     const c = contract[i];
+    if (c?.edges !== undefined && (!Array.isArray(c.edges) || c.edges.length > 16 ||
+        c.edges.some(e=>!object(e) || !text(e.given) || !keys(e.expected,g.consumers) ||
+          !Object.values(e.expected).every(text)) ||
+        new Set([c.given,c.control,...c.edges.map(e=>e.given)]).size !== c.edges.length+2)) return;
     if (c?.producer !== g.producer || c.input !== g.input || !keys(c.expected,g.consumers) ||
         (g.shared && !text(c.condition)) || (c.condition !== undefined && !text(c.condition))) return;
   }
@@ -481,6 +485,17 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
           !proof.outcomes.every(o => transfer(o) && text(o.observed) && text(o.preserved) && o.observed !== o.preserved))
         return gap("supply the current independent outcome checks from the accepted brief");
       const seen = new Map(proof.outcomes.map(row=>[transferKey(row),row]));
+      if (a.surface) for (const c of proof.contract) {
+        if (!c.edges?.length) continue;
+        for (const consumer of Object.keys(c.expected)) {
+          const {producer,input,signal} = c;
+          const rows = seen.get(transferKey({producer,input,consumer}))?.edges;
+          if (!Array.isArray(rows) || rows.length !== c.edges.length || c.edges.some(({given,expected},i)=>
+            rows[i]?.check !== JSON.stringify({producer,input,consumer,signal,given}) ||
+            rows[i].actual !== expected[consumer] || !text(rows[i].evidence)))
+            return gap("replay public boundary cases at every receiver",[{producer,input,consumer}]);
+        }
+      }
       const unverified = cases.filter(o=>{
         const row = seen.get(transferKey(o));
         if (o.rule && (row?.rule !== o.rule || row.substituted !== o.probe || !text(row.probeEvidence))) return true;
@@ -507,6 +522,9 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
     return hold("bounded cumulative attempt history unavailable");
   }
   if (v.attempts.some(a => a.outcome === "unknown")) return result("OUTCOME_UNKNOWN", "unknown attempt requires reconciliation");
+  if (a.surface && v.action === "accept" && v.attempts.length &&
+      (v.attempts.at(-1).outcome !== "succeeded" || !text(v.attempts.at(-1).progressEvidence)))
+    return hold("confirm a successful measured attempt after the last failure");
   const routing = evaluateEnrolledRouting(v);
   if (routing && routing.status !== "PASS") return hold(routing.reason);
   const r = v.review;
@@ -840,4 +858,57 @@ function projectGroups(brief,{surface,contract}) {
   brief.outcomes = brief.outcomes.filter(o=>!delegated.has(o));
   const receivers = new Set([...delegated].map(o=>o.consumer));
   brief.covers = brief.covers.filter(id=>!receivers.has(id) || brief.links.some(link=>link[0]===id));
+}
+
+// Public checks are executable on the host. The adapter measures the changed
+// candidate and never sees the expected response or the private evaluator.
+export async function observeChange(task, readback, measure) {
+  const t = structuredClone(task), proof = structuredClone(readback);
+  const gap = reason=>({status:"UNVERIFIED",owner:t?.owner,ownerNext:"LOCATE_FIRST_DIFFERENCE",reason});
+  if (!t?.assignment?.surface || t.assignment.surface !== changeBinding(t,proof) ||
+      t.effects !== "RECONCILED" || t.pause !== "CLEARED" || evaluateCurrentAssignment(t).status !== "PASS" ||
+      typeof measure !== "function") return gap("restore current public inputs and authority");
+  const results = [];
+  if (!proof.surface.groups.length) {
+    const {check,expected} = proof.surface;
+    const observed = await measure({check});
+    proof.local = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
+    results.push(proof.local);
+  } else {
+    proof.outcomes = [];
+    for (const [i,c] of proof.contract.entries()) {
+      for (const consumer of proof.surface.groups[i].consumers) {
+        const {producer,input,signal,source,given,control,rule} = c;
+        const row = {producer,input,consumer,signal,source,given,control};
+        const read = async (value,expected,substitute=false)=>{
+          const args = {producer,input,consumer,signal,given:value,...(substitute ? {substitute:rule} : {})};
+          const observed = await measure({...args});
+          const check = JSON.stringify(args);
+          const result = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
+          results.push(result);
+          return result;
+        };
+        const positive = await read(given,c.expected[consumer]);
+        const negative = await read(control,c.absent[consumer]);
+        row.observed = positive.actual;
+        row.preserved = negative.actual;
+        row.evidence = positive.evidence;
+        if (rule) {
+          const alt = await read(given,c.probe[consumer],true);
+          Object.assign(row,{rule,substituted:alt.actual,probeEvidence:alt.evidence});
+        }
+        if (c.edges) {
+          row.edges = [];
+          for (const edge of c.edges) row.edges.push(await read(edge.given,edge.expected[consumer]));
+        }
+        proof.outcomes.push(row);
+      }
+    }
+  }
+  if (!results.length || results.some(r=>![r.check,r.expected,r.actual,r.evidence].every(text)))
+    return gap("restore missing public observations");
+  const mismatch = results.filter(r=>r.actual!==r.expected)
+    .sort((a,b)=>Buffer.byteLength(a.check)-Buffer.byteLength(b.check))[0];
+  if (mismatch) return {status:"DIFFERENCE",owner:t.owner,checks:[mismatch]};
+  return {status:"OBSERVED",proof,productAccepted:false};
 }
