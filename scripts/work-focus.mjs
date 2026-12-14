@@ -36,19 +36,63 @@ export async function readScope(scope, directory=process.cwd()) {
   return Object.fromEntries(files);
 }
 
-export function focusWork({request,targets}, files, graph) {
-  need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f)),"RESTORE_REQUEST_AND_TARGETS");
+export function focusWork({request,targets}, files, graph, before=files) {
+  need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
+  const impact = inspectChange(before,files,targets);
   const focus = {request,targets};
+  if (impact.affected.some(f=>!targets.includes(f)))
+    focus.verify = impact.affected.filter(f=>!targets.includes(f));
+  if (impact.unresolved.length) focus.unknown = impact.unresolved.length;
   if (graph!==undefined) {
     const route = deriveMemoryRoute(graph,request,{impact:true});
     if (route.status!=="RECALL_CANDIDATE") {
       focus.gap = route.reason ?? route.gaps?.[0] ?? "CHECK_GRAPH";
     } else {
-      focus.decisions = route.items.map(({id,apply,avoid,verify,source,ownerGate,returnWhen})=>
-        ({id,apply,avoid,verify,source,ownerGate,returnWhen}));
+      focus.decisions = route.items.map(({id,apply,because,avoid,verify,source,ownerGate,returnWhen})=>
+        ({id,apply,because,avoid,verify,source,ownerGate,returnWhen}));
       focus.preserve = route.impact.preserve;
       focus.reuse = route.impact.reuse;
     }
   }
-  return {status:"FOCUS",executionAuthorized:false,productAccepted:false,focus};
+  return {status:impact.outside.length ? "HELD" : "FOCUS",executionAuthorized:false,productAccepted:false,focus,impact};
+}
+
+// A lower bound on impact, independent of the graph and registry. Include
+// removed edges as well as added ones. Never execute project code here.
+export function inspectChange(before,after,targets) {
+  need(unique(targets) && targets.every(safe),"RESTORE_TARGETS");
+  const names = new Set([...Object.keys(before),...Object.keys(after)]);
+  const changed = [...names].filter(f=>before[f]!==after[f]).sort();
+  const outside = changed.filter(f=>!targets.includes(f));
+  const uses = new Map(), unresolved = new Set();
+  for (const files of [before,after]) for (const [file,body] of Object.entries(files)) {
+    need(safe(file) && typeof body==="string","INVALID_SOURCE_SNAPSHOT");
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+    if (/\b(?:require|import)\s*\(\s*(?![\s'"])/.test(body)) unresolved.add(file);
+    const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']([^"'\r\n]+)["']/g;
+    for (const [,spec] of body.matchAll(imports)) {
+      if (!spec.startsWith(".")) {
+        if (!spec.startsWith("node:")) unresolved.add(file);
+        continue;
+      }
+      const base = path.posix.join(path.posix.dirname(file),spec);
+      const candidates = new Set([base]);
+      for (const suffix of [".ts",".tsx",".js",".jsx",".mjs",".cjs",".mts",".cts",".json"]) {
+        candidates.add(base+suffix);
+        candidates.add(base+"/index"+suffix);
+        candidates.add(base.replace(/\.[cm]?jsx?$/,suffix));
+      }
+      const hits = [...candidates].filter(name=>Object.hasOwn(files,name));
+      if (hits.length!==1) unresolved.add(file);
+      for (const name of hits) {
+        if (!uses.has(name)) uses.set(name,new Set());
+        uses.get(name).add(file);
+      }
+    }
+  }
+  const touched = new Set(changed.length ? changed : targets);
+  for (const name of touched) for (const user of uses.get(name) ?? []) touched.add(user);
+  const affected = [...touched].sort();
+  const candidate = hash(affected.map(f=>[f,before[f]??null,after[f]??null]));
+  return {changed,outside,affected,unresolved:[...unresolved].sort(),candidate};
 }

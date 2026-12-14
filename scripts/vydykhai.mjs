@@ -3652,7 +3652,10 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const graph = input.graph ? (await readMemoryGraph(input.graph)).text : undefined;
     if (graph && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
       throw Error("MEMORY_GRAPH_INVALID");
-    console.log(JSON.stringify(focusWork(input,files,graph)));
+    const before = input.base ? await readScope(input.scope ?? input.targets,input.base) : files;
+    const result = focusWork(input,files,graph,before);
+    console.log(JSON.stringify(result));
+    if (result.status==="HELD") process.exitCode = 2;
     return;
   }
   if (command === "work") {

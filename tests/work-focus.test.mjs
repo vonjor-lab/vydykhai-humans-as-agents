@@ -29,3 +29,22 @@ test("A8 installed work preserves the exact request, needs no preparer and reads
   await assert.rejects(readScope(["../outside"],dir),/SCOPE/);
   assert.throws(()=>focusWork(input,{}),/TARGETS/);
 });
+
+import {inspectChange} from "../scripts/work-focus.mjs";
+const sources = {"rule.ts":"export const valid=true", "barrel.ts":"export * from './rule.js'",
+  "view.tsx":"import {valid} from './barrel'", "unused.ts":"export const unrelated=true"};
+test("A8 follows reexports, removed consumers, new branches and cycles without leaking sibling work",()=>{
+  const edited = {...sources,"rule.ts":"export const valid=false"};
+  const r = focusWork(input,edited,undefined,sources);
+  assert.deepEqual(r.focus.verify,["barrel.ts","view.tsx"]);
+  assert.deepEqual(r.impact.changed,["rule.ts"]);
+  const other = {...edited,"unused.ts":"changed"};
+  assert.equal(focusWork(input,other,undefined,sources).status,"HELD");
+  const base = {...sources,"unused.ts":"changed"};
+  assert.equal(inspectChange(base,other,input.targets).candidate,r.impact.candidate);
+  const next = {...edited,"barrel.ts":"","new.ts":"const x=require('./rule')","x.ts":"import(x)"};
+  assert.ok(inspectChange(sources,next,input.targets).affected.includes("view.tsx"));
+  assert.deepEqual(inspectChange(sources,next,input.targets).unresolved,["x.ts"]);
+  assert.equal(inspectChange(sources,{...edited,"rule.ts":"import './view'"},input.targets).affected.length,3);
+  assert.ok(inspectChange(edited,{...edited,"new.ts":"import './rule'"},input.targets).outside.includes("new.ts"));
+});
