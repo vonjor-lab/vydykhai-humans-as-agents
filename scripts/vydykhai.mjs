@@ -2801,8 +2801,32 @@ function memoryGraphVersion(content) {
   return matches.length === 1 ? Number(matches[0][1]) : null;
 }
 
+// Disposable index over accepted public examples. One entry per transfer
+// family in a trusted project context. Never cache an observed outcome.
+const slot = g => canonicalJson([g.producer,g.input]);
+const fingerprint = (g,c) => sha256(canonicalJson([g,c]));
+
+export function acceptChange(task, graph, proof, memory) {
+  const pin = task?.assignment?.impact;
+  const route = pin ? deriveMemoryRoute(graph,pin.request,{impact:true,scope:pin.scope ?? undefined}) : undefined;
+  const verdict = evaluateTaskDisposition(task,proof,route);
+  if (!verdict.productAccepted) return verdict;
+  if (!task.assignment.surface || !proof?.surface)
+    return {...verdict,status:"UNVERIFIED",productAccepted:false,reason:"missing independent scope"};
+  let learned = 0;
+  if (memory) for (const [i,g] of proof.surface.groups.entries()) {
+    const contract = structuredClone(proof.contract[i]);
+    const key = slot(g), digest = fingerprint(g,contract);
+    if (memory.get(key)?.digest !== digest || fingerprint(g,memory.get(key)?.contract ?? null) !== digest) {
+      memory.set(key,{digest,contract});
+      learned++;
+    }
+  }
+  return {...verdict,learned};
+}
+
 // Inputs are owner observations. Never derive the inventory from the graph.
-export async function prepareChange(task, graph, observation, discover) {
+export async function prepareChange(task, graph, observation, discover, memory) {
   const gap = reason => ({status:"UNVERIFIED",owner:task?.owner,ownerNext:"RECONCILE_IMPACT",reason});
   const t = structuredClone(task), proof = structuredClone(observation);
   const a = t?.assignment;
@@ -2813,11 +2837,18 @@ export async function prepareChange(task, graph, observation, discover) {
   if (evaluateCurrentAssignment(t).status !== "PASS" || t.pause !== "CLEARED" || t.effects !== "RECONCILED")
     return gap("reconcile authority, pause and effects before discovery");
   const groups = proof.surface.groups;
+  let reused = 0;
   if (groups.length) {
     proof.contract = [];
     for (const group of groups) {
-      if (typeof discover !== "function") return gap("supply the public contract");
-      proof.contract.push(structuredClone(await discover(structuredClone(group))));
+      const prior = memory?.get(slot(group));
+      if (prior?.contract && prior.digest === fingerprint(group,prior.contract)) {
+        proof.contract.push(structuredClone(prior.contract));
+        reused++;
+      } else {
+        if (typeof discover !== "function") return gap("supply the public contract");
+        proof.contract.push(structuredClone(await discover(structuredClone(group))));
+      }
     }
   }
   a.surface = changeBinding(t,proof);
@@ -2833,7 +2864,7 @@ export async function prepareChange(task, graph, observation, discover) {
   }
   const check = briefTask(t,proof,route);
   if (!check.brief) return {...check,owner:t.owner};
-  return {status:"PROPOSED",assignment:t.assignment,readback:proof,route,executionAuthorized:false};
+  return {status:"PROPOSED",assignment:t.assignment,readback:proof,route,reused,executionAuthorized:false};
 }
 
 // One-owner proposal only. The owner approves the scope before dispatch.

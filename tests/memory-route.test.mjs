@@ -1340,3 +1340,43 @@ test("A7 catches a receiver omitted from both graph and examples, rejects stale 
   observation.surface.revision = "old";
   assert.equal((await prepare()).status,"UNVERIFIED");
 });
+
+import {acceptChange} from "../scripts/vydykhai.mjs";
+
+test("A7 reuses accepted preparation across workers, refreshes only the changed transfer and never caches success",async()=>{
+  const {task,contract,observation} = change();
+  const downstream = {producer:"ENT-DOWNSTREAM",input:"ENT-INVOICE",consumers:["ENT-ARCHIVE"],digest:"2".repeat(64)};
+  observation.surface.groups.push(downstream);
+  const g = impactGraph();
+  let memory = new Map(), calls = [];
+  const discover = group=>{
+    calls.push(group.input);
+    return group.input==="ENT-DATA" ? contract : {producer:group.producer,input:group.input,
+      given:"ready",control:"empty",source:"archive",expected:{"ENT-ARCHIVE":"ok"},absent:{"ENT-ARCHIVE":"none"},signal:"file"};
+  };
+  const prepare = ()=>prepareChange(task,g,observation,discover,memory);
+  const cold = await prepare();
+  assert.equal(cold.status,"PROPOSED",cold.reason);
+  const {done,proof} = finishChange(task,cold);
+  assert.equal(memory.size,0);
+  assert.equal(acceptChange(done,g,{...proof,outcomes:[]},memory).productAccepted,false);
+  assert.equal(memory.size,0);
+  assert.equal(acceptChange(done,g,proof,memory).learned,2);
+  assert.equal(acceptChange(done,g,proof,memory).learned,0);
+  memory = new Map(JSON.parse(JSON.stringify([...memory])));
+  calls = [];
+  task.candidate = observation.candidate = observation.surface.candidate = "next";
+  const warm = await prepare();
+  assert.equal(warm.reused,2);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(warm.assignment.outcomes,cold.assignment.outcomes);
+  const next = finishChange(task,warm);
+  next.proof.outcomes[0].observed = "wrong";
+  assert.equal(acceptChange(next.done,g,next.proof,memory).productAccepted,false);
+  assert.equal(acceptChange(done,g.replace("event-2","event-3"),proof,memory).productAccepted,false);
+  downstream.digest = "3".repeat(64);
+  assert.equal((await prepare()).reused,1);
+  assert.deepEqual(calls,["ENT-INVOICE"]);
+  memory.values().next().value.contract.given = "damaged";
+  assert.equal((await prepare()).reused,0);
+});
