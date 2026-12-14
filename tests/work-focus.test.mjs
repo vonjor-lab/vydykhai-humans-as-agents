@@ -194,3 +194,38 @@ test("A8 allowance deltas preserve history, capacity and tamper checks on restar
   await writeFile(file,JSON.stringify(row));
   await assert.rejects(store.read(),/HISTORY_INVALID/);
 });
+
+test("A8 Final keeps possible calls in owner review across deleted links, cycles and languages",async t=>{
+  const before={"rule.ts":"function calculateAmount() {}","receiver.js":"calculateAmount()",
+    "view.js":"import './receiver.js'","other.py":"calculateAmount()","extra.js":"import 'external'"};
+  const r=focusWork(input,before);
+  assert.deepEqual(r.focus,input);
+  assert.deepEqual(r.impact.review,["receiver.js","view.js"]);
+  assert.deepEqual(r.impact.unresolved,["extra.js"]);
+  const after={...before,"rule.ts":""};
+  assert.deepEqual(inspectChange(before,after,["rule.ts"]).review,["receiver.js","view.js"]);
+  const drift={...before,"view.js":"import './receiver.js'; // changed"};
+  assert.notEqual(focusWork(input,drift).impact.candidate,r.impact.candidate);
+  assert.equal(focusWork(input,{...before,"other.js":before["rule.ts"]}).impact.review,undefined);
+  const dir=await mkdtemp(path.join(tmpdir(),"calls-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await Promise.all(Object.entries({"a.py":"def compute_price(): pass","b.py":"from .a import compute_price as p",
+    "test_b.py":"import b","c.js":"compute_price()"}).map(([f,v])=>writeFile(path.join(dir,f),v)));
+  const py=await readScope([dir.split("/").at(-1)],path.dirname(dir));
+  const key=f=>path.basename(dir)+"/"+f;
+  assert.deepEqual(inspectChange(py,py,[key("a.py")]).review,[key("b.py"),key("test_b.py")]);
+});
+
+test("A8 Final fresh owner review includes a possible receiver absent from declared imports",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  job.sources["rule.ts"]="function computeAmount() {}";
+  job.sources["other.ts"]="computeAmount()";
+  services.worker=async(_,send)=>{
+    await send({op:"edit",file:"rule.ts",before:job.sources["rule.ts"],after:"right"});
+    return usage;
+  };
+  const r=await host.runChange(job,services);
+  assert.equal(r.reason,"VERIFY_AFFECTED_PATHS");
+  assert.deepEqual(r.impact.review,["other.ts"]);
+  assert.equal(r.productAccepted,false);
+});

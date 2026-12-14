@@ -359,7 +359,7 @@ export function publicTransfers(v, proof) {
   return rows;
 }
 
-function checkTransfers(expected, route, required, gap) {
+export function checkTransfers(expected, route, required, gap) {
   if (!Array.isArray(expected) || !expected.length ||
       !expected.every(o => transfer(o) && ["source","signal","given","expected","control","absent"].every(k=>text(o[k])) &&
         o.given !== o.control && o.expected !== o.absent) ||
@@ -803,6 +803,11 @@ export function guideTask(task, reviewReadback, route) {
     returnTo: routing.orchestrator}};
 }
 
+// A rule travels with its applicability and return condition on both paths.
+export function workerConstraint({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer}) {
+  return {id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer};
+}
+
 // A projection for the worker channel. Authority, accounting and delivery stay
 // in the host. A blocked projection never contains a partial assignment.
 export function briefTask(task, readback, route) {
@@ -820,8 +825,7 @@ export function briefTask(task, readback, route) {
   if (impact) {
     const {covers,outcomes,upstream,downstream,preserve,reuse,items,handoffs} = impact;
     Object.assign(brief,{trace:impact.check,covers,outcomes,upstream,downstream,preserve,reuse,
-      constraints:items.map(({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})=>
-        ({id,apply,avoid,verify,scope,ownerGate,source,returnWhen,protectedPointer})),
+      constraints:items.map(workerConstraint),
       links:handoffs.map(({from,relation,to,qualification,source})=>[from,relation,to,qualification,source])});
   }
   if (impact && task.assignment.surface) projectGroups(brief,readback);

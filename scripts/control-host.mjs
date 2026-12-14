@@ -1134,7 +1134,7 @@ async function runChange(host,input,services) {
           else if (verified.candidate!==impact.candidate || !filled(verified.evidence) ||
               verified.passed!==true || !Array.isArray(verified.checked) ||
               !impact.affected.every(f=>verified.checked.includes(f)) ||
-              (impact.unresolved.length && !filled(verified.resolution))) reason = "VERIFY_AFFECTED_PATHS";
+              ((impact.unresolved.length || impact.review?.some(f=>!verified.checked.includes(f))) && !filled(verified.resolution))) reason = "VERIFY_AFFECTED_PATHS";
         } else if (result.status!=="DIFFERENCE") reason = result.reason;
       }
     } catch (error) {
