@@ -1470,3 +1470,50 @@ test("A7 host path builds, edits and checks one draft with real substitution and
   draft.files["label.mjs"] = "copy";
   assert.equal((await observeChange(task,p.readback,measure)).status,"DIFFERENCE");
 });
+
+import {proposeLesson} from "../scripts/vydykhai.mjs";
+import {focusWork} from "../scripts/work-focus.mjs";
+
+test("A8 decisions survive five unrelated rules and only the changed rule expires",async()=>{
+  const {task,g,observation,contract} = change();
+  const group = observation.surface.groups[0];
+  const memory = new Map();
+  for (let i=0;i<6;i++) {
+    group.decision = "rule-"+i;
+    group.digest = String(i).repeat(64);
+    const p = await prepareChange(task,g,observation,()=>({...contract,signal:"field-"+i}),memory);
+    const {done,proof} = finishChange(task,p);
+    assert.equal(acceptChange(done,g,proof,memory).learned,1);
+  }
+  const restart = new Map(JSON.parse(JSON.stringify([...memory])));
+  group.decision="rule-0";
+  group.digest="0".repeat(64);
+  const a = await prepareChange(task,g,observation,()=>assert.fail("should reuse"),restart);
+  assert.equal(a.readback.contract[0].signal,"field-0");
+  group.digest="a".repeat(64);
+  const b = await prepareChange(task,g,observation,()=>contract,restart);
+  assert.equal(b.reused,0);
+  const {done,proof} = finishChange(task,b);
+  assert.equal(acceptChange(done,g,proof,restart).learned,1);
+  assert.equal(restart.size,6);
+  assert.equal(restart.get(JSON.stringify(["ENT-QUOTE","ENT-DATA","rule-1"])).contract.signal,"field-1");
+});
+
+test("A8 accepted lesson supersedes a decision in place and reaches a new ordinary request",async()=>{
+  const {task,g,prepare} = change();
+  const {done,proof} = finishChange(task,await prepare());
+  const lesson = {id:"MEM-RATE",apply:"Reuse formatAmount with zero",because:"Zero is a valid quote",verify:"Compare zero and absence"};
+  const edit = proposeLesson(done,g,proof,lesson);
+  assert.equal(edit.status,"PROPOSED");
+  const lines = g.split("\n");
+  for (const {at,before,after} of edit.edits) {
+    assert.equal(lines[at],before);
+    lines[at]=after;
+  }
+  const updated = lines.join("\n");
+  assert.deepEqual(validateMemoryGraph(updated,manifest,{inspectionOnly:true}),[]);
+  const r = focusWork({request:"quotation",targets:["a"]},{a:""},updated);
+  assert.equal(r.focus.decisions.find(x=>x.id===lesson.id).apply,lesson.apply);
+  assert.equal(proposeLesson(done,updated,proof,lesson).status,"UNVERIFIED");
+  assert.equal(proposeLesson(done,g,proof,{...lesson,id:"MEM-RETURN"}).status,"UNVERIFIED");
+});

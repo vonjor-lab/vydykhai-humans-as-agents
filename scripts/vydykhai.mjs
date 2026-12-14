@@ -2822,7 +2822,8 @@ export function traceChange(task, registry, roots) {
           !Array.isArray(output.sources) || !output.sources.length ||
           !output.sources.every(s=>typeof s==="string" && s.trim())) return;
       const {input,consumers,shared=false,sources} = output;
-      groups.push({producer,input,consumers:[...consumers],shared,digest:sha256(canonicalJson(sources))});
+      groups.push({producer,input,consumers:[...consumers],shared,digest:sha256(canonicalJson(sources)),
+        ...(output.decision!==undefined ? {decision:output.decision} : {})});
       for (const id of consumers) frontier.add(id);
     }
   }
@@ -2831,9 +2832,9 @@ export function traceChange(task, registry, roots) {
     ...(groups.length ? {} : {check,expected})});
 }
 
-// Disposable index over accepted public examples. One entry per transfer
-// family in a trusted project context. Never cache an observed outcome.
-const slot = g => canonicalJson([g.producer,g.input]);
+// Optional project-local accelerator. A stable decision supersedes its own
+// examples only. Keep legacy slots for callers without semantic identity.
+const slot = g => canonicalJson([g.producer,g.input,...(g.decision ? [g.decision] : [])]);
 const fingerprint = (g,c) => sha256(canonicalJson([g,c]));
 
 export function acceptChange(task, graph, proof, memory) {
@@ -2853,6 +2854,33 @@ export function acceptChange(task, graph, proof, memory) {
     }
   }
   return {...verdict,learned};
+}
+
+// Refine an existing decision in the graph. The proposal has no write power.
+// Only the owner can approve it, revalidate the graph and rerun recall.
+export function proposeLesson(task,graph,proof,{id,apply,because,verify}={}) {
+  const gap = {status:"UNVERIFIED",owner:task?.owner,reason:"check acceptance, decision and original evidence"};
+  if (!acceptChange(task,graph,proof).productAccepted || !task.assignment.impact ||
+      !/^MEM-[A-Za-z0-9_-]+$/.test(id) || ![apply,because,verify,task.acceptanceEvidence].every(x=>
+        typeof x==="string" && x.trim() && x.length<=512 && !/[\r\n\0<>|]/.test(x))) return gap;
+  const pin = task.assignment.impact;
+  const route = deriveMemoryRoute(graph,pin.request,{impact:true,scope:pin.scope ?? undefined});
+  const node = route.items.find(item=>item.id===id && item.type==="DECISION" && item.status==="ACTIVE");
+  if (!node) return gap;
+  const normalize = s=>s.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");
+  if ([apply,because,verify].every((x,i)=>normalize(x)===normalize([node.apply,node.because,node.verify][i])))
+    return {status:"NO_CHANGE"};
+  const lines = graph.split("\n"), start = lines.findIndex(line=>line.startsWith("### "+id+" - "));
+  if (start<0) return gap;
+  const edits = [];
+  for (const [label,old,value] of [["Apply",node.apply,apply],["Because",node.because,because],
+        ["Verify",node.verify,verify],["Source / checked",node.source,task.acceptanceEvidence]]) {
+    const before = "- "+label+": "+old;
+    const at = lines.indexOf(before,start+1);
+    if (at<0 || lines.slice(start+1,at).some(line=>line.startsWith("##"))) return gap;
+    if (old!==value) edits.push({at,before,after:"- "+label+": "+value});
+  }
+  return {status:"PROPOSED",graphSha256:pin.graphSha256,id,edits,executionAuthorized:false};
 }
 
 // Inputs are owner observations. Never derive the inventory from the graph.

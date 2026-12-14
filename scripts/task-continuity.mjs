@@ -24,6 +24,7 @@ export function validSurface(task, proof) {
     if (!object(g) || !text(g.producer) || !text(g.input) || !text(g.digest) ||
         !/^[a-f0-9]{64}$/.test(g.digest) || !Array.isArray(g.consumers) || !g.consumers.length ||
         !g.consumers.every(text) || new Set(g.consumers).size !== g.consumers.length ||
+        (g.decision !== undefined && !text(g.decision)) ||
         (g.shared !== undefined && typeof g.shared !== "boolean")) return false;
     const key = JSON.stringify([g.producer,g.input]);
     if (seen.has(key)) return false;
