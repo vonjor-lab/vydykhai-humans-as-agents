@@ -408,6 +408,13 @@ test('installed callback uses fresh owner progress once, without granting author
   invoke('UserPromptSubmit');await writeFile(path.join(root,'.vydykhai-lock.json'),JSON.stringify(lock));
   assert.match(invoke('Stop').reason,/CHECK_RESUME_CONDITION/,'kit changed while the task did not');
   invoke('UserPromptSubmit');assert.deepEqual(invoke('Stop'),{});
+  const scratch=path.join(root,'.vydykhai','adoption-'+lock.adoptionPlan.id);
+  await mkdir(scratch);await writeFile(path.join(scratch,'sources.json'),'private-draft');
+  const hint=invoke('SessionStart');
+  assert.match(hint.hookSpecificOutput.additionalContext,/adoption-step/);
+  assert.doesNotMatch(JSON.stringify(hint),/private-draft/);
+  assert.equal(hint.decision,undefined);
+  assert.doesNotMatch(JSON.stringify(invoke('SessionStart',{session_id:'other'})),/adoption-step/);
   const foreign=localReport('foreign','B / executor / candidate');
   await writeFile(outbox,foreign);invoke('UserPromptSubmit');
   const source=JSON.stringify(['A','rev','executor','worker-chat']);

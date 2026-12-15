@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-14
 
+Local RC 3 adds resumable private preparation to the same lease. Freeze source facts before graph recall, check the candidate in both directions and retain access limits. Reverse impact reads applicable input rules. Only a trusted host can verify actual application. Existing RC 2 receipts require review under the changed route policy. No channel change or automatic cutover.
+
 Local RC 2 retains version 2.3.0 for historical installers. Use the exact source SHA. Launch, update and reconnect reconcile independent route and resource expectations, owner continuity, separate review and observed use in existing State. Check the installed transition result after copying. No change of release channel or grant.
 
 A8 Integration: keep local changes direct. For linked work, preserve exceptions, compare declared transfers against independent receiver observations and resume confirmed returns. Retain access dependencies during cleanup. Audit routes and protected references on a copy before switching. Reconcile unfinished work at a safe checkpoint; do not activate services or grant access by installation. RC 1 baseline; the comparative small-task cost gate failed.

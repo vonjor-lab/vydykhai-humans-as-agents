@@ -9,7 +9,7 @@ Task contexts own implementation and proof. The orchestrator owns the project go
 
 ## Read route
 
-For “update” / “обновись” or a pending transition, resume [one transition](../../../docs/workflows/framework-activation.md#run-one-transition) from State. Preserve human pauses. A copied kit cannot close the transition.
+For “update” / “обновись” or a pending transition, resume [one transition](../../../docs/workflows/framework-activation.md#run-one-transition) from State. Preserve human pauses. On permitted route work run the installed `adoption-step` before graph lookup. Follow its next step through shadow verification. Never stop at an inventory label or close on local evidence.
 
 For an ordinary current-contract continuation, use the latest relevant event and its lease while the outcome, checkout, kit, prepared context and delivery target are current. Otherwise qualify the same owner at `docs/workflows/framework-activation.md#worker-kit-at-first-use`. A reported failure is evidence, not a new task, pause or grant. For a cold decision, use the control snapshot and `docs/workflows/framework-orchestrator.md#role-contract`. On update resume the adoption-plan even if the kit matches: recover the pre-update work and its latest Return on this turn. On LIMITED, the installer returns control to the active owner: use read-only `guard-foreground --expect-work <key>` in your workspace. A different task is a mismatch, not a substitute. Reconcile from the registered lease/inbox; retain an accepted outcome without replay. Kit integrity is not handoff. Read managed rules once in `AGENTS.md`; the full framework is not a routine prerequisite.
 

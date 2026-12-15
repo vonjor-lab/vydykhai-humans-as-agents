@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {graph,node,healthyState} from "./adoption-fixture.mjs";
-import {assessTransition, assessCapabilityReadiness, assessUpdateAcceptance, resourceCoverageBinding} from "../scripts/adoption-plan.mjs";
+import {verifyAdoptionUse, assessTransition, assessCapabilityReadiness, assessUpdateAcceptance, resourceCoverageBinding} from "../scripts/adoption-plan.mjs";
 import {auditMemory} from "../scripts/memory-route.mjs";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
@@ -104,7 +104,7 @@ function receipt(plan,workspace,decision){
       ...(id==="work-hygiene"?{areas:Object.fromEntries(Object.entries(sources).map(([k,v])=>[k,{status:"CHECKED",sources:v,evidence:"inventory:"+k}]))}:{})}))};
 }
 
-test("installed adoption-plan resumes after restart and binds closure to current State, graph, kit and use",t=>{
+test("installed adoption-plan resumes after restart and binds closure to current State, graph, kit and use",async t=>{
   const dir=realpathSync(mkdtempSync(join(tmpdir(),"vdhi-transition-")));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const cli="scripts/vydykhai.mjs";
@@ -143,10 +143,26 @@ test("installed adoption-plan resumes after restart and binds closure to current
   const proof=receipt(plan,dir,decision);
   put("proof.json",proof);
   const final=[...snapshot,"--receipt","proof.json"];
-  const closed=inspect(final,0);
+  const declared=inspect(final).transition;
+  assert.equal(declared.status,"DECLARED_COMPLETE");
+  assert.equal(declared.action,"VERIFY_HOST_APPLICATION");
+  assert.deepEqual(inspect(final).transition,declared);
+  const event=(id,binding)=>({binding,id,kind:({"case:1":"forward","case:2":"reverse","case:3":"neighbour",
+    "result:9":"application","check:9":"verification","next:10":"continuation"})[id],work:"task:9",
+    attempt:"attempt:1",actor:id==="result:9"?"writer":id==="next:10"?"manager":"reviewer",owner:"manager",
+    source:"LIVE",result:id==="next:10"?"WAIT":"PASS",readback:"verified:"+id});
+  const verify=reader=>verifyAdoptionUse(declared,d.transition,reader);
+  assert.equal((await verify()).status,"PENDING");
+  for(const bad of [{actor:"writer"},{attempt:"other"},{source:"LAB"},{readback:""},{result:"FAIL"},{binding:"old"}]){
+    assert.equal((await verify((id,key)=>({...event(id,key),...(id==="check:9"?bad:{})}))).status,"PENDING");
+  }
+  assert.equal((await verify(()=>{throw Error("offline")})).status,"PENDING");
+  assert.equal((await verifyAdoptionUse(declared,{...d.transition,use:{...d.transition.use,work:"task:10"}},event)).status,"PENDING");
+  assert.equal((await verify((id,key)=>({...event(id,key),readback:"same"}))).status,"PENDING");
+  const closed={transition:await verify(event)};
   assert.equal(closed.transition.status,"ACCEPTED");
   assert.equal(closed.transition.executionAuthorized,false);
-  assert.deepEqual(inspect(final,0).transition,closed.transition);
+  assert.equal(closed.transition.assurance,"HOST_VERIFIED_APPLICATION");
   put("state.md",state.replace("event-7","event-8"));
   assert.equal(inspect(final).transition.action,"RECONCILE_RECEIPT");
   put("state.md",state);put("proof.json",{...proof,planId:"old-bundle"});

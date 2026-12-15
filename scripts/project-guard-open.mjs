@@ -402,6 +402,13 @@ export async function portableGuard(project,{parse,readOutbox,session,decision,r
     if(decision)state.background=decision;
     // An unbound or foreign session must not acknowledge the owner's notices.
     let continueOwner=false,ownerRoute,handoff;
+    // An entry hint is not a wake-up or permission. No checkpoint data in hooks.
+    if(owner && owner===session && !state.paused && ['SessionStart','UserPromptSubmit'].includes(event?.hook_event_name)
+       && /^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(route)){
+      const plan=await updatedPlan(project);
+      if(plan && await localText(project,'.vydykhai/adoption-'+plan+'/sources.json'))
+        handoff={next:'Reconcile owner, Return and pauses, then resume node scripts/vydykhai.mjs adoption-step',executionAuthorized:false};
+    }
     if(owner && owner===session && event && typeof readContinuation==='function' &&
         validTurn(event.turn_id)){
       const turn=event.turn_id, current=readContinuation(route);
@@ -431,7 +438,7 @@ export async function portableGuard(project,{parse,readOutbox,session,decision,r
         const prior=state.ownerHandoff?.key===key?state.ownerHandoff:{key};
         const late=next.next==='CHECK_RETURN_BINDINGS'?next.digest:null;
         if((plan && plan!==prior.plan) || (late && (onEntry || late!==prior.late))){
-          handoff=next;
+          handoff=handoff?{...next,preparation:handoff.next}:next;
           if(onStop){state.ownerHandoff={key,plan,late};continueOwner=true;}
         }
       }

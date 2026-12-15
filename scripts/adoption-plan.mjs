@@ -487,7 +487,7 @@ export function assessTransition(plan, input, receipt, {graph, audit, integrity,
     assurance:"LOCAL_AUDIT_AND_DECLARED_EVIDENCE", scope:input?.scope ?? null};
   const next = (action, data={}) => ({...base,action,...data});
   const ref = x => roleReference(x) && !/[\r\n]/.test(x) && !/^(?:pass|verified|none|true|false|ok|done|unknown|<.*>)$/i.test(x);
-  if (policy!=="routes-and-operations-v1") return next("REVIEW_LEGACY_KIT");
+  if (policy!=="routes-and-operations-v2") return next("REVIEW_LEGACY_KIT");
   if (integrity === false) return next("RESTORE_INSTALLATION");
   if (!input || !r) return next("READ_PROJECT_STATE");
   // A return is reviewed by the parent. Never treat a pause, stale lease or
@@ -569,7 +569,38 @@ export function assessTransition(plan, input, receipt, {graph, audit, integrity,
       !["installation","manager","memory","continuation","independence","productive-resumption"].every(id=>
         plan.updateAcceptance.checks.some(c=>c.id===id && c.status==="CONFIRMED" && ref(c.evidence) && ref(c.owner))))
     return next("RECONCILE_RECEIPT",keys);
-  return next("REUSE_ACCEPTED",{...keys,status:"ACCEPTED"});
+  // Strings, hashes and even an internally consistent REAL receipt are claims.
+  // Never let a workspace choose its own verifier or certify an effect.
+  return next("VERIFY_HOST_APPLICATION",{...keys,status:"DECLARED_COMPLETE",claims:hash({proof,use}),binding:hash({
+    plan:plan.id,source:plan.sourceRevision,stateSha256,...keys,scope:input.scope,receipt,proof,use
+  })});
+}
+
+// Only a trusted host calls this API, from its own pinned runtime. The host
+// re-derives the decision from current inputs and resolves each event by id in
+// its authenticated journal. There is intentionally no CLI flag for this.
+export async function verifyAdoptionUse(decision, transition, readEvent) {
+  const wait = {...decision,status:"PENDING",action:"VERIFY_HOST_APPLICATION",executionAuthorized:false};
+  if (decision?.status!=="DECLARED_COMPLETE" || !/^[a-f0-9]{64}$/.test(decision.binding) ||
+      typeof readEvent!=="function") return wait;
+  const {review:r,use:u}=transition||{};
+  if(!r || !u || r.author===r.reader || hash({proof:r,use:u})!==decision.claims)return wait;
+  const observed=new Set();
+  const refs=[r.forward,r.reverse,r.neighbour,u.application,u.verification,u.continuation];
+  if(new Set(refs).size!==refs.length)return wait;
+  let attempt;
+  for (const [i,kind] of ["forward","reverse","neighbour","application","verification","continuation"].entries()) {
+    let event;
+    try{event=await readEvent(refs[i],decision.binding);}catch{return wait;}
+    if(!event || event.id!==refs[i] || event.kind!==kind || event.binding!==decision.binding ||
+       event.work!==u.work || !roleReference(event.attempt) || (attempt && attempt!==event.attempt) ||
+       event.actor!==(i===3?r.author:i===5?event.owner:r.reader) || !roleReference(event.actor) ||
+       event.source!=="LIVE" || !roleReference(event.readback) || observed.has(event.readback) ||
+       !(i===5?["CONTINUE","WAIT","DONE"].includes(event.result):event.result==="PASS")) return wait;
+    observed.add(event.readback);attempt=event.attempt;
+  }
+  return {...decision,status:"ACCEPTED",action:"REUSE_ACCEPTED",executionAuthorized:false,
+    assurance:"HOST_VERIFIED_APPLICATION"};
 }
 
 export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRevision, previousLock, changelog }) {

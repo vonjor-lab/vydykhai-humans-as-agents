@@ -8,7 +8,7 @@ const ids = value => value?.match(/(?:ENT|MEM)-[A-Za-z0-9_-]+/g) || [];
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const matches = (request, alias) => alias && ` ${request} `.includes(` ${alias} `);
 const termsOf = text => new Set(normalize(text).replaceAll("ё", "е").split(" ")
-  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ию|ия|иях|ях|ах|ам|ов|ей|(?:ть|ли|ет|ит|ют|ят)(?:ся|сь)?|[аеиоуыюя])$/, "$1"))
+  .map(word => word.replace(/^([а-я]{4,}?)(?:иями|ами|ями|ого|ему|ому|ыми|ими|ую|ые|ый|ий|ая|ой|ом|ое|ие|ии|ием|ию|ия|иях|ях|ах|ам|ов|ей|(?:ть|ли|ет|ит|ют|ят)(?:ся|сь)?|[аеиоуыюя])$/, "$1"))
   .map(word => word.replace(/ь$/, ""))
   .filter(word => word.length >= 3));
 
@@ -170,6 +170,18 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
           [...termsOf(w)].every(t => terms.has(t))));
     })) : [];
   if (inferred.length === 1) matched.push(inferred[0]);
+  // Project spellings such as paymentMode and payment_mode are equivalent
+  // only at a unique, complete public alias. No substring or fuzzy selection.
+  if (impact && !explicitRoots && !matched.length && !preserve.length) {
+    const words = s => normalize(s.replace(/([a-z0-9])([A-Z])/g,"$1 $2"));
+    const phrase = words(request);
+    const candidates = anchors.filter(a=>a[2].split(/[/;]/).some(name=>{
+      const alias=words(name);
+      return /^[a-z][a-z0-9]{2,}( [a-z][a-z0-9]{2,})+$/.test(alias) &&
+        matches(phrase,alias);
+    }));
+    if (candidates.length===1) matched.push(candidates[0]);
+  }
   const weakLiteral = !exact?.length && matched.length === 1 && !triggerAnchors.size &&
     !["OPERATION","JOURNEY","CAPABILITY","CONTRACT","MODULE"].includes(matched[0][1]) &&
     aliases.get(matched[0]).every(alias => !matches(query, alias) || termsOf(alias).size < 2);
@@ -320,6 +332,11 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     if (row[1] !== "depends-on" || kinds.get(next) === "OPERATION") inputs.add(next);
   }
   ancestors();
+  // A receiver needs the rules of the data it actually reads, even on a
+  // reverse query. Do not start the producer or another consumer of that data.
+  const readInputs = new Set(impact ? routes.filter(([from,rel,to]) =>
+    rel==="consumes" && affected.has(from) && ["ARTIFACT","DATA","CONTRACT"].includes(kinds.get(to)))
+    .map(r=>r[2]) : []);
   const activeJourneys = new Set([...expanded, ...roots]);
   const selected = new Map();
   const fork = described && candidate.alternatives;
@@ -414,7 +431,9 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
     for (const n of active) {
       const incoming = n.relations.some(r => r.kind === "constrains" && r.targets.some(id =>
         direct.has(id) || selected.has(id) || (review(id) && safeguard(n))));
-      if (incoming || applicable(n)) selected.set(n.id, n);
+      const inputRule = ["INVARIANT","REQUIREMENT","DECISION","COMMITMENT"].includes(n.type) &&
+        n.about.some(id=>readInputs.has(id));
+      if (incoming || inputRule || applicable(n)) selected.set(n.id, n);
     }
     for (const n of selected.values()) {
       // Association retains navigation and coverage, not every sibling's full text.

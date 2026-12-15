@@ -99,6 +99,7 @@ Usage:
   node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
+  node scripts/vydykhai.mjs adoption-step [--stdin]
   node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json> | --state <state.md>] [--graph <graph-or-storage-manifest>] [--receipt <transition-export.json>] --json
   node scripts/vydykhai.mjs work --focus | --hygiene  (read-only, JSON on stdin)
   node scripts/vydykhai.mjs work --output <prepared-dir> --worker <id> [--reply <binding>]  (reply lines on stdin)
@@ -695,7 +696,7 @@ function printAdoption(plan, details = false) {
   if (details) for (const requirement of plan.requirements) console.log(`- ${requirement.id}: ${requirement.action}`);
   else console.log(`Adoption requirements (retained): ${plan.requirements.map(r => r.id).join(", ")}`);
   console.log(plan.next);
-  console.log("Retrieve/resume: node scripts/vydykhai.mjs adoption-plan --json (in the installed workspace). Progress and bounded repair attempts remain in Project State; installation is not activation.");
+  console.log("Retrieve/resume: node scripts/vydykhai.mjs adoption-plan --json (in the installed workspace). Then run node scripts/vydykhai.mjs adoption-step in the installed root for permitted preparation. Retain the same Project State owner and attempt; installation is not activation.");
 }
 
 async function fetchUpstreamManifest(manifest) {
@@ -3691,6 +3692,22 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       ["CAPACITY_UNKNOWN", "EXPANSION_DUE"].includes(result.status) ? 2 : 0;
     return;
   }
+  if (command === "adoption-step") {
+    if(rest.length && (rest.length!==1 || rest[0]!=="--stdin"))throw Error("Use adoption-step [--stdin]");
+    const target=await realpath(process.cwd());
+    if(target!==await realpath(SCRIPT_ROOT) || !(await doctor(target,{offline:true})).ok)
+      throw Error("Run the intact installed kit from the authorised workspace");
+    const lock=await loadLock(target),manifest=await loadManifest(target);
+    if(!lock)throw Error("Installed workspace required");
+    const plan=planAdoption({manifest,managedFiles:lock.managedFiles,agentsBlockHash:lock.agentsBlockHash,
+      sourceRevision:lock.sourceRevision,previousLock:lock,changelog:""});
+    const {adoptionStep}=await import("./adoption-step.mjs");
+    const result=await adoptionStep(target,plan,rest.length?await dispatchInput():null,
+      text=>validateMemoryGraph(text,manifest,{inspectionOnly:true}));
+    console.log(JSON.stringify(result));
+    if(["RECONCILE_OWNER","WAIT_CHECKPOINT"].includes(result.action))process.exitCode=2;
+    return;
+  }
   if (command === "memory-recall") {
     const { memoryRecallCommand, auditMemory } = await import("./memory-route.mjs");
     if (rest[0]==="--audit") {
@@ -3931,6 +3948,13 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const {auditMemory} = await import("./memory-route.mjs");
     plan.transition = assessTransition(plan,input,receipt,{graph,integrity,stateSha256,audit:auditMemory});
     if (stateSha256) plan.transition.stateSha256=stateSha256;
+    if (["READ_PROJECT_STATE","INVENTORY_ROUTES"].includes(plan.transition.action) ||
+        plan.transition.reason==="REPAIR_ROUTES"){
+      const pending=existsSync(path.join(target,".vydykhai","adoption-"+plan.id,"sources.json"));
+      plan.transition.preparation={command:"node scripts/vydykhai.mjs adoption-step",pending,
+        next:pending?"Resume the same private checkpoint after rechecking owner and pauses. Never restart.":
+          "After owner readback collect independent sources before reading graph contents. Continue in this turn."};
+    }
     if ((flags.graph || input?.transition) && plan.transition.status!=="ACCEPTED" && !process.exitCode) process.exitCode=2;
     if (flags.receipt && plan.updateAcceptance.status !== "DOCUMENTED_COMPLETE" && !process.exitCode) process.exitCode = 2;
     if (flags.json) console.log(JSON.stringify(plan, null, 2));
