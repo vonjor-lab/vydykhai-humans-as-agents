@@ -1618,3 +1618,20 @@ test("RC3 named public exceptions survive assignment, independent replay and acc
   receipt.outcomes[1].edges.shift();
   assert.equal(pass(),false);
 });
+
+test("accepted preparation tied only to a registry filename must be rediscovered",async()=>{
+  const {task,contract,observation,g}=change();
+  const {surface,...proof}=observation;
+  const {groups,...registry}=surface;
+  const {producer,input,consumers}=groups[0];
+  const output={input,consumers,sources:["public.json"],decision:"price"};
+  registry.modules=[{id:producer,outputs:[output]},...consumers.map(id=>({id,outputs:[]}))];
+  const memory=new Map();
+  const run=discover=>prepareChange(task,g,{...proof,registry,roots:[producer]},discover,memory);
+  const p=await run(()=>contract);
+  assert.equal(p.status,"PROPOSED",p.reason);
+  const result=finishChange(task,p);
+  assert.equal(acceptChange(result.done,g,result.proof,memory).productAccepted,true);
+  assert.notEqual((await run()).status,"PROPOSED");
+  assert.equal((await run(()=>contract)).reused,0);
+});

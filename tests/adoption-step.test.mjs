@@ -174,3 +174,34 @@ test("a graph disguised as a source is rejected and wrong rule provenance requir
   assert.equal(repair.action,"REPAIR_SHADOW");
   for(const i of [0,1])assert.ok(repair.findings.find(f=>f.index===i).missingRulesFor.includes(2));
 });
+
+test("changed revision or bundle preserves the prior checkpoint and cannot silently start a new one",async t=>{
+  const {step,get,put,run,dir}=fixture(t);
+  const first=step(start);
+  assert.equal(first.action,"COLLECT_FACTS");
+  put(start.graph,broken);
+  const map=step({cursor:first.cursor,facts});
+  const repair=step({cursor:map.cursor,graphSha256:map.graphSha256,checks});
+  assert.equal(repair.action,"REPAIR_SHADOW");
+  const original=get(repair.draft), before=get(".vydykhai-lock.json");
+  const lock=JSON.parse(before);
+  const plan=()=>JSON.parse(run(["adoption-plan","--json"]));
+  const pending=plan();
+  assert.equal(pending.transition.action,"RESUME_PREPARATION");
+  lock.sourceRevision="f".repeat(40);
+  put(".vydykhai-lock.json",JSON.stringify(lock));
+  assert.equal(plan().transition.action,"RECONCILE_OWNER");
+  assert.equal(step(null,2).reason,"REVIEW_PRIOR_CHECKPOINT");
+  put(".vydykhai-lock.json",before);
+  const {adoptionStep}=await import("../scripts/adoption-step.mjs");
+  const next={...pending,id:"a".repeat(64)};
+  for(const input of [null,start]){
+    const result=await adoptionStep(dir,next,input,()=>[]);
+    assert.equal(result.action,"RECONCILE_OWNER");
+    assert.equal(result.executionAuthorized,false);
+  }
+  assert.equal(step().cursor,repair.cursor);
+  assert.equal(get(repair.draft),original);
+  assert.equal(get(start.graph),broken);
+  assert.equal(get(start.state),healthyState);
+});

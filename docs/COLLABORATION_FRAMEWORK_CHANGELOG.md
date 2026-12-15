@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-15
 
+Final local candidate. Reuse the owner's current scope. Restore accepted public preparation from source hashes in the existing trusted host, then verify every receiver independently. Hold earlier migration checkpoints for owner reconciliation when the installation changes.
+
 Local RC 3.2 connects a named public example to an existing active transfer rule. Check the real receiver even on reverse lookup. Reuse the host comparison for observed differences. Ordinary focus stays advisory. No migration or release.
 
 Local RC 3.1 starts at the packaged A8 Integration baseline. Resolve unambiguous alias spellings and retain public transfer rules during a protected hold. Recheck permissions with the existing owner. No change to execution authority.

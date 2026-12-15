@@ -1,7 +1,7 @@
 // Local, non-authoritative preparation for an existing lease. No dispatch,
 // shared writes, source execution, or service calls. Each event is immutable.
 import {createHash,randomUUID} from "node:crypto";
-import {lstat,realpath,mkdir,readFile,link,unlink,open} from "node:fs/promises";
+import {lstat,realpath,mkdir,readFile,link,unlink,open,readdir} from "node:fs/promises";
 import {resolve,relative,sep} from "node:path";
 import {section,tableRows} from "./artifact-markdown.mjs";
 import {adoptionDigest,roleReference} from "./adoption-plan.mjs";
@@ -126,9 +126,30 @@ function draftTransfers(text,facts,findings,validate){
     .replace(/^## Current Memory Nodes/m,heading=>rows.join("\n")+"\n"+heading);
   return validate(draft).length?text:draft;
 }
+// A changed bundle gets a different directory. Never hide an earlier attempt
+// behind a new SELECT_SOURCES. Read only the identity of the current start.
+export async function preparationStatus(root,plan) {
+  const parent=resolve(root,".vydykhai"), name="adoption-"+plan.id;
+  if (!await directory(parent)) return "SELECT_SOURCES";
+  for (const other of await readdir(parent)) {
+    if (other!==name && /^adoption-[a-f0-9]{64}$/.test(other))
+      return "RECONCILE_OWNER";
+  }
+  const dir=resolve(parent,name);
+  if (!await directory(dir)) return "SELECT_SOURCES";
+  const first=await local(dir,"sources.json").catch(missing);
+  if (first===undefined)
+    return (await readdir(dir)).some(f=>f.endsWith(".json") || f==="candidate.md") ?
+      "RECONCILE_OWNER" : "SELECT_SOURCES";
+  return JSON.parse(first).previous===hash([root,plan.id,plan.sourceRevision]) ?
+    "RESUME_PREPARATION" : "RECONCILE_OWNER";
+}
+
 export async function adoptionStep(root,plan,input,validate){
   check(/^[a-f0-9]{64}$/.test(plan.id),"Unknown plan identity");
   const parent=resolve(root,".vydykhai"),dir=resolve(parent,"adoption-"+plan.id);
+  if (await preparationStatus(root,plan)==="RECONCILE_OWNER")
+    return answer("RECONCILE_OWNER",{reason:"REVIEW_PRIOR_CHECKPOINT"});
   const draft=relative(root,resolve(dir,"candidate.md"));
   const events=[];
   let cursor=hash([root,plan.id,plan.sourceRevision]);

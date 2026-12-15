@@ -2889,8 +2889,14 @@ export function proposeLesson(task,graph,proof,{id,apply,because,verify}={}) {
 export async function prepareChange(task, graph, observation, discover, memory) {
   const gap = reason => ({status:"UNVERIFIED",owner:task?.owner,ownerNext:"RECONCILE_IMPACT",reason});
   const t = structuredClone(task), proof = structuredClone(observation);
+  const reusable = proof?.registry ? new Set() : null;
   if (proof?.registry) {
     proof.surface = traceChange(t,proof.registry,proof.roots);
+    // Labels and file names still support fresh discovery, never a cache hit.
+    if (proof.surface) for (const {id,outputs} of proof.registry.modules)
+      for (const o of outputs) if (Array.isArray(o?.sources) && o.sources.length &&
+          o.sources.every(x=>typeof x==="string" && /^[a-f0-9]{64}$/.test(x)))
+        reusable.add(JSON.stringify([id,o.input]));
     delete proof.registry;
     delete proof.roots;
   }
@@ -2906,7 +2912,8 @@ export async function prepareChange(task, graph, observation, discover, memory) 
   if (groups.length) {
     proof.contract = [];
     for (const group of groups) {
-      const prior = memory?.get(slot(group));
+      const prior = !reusable || reusable.has(JSON.stringify([group.producer,group.input])) ?
+        memory?.get(slot(group)) : undefined;
       if (prior?.contract && prior.digest === fingerprint(group,prior.contract)) {
         proof.contract.push(structuredClone(prior.contract));
         reused++;
@@ -3949,15 +3956,17 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     plan.updateAcceptance = assessUpdateAcceptance({version: manifest.version, sourceRevision: lock.sourceRevision,
       integrity,workspace:await realpath(target), ownerHandoff:lock.ownerHandoff, ...(plan.workerCheck ? {workerCheck: plan.workerCheck} : {})},receipt);
     const {auditMemory} = await import("./memory-route.mjs");
-    const {assessTransition}=await import("./adoption-step.mjs");
+    const {assessTransition,preparationStatus}=await import("./adoption-step.mjs");
     plan.transition = assessTransition(plan,input,receipt,{graph,integrity,stateSha256,audit:auditMemory});
     if (stateSha256) plan.transition.stateSha256=stateSha256;
     if (["READ_PROJECT_STATE","INVENTORY_ROUTES"].includes(plan.transition.action) ||
         plan.transition.reason==="REPAIR_ROUTES"){
-      const pending=existsSync(path.join(target,".vydykhai","adoption-"+plan.id,"sources.json"));
-      if (pending)plan.transition.action="RESUME_PREPARATION";
+      const status=await preparationStatus(await realpath(target),plan);
+      const pending=status!=="SELECT_SOURCES";
+      if (pending)plan.transition.action=status;
       plan.transition.preparation={command:"node scripts/vydykhai.mjs adoption-step",pending,
-        next:pending?"Resume the same private checkpoint after rechecking owner and pauses. Never restart.":
+        next:status==="RECONCILE_OWNER"?"Preserve prior drafts and reconcile the changed kit with the owner before continuing.":
+          pending?"Resume the same private checkpoint after rechecking owner and pauses. Never restart.":
           "After owner readback collect independent sources before reading graph contents. Continue in this turn."};
     }
     if ((flags.graph || input?.transition) && plan.transition.status!=="ACCEPTED" && !process.exitCode) process.exitCode=2;

@@ -345,3 +345,37 @@ test("RC3 owner reads, saves and reopens actual values, rejecting guesses, stale
   current.files["public.json"]+=" ";
   assert.equal((await replay(assert.fail)).status,"UNVERIFIED");
 });
+
+test("accepted public transfer survives a real process restart without a supplied Map or cached success",async t=>{
+  const dir=await realpath(await mkdtemp(path.join(tmpdir(),"reuse-")));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const cli=fileURLToPath(new URL("./acceptance/retained-contract.mjs",import.meta.url));
+  const run=mode=>{
+    const r=spawnSync(process.execPath,[cli,dir,mode],{encoding:"utf8"});
+    assert.equal(r.status,0,r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const initial=run("first");
+  assert.ok(initial.accepted,initial.reason);
+  assert.equal(initial.learned,1);
+  assert.match(JSON.stringify(initial.index),/^\{"[0-9a-f]{64}":"[0-9a-f]{64}"\}$/);
+  for (const mode of ["missing","labels","stale","guess","private-fail","drift"]) {
+    const r=run(mode);
+    assert.equal(r.accepted,false,mode);
+    assert.deepEqual(r.index,initial.index);
+    if (["missing","labels","stale"].includes(mode)) assert.equal(r.workers,0);
+    else assert.ok(r.measure>=3);
+  }
+  const warm=run("restart");
+  assert.ok(warm.accepted,warm.reason);
+  assert.deepEqual([warm.reused,warm.learned,warm.discover,warm.measure,warm.verify],[1,0,0,3,1]);
+  for (const mode of ["spec","revision","reader"]) {
+    const r=run(mode);
+    assert.ok(r.accepted,r.reason);
+    assert.deepEqual([r.reused,r.learned,r.discover,r.measure,r.verify],[0,1,1,3,1]);
+    assert.equal(Object.keys(r.index).length,1);
+  }
+  const wrong=run("substitute");
+  assert.equal(wrong.accepted,false);
+  assert.equal(wrong.workers,0);
+});

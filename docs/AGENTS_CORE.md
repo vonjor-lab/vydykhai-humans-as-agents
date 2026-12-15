@@ -12,7 +12,7 @@ Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do n
 
 Scale through reusable contract-bound modules. Agree new/changed boundaries with the human. Consume fixed accepted releases through public contracts and obligations, including cheap preparation. Respect declared paths and do not claim arbitrary native reads/edits are sandboxed.
 
-For cross-module changes use `memory-recall --impact`. Trace public fields to receivers and back. Check changed and removed links. Reuse rules with their exceptions. Check public cases, controls and shared rules against live registrations, brief and graph. Allow missing optional data. CONSULT at unknown boundaries. Use only permitted commands and paths.
+Across modules reuse current owner focus. Run `memory-recall --impact` for gaps or changes. Trace fields both ways. Check changed and removed links. Reuse rules and exceptions. Test cases, controls and optional data together at actual receivers. Verify live registrations. CONSULT on unknowns. Respect command and path limits.
 
 ### Ownership And Continuation
 

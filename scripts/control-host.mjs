@@ -364,7 +364,7 @@ export async function openControlHost(directory, config, {createReturnSync, obse
     ...workerAllowance(update,state),
     async runChange(input,services) {
       need(!config.requirePreparation,"PREPARATION_REVIEW_REQUIRED");
-      return runChange(this,input,services);
+      return runChange(this,input,services,state,update);
     },
     async initialize() {
       return store.initialize({schema, configKey, paused: false,
@@ -1082,17 +1082,65 @@ export async function openControlHost(directory, config, {createReturnSync, obse
   };
 }
 
+// Rebuild the existing A8 index from approved public sources. The control
+// journal retains only fingerprints, never files, private probes or verdicts.
+async function preparationIndex(registry,sources,state) {
+  const memory = new Map(), bindings = new Map();
+  if (!Array.isArray(registry?.modules) || !Array.isArray(registry.files)) return {memory,bindings};
+  let saved, bodies;
+  const parsed = new Map();
+  for (const mod of registry.modules) {
+    if (!Array.isArray(mod?.outputs)) continue;
+    for (const out of mod.outputs) {
+      if (!filled(out?.decision) || !filled(mod.id) || !filled(out.input) ||
+          !Array.isArray(out.sources) || !out.sources.length || !out.sources.every(digest)) continue;
+      bodies ??= new Map(Object.entries(sources).filter(([name,text])=>
+        !registry.files.includes(name) && typeof text==="string").map(([name,text])=>[sha256(text),{name,text}]));
+      if (!out.sources.every(id=>bodies.has(id))) continue;
+      const key = canonicalJson([mod.id,out.input,out.decision]);
+      const rows = [];
+      for (const id of out.sources) {
+        const {name,text} = bodies.get(id);
+        if (!name.endsWith(".json")) continue;
+        if (!parsed.has(id)) {
+          let data;
+          try {data=JSON.parse(text);} catch {data=null;}
+          parsed.set(id,Array.isArray(data) && data.length<=128 ? data : []);
+        }
+        for (const row of parsed.get(id))
+          if (row?.source===name && row.producer===mod.id && row.input===out.input &&
+              Array.isArray(row.edges??[]) && (row.edges??[]).every(e=>!e?.caseRef ||
+                (typeof e.caseRef==="string" && e.caseRef.startsWith(name+"#")))) rows.push(row);
+      }
+      if (rows.length!==1) continue;
+      saved ??= (await state()).prepared ?? {};
+      const contract = rows[0], prior = saved[hash(key)];
+      bindings.set(key,{contract,prior});
+      if (prior) memory.set(key,{contract,digest:prior});
+    }
+  }
+  return {memory,bindings};
+}
+
 // One protected entry for a fresh assignment. The launcher owns isolated
 // transport and actual measurements. No worker-supplied command is evaluated.
-async function runChange(host,input,services) {
+async function runChange(host,input,services,state,update) {
   const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
   const {task,observation,graph,sources} = structuredClone(input);
-  const {authorize,discover,worker,measure,verify,memory} = services;
+  const {authorize,discover,worker,measure,verify} = services;
   const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
   if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
       task.attempts?.length || !observation.registry) return stop("FRESH_AUTHORIZED_RUN_REQUIRED");
+  const {memory,bindings} = await preparationIndex(observation.registry,sources,state);
   const p = await prepareChange(task,graph,observation,discover,memory);
   if (!p.assignment) return stop(p.reason,{next:p.ownerNext});
+  const selected=[];
+  for (const [i,group] of p.readback.surface.groups.entries()) {
+    const key=canonicalJson([group.producer,group.input,...(group.decision?[group.decision]:[])]);
+    const bound=bindings.get(key);
+    if (bound && hash(bound.contract)!==hash(p.readback.contract[i])) return stop("RECHECK_PUBLIC_CONTRACT");
+    selected.push(key);
+  }
   task.assignment = p.assignment;
   const targets = p.readback.surface.files;
   let files = Object.fromEntries(targets.map(f=>[f,sources[f]]));
@@ -1167,6 +1215,28 @@ async function runChange(host,input,services) {
         return stop("CURRENT_AUTHORITY_REQUIRED",{files,impact});
       const proof={...verified.reviewReadback,...result.proof,changed:impact.changed};
       const verdict=acceptChange(task,graph,proof,memory);
+      if (verdict.productAccepted) {
+        const changes = [];
+        for (const key of selected) {
+          const {digest}=memory.get(key), bound=bindings.get(key);
+          if (!bound || bound.prior===digest) continue;
+          changes.push([hash(key),bound.prior,digest]);
+        }
+        if (changes.length) {
+          try {
+            await update(s=>{
+              need(!s.paused,"CURRENT_AUTHORITY_REQUIRED");
+              s.prepared??={};
+              for (const [key,prior,digest] of changes) {
+                need(s.prepared[key]===prior || s.prepared[key]===digest,"RECHECK_PUBLIC_CONTRACT");
+                s.prepared[key]=digest;
+              }
+            });
+          } catch {return stop("RECONCILE_PREPARATION",{files,impact});}
+        }
+        if (services.memory) for (const key of selected) services.memory.set(key,memory.get(key));
+        verdict.learned=changes.length;
+      }
       return {...verdict,task,files,impact,proof,reused:p.reused,published:false};
     }
     const diff = checks[0];
