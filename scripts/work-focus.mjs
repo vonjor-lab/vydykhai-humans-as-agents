@@ -3,7 +3,7 @@
 import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
-import {workerConstraint,checkTransfers} from "./task-continuity.mjs";
+import {workerConstraint,checkTransfers,caseRules,contractOutcomes,observePublicExamples} from "./task-continuity.mjs";
 import {deriveMemoryRoute,onlyAccessGaps} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
@@ -37,7 +37,7 @@ export async function readScope(scope, directory=process.cwd()) {
   return Object.fromEntries(files);
 }
 
-export function focusWork({request,targets,entry,outcomes}, files, graph, before=files) {
+export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
   const result = {executionAuthorized:false,productAccepted:false,impact};
@@ -46,6 +46,15 @@ export function focusWork({request,targets,entry,outcomes}, files, graph, before
   const focus = {request,targets};
   const consumers = impact.affected.filter(f=>!targets.includes(f));
   if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"owner"} : consumers;
+  if (outcomes!==undefined && (!Array.isArray(outcomes) || outcomes.some(o=>o?.edges!==undefined)))
+    return hold("CHECK_RECEIVERS");
+  if (contract!==undefined) {
+    if (outcomes!==undefined || !safe(contract) || !Object.hasOwn(files,contract) ||
+        targets.includes(contract) || files[contract]!==before[contract]) return hold("CHECK_RECEIVERS");
+    try { outcomes = contractOutcomes(JSON.parse(files[contract])); } catch { return hold("CHECK_RECEIVERS"); }
+    if (!outcomes?.some(o=>o.edges) || outcomes.some(o=>o.edges?.some(e=>e.source.split("#")[0]!==contract)))
+      return hold("CHECK_RECEIVERS");
+  }
   if (graph===undefined && (entry!==undefined || outcomes!==undefined)) return hold("RESTORE_GRAPH");
   if (graph!==undefined) {
     let route = deriveMemoryRoute(graph,request,{impact:true});
@@ -71,7 +80,7 @@ export function focusWork({request,targets,entry,outcomes}, files, graph, before
         return hold("RESOLVE_MEMORY");
     } else {
       if (entry!==undefined && !route.roots.includes(entry)) return hold("CHECK_ENTRY");
-      if (outcomes!==undefined) {
+      if (outcomes!==undefined || caseRules(route).length) {
         const mismatch = checkTransfers(outcomes,route,new Set(route.impact.required),
           (reason,missing)=>({reason,missing}));
         if (mismatch) {
@@ -81,12 +90,30 @@ export function focusWork({request,targets,entry,outcomes}, files, graph, before
       }
       if (route.items.some(item=>!named(item.scope))) return hold("RESTORE_CONDITION");
       focus.decisions = route.items.map(item=>({...workerConstraint(item),because:item.because}));
+      if (contract!==undefined)
+        focus.verifyAtReceiver = outcomes.flatMap(({producer,input,consumer,signal,edges})=>
+          (edges??[]).map(({source,given,expected})=>({producer,input,consumer,signal,source,given,expected})));
       if (route.impact.preserve) focus.preserve = route.impact.preserve;
       if (route.impact.reuse) focus.reuse = route.impact.reuse;
     }
   }
   if (Buffer.byteLength(JSON.stringify(focus))>4096) return hold("SPLIT_WITHOUT_DROPPING_CONSTRAINTS");
   return {...result,status:"FOCUS",focus};
+}
+
+// Owner-only replay on an independently read snapshot. Never accept worker output as proof.
+export async function observeFocus(input,base,readCurrent,measure) {
+  const gap = {status:"UNVERIFIED",productAccepted:false};
+  const spec = structuredClone(input), original = structuredClone(base);
+  if (!spec?.contract || !original?.graph || !original.files || typeof measure!=="function" || typeof readCurrent!=="function" ||
+      !focusWork(spec,original.files,original.graph).focus?.verifyAtReceiver) return gap;
+  const current = await readCurrent();
+  if (current?.graph!==original.graph || !current.files ||
+      !focusWork(spec,current.files,current.graph,original.files).focus?.verifyAtReceiver) return gap;
+  const pin = hash(current.files);
+  const verdict = await observePublicExamples(JSON.parse(original.files[spec.contract]),measure);
+  const fresh = await readCurrent();
+  return fresh?.graph===original.graph && fresh.files && pin===hash(fresh.files) ? verdict : gap;
 }
 
 // A lower bound on impact, independent of the graph and registry. Include

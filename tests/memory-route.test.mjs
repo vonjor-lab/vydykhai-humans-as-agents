@@ -1586,3 +1586,35 @@ test("Integration audits public transfers and recovers access references without
   assert.equal(run({request:"private-canary"}).status,"BLOCKED");
   assert.equal(await readFile(file,"utf8"),g);
 });
+
+test("RC3 named public exceptions survive assignment, independent replay and acceptance for every receiver",async()=>{
+  const {task,contract,observation,g} = change(2);
+  const rule = node("MEM-FORMAT","DECISION","ENT-DATA","Keep the inherited unit",{
+    Verify:"case:unit after reopening","Source / checked":"public.json#unit"});
+  const memory = g.replace("Declared nodes: 4","Declared nodes: 5").replace("## Source Coverage Ledger",rule+"\n## Source Coverage Ledger");
+  contract.edges = [{given:"old",caseRef:"public.json#unit",expected:{"ENT-DOWNSTREAM":"unit","ENT-PANEL1":"inherited"}},
+    {given:"not-a-number",expected:contract.absent}];
+  const prepare = (graph=memory)=>prepareChange(task,graph,observation,()=>contract);
+  assert.notEqual((await prepare(g)).status,"PROPOSED");
+  const reverse = await prepareChange(task,memory,{...observation,request:"invoice projection"},()=>contract);
+  assert.notEqual(reverse.status,"PROPOSED","a sibling outside the affected receiver cannot be added silently");
+  const p = await prepare();
+  assert.equal(p.status,"PROPOSED",p.reason);
+  task.assignment = p.assignment;
+  const {brief} = briefTask(task,p.readback,p.route);
+  assert.deepEqual(brief.outcomes.map(o=>o.edges[0].expected),["unit","inherited"]);
+  assert.ok(!JSON.stringify(brief).includes("not-a-number"));
+  const read = wrong=>({consumer,given})=>({actual:given==="old" ?
+    (consumer==="ENT-PANEL1" && !wrong ? "inherited":"unit") : consumer+(given==="zero" ? ":0" : ":-"),evidence:"fresh read"});
+  assert.equal((await observeChange(task,p.readback,read(true))).status,"DIFFERENCE");
+  const r = await observeChange(task,p.readback,read(false));
+  const {done} = finishChange(task,p);
+  const receipt = {...r.proof,changed:["label.mjs"]};
+  const pass = ()=>acceptChange(done,memory,receipt).productAccepted;
+  assert.equal(pass(),true);
+  delete done.assignment.outcomes[0].edges;
+  assert.equal(pass(),false);
+  done.assignment = finishChange(task,p).done.assignment;
+  receipt.outcomes[1].edges.shift();
+  assert.equal(pass(),false);
+});

@@ -33,6 +33,12 @@ export function validSurface(task, proof) {
   return true;
 }
 
+function validExamples(c,consumers) {
+  return c?.edges === undefined || (Array.isArray(c.edges) && c.edges.length <= 16 &&
+    c.edges.every(e=>object(e) && text(e.given) && keys(e.expected,consumers) && Object.values(e.expected).every(text)) &&
+    new Set([c.given,c.control,...c.edges.map(e=>e.given)]).size === c.edges.length+2);
+}
+
 export function changeBinding(task, proof) {
   if (!validSurface(task,proof)) return;
   const {surface,contract} = proof;
@@ -43,10 +49,7 @@ export function changeBinding(task, proof) {
   if (!text(proof.request) || !Array.isArray(contract) || contract.length !== surface.groups.length) return;
   for (const [i,g] of surface.groups.entries()) {
     const c = contract[i];
-    if (c?.edges !== undefined && (!Array.isArray(c.edges) || c.edges.length > 16 ||
-        c.edges.some(e=>!object(e) || !text(e.given) || !keys(e.expected,g.consumers) ||
-          !Object.values(e.expected).every(text)) ||
-        new Set([c.given,c.control,...c.edges.map(e=>e.given)]).size !== c.edges.length+2)) return;
+    if (!validExamples(c,g.consumers)) return;
     if (c?.producer !== g.producer || c.input !== g.input || !keys(c.expected,g.consumers) ||
         (g.shared && !text(c.condition)) || (c.condition !== undefined && !text(c.condition))) return;
   }
@@ -338,13 +341,22 @@ const triple = ({producer,input,consumer}) => ({producer,input,consumer});
 export function publicTransfers(v, proof) {
   const cases = proof?.contract;
   if (!object(proof) || !["work","revision","candidate","authority"].every(k => proof[k] === v[k]) ||
-      proof.request !== v.assignment.impact?.request || !Array.isArray(cases) || !cases.length || cases.length > 128)
-    return;
+      proof.request !== v.assignment.impact?.request) return;
+  return contractOutcomes(cases);
+}
+
+export function contractOutcomes(cases) {
+  if (!Array.isArray(cases) || !cases.length || cases.length > 128) return;
   const rows = [];
   for (const c of cases) {
     if (!object(c) || !object(c.expected) || !object(c.absent) ||
         !Object.keys(c.expected).length || Object.keys(c.expected).length !== Object.keys(c.absent).length) return;
     const {producer,input,signal,given,control,source} = c;
+    if (!validExamples(c,Object.keys(c.expected))) return;
+    // Unnamed probes stay host-only. A named public example needs an active graph reference.
+    const named = c.edges?.filter(e=>e.caseRef!==undefined) ?? [];
+    if (named.some(e=>!text(e.caseRef) || !/^[^#]+#[a-zA-Z0-9_-]+$/.test(e.caseRef)) ||
+        new Set(named.map(e=>e.caseRef)).size!==named.length) return;
     if (Object.hasOwn(c,"rule") !== Object.hasOwn(c,"probe")) return;
     if (Object.hasOwn(c,"rule") && (!text(c.rule) || !object(c.probe) ||
         Object.keys(c.probe).length !== Object.keys(c.expected).length)) return;
@@ -353,10 +365,16 @@ export function publicTransfers(v, proof) {
       if (c.rule && (!Object.hasOwn(c.probe,consumer) || !text(c.probe[consumer]) ||
           [expected,c.absent[consumer]].includes(c.probe[consumer]))) return;
       rows.push({producer,input,consumer,signal,given,control,source,expected,absent:c.absent[consumer],
+        ...(named.length ? {edges:named.map(({caseRef:source,given,expected})=>({source,given,expected:expected[consumer]}))} : {}),
         ...(c.rule ? {rule:c.rule,probe:c.probe[consumer]} : {})});
     }
   }
   return rows;
+}
+
+export function caseRules(route) {
+  return route.items.filter(n=>n.status==="ACTIVE" && ["DECISION","REQUIREMENT","INVARIANT"].includes(n.type) &&
+    /^case:/i.test(n.verify));
 }
 
 export function checkTransfers(expected, route, required, gap) {
@@ -366,10 +384,19 @@ export function checkTransfers(expected, route, required, gap) {
       new Set(expected.map(transferKey)).size !== expected.length)
     return gap("restore each sourced signal and a distinguishing public example and control from the approved assignment");
   const edges = new Set(route.routes.map(r => JSON.stringify([r.from,r.relation,r.to])));
-  const lost = expected.filter(o => !required.has(o.consumer) || !required.has(o.input) ||
+  // A named input may be read in reverse at the affected receiver. Both links are
+  // still mandatory. Neither the input nor its producer becomes a write target.
+  const lost = expected.filter(o => !required.has(o.consumer) || (!required.has(o.input) && !o.edges?.length) ||
     !edges.has(JSON.stringify([o.producer,"produces",o.input])) ||
     !edges.has(JSON.stringify([o.consumer,"consumes",o.input])));
   if (lost.length) return gap("promised handoff missing from change impact", lost.map(triple));
+  const rules = caseRules(route);
+  const matches = (n,o,e)=>n.source===e.source && n.verify.split(/\s/)[0]==="case:"+e.source.split("#")[1] &&
+    n.about.some(id=>[o.producer,o.input,o.consumer].includes(id));
+  if (rules.some(n=>!expected.some(o=>o.edges?.some(e=>matches(n,o,e))) ||
+      expected.some(o=>n.about.includes(o.input) && !o.edges?.some(e=>matches(n,o,e)))) ||
+      expected.some(o=>o.edges?.some(e=>!rules.some(n=>matches(n,o,e)))))
+    return gap("reconcile named public examples with active rules and their receivers");
   // Receiver coverage in the opposite direction catches an incomplete brief.
   // Alternative producers of the same input are reuse leads, not extra work.
   const receivers = new Set(expected.map(o=>JSON.stringify([o.consumer,o.input])));
@@ -475,7 +502,8 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
     const byKey = new Map(a.outcomes.map(o=>[transferKey(o),o]));
     const mismatch = cases.filter(c=>{
       const assigned = byKey.get(transferKey(c));
-      return !assigned || Object.keys(c).some(k=>assigned[k] !== c[k]) ||
+      return !assigned || Object.keys(c).some(k=>k!=="edges" && assigned[k] !== c[k]) ||
+        canonicalJson(assigned.edges??null) !== canonicalJson(c.edges??null) ||
         assigned.rule !== c.rule || assigned.probe !== c.probe;
     });
     if (mismatch.length || a.outcomes.length !== cases.length)
@@ -486,7 +514,7 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
           !proof.outcomes.every(o => transfer(o) && text(o.observed) && text(o.preserved) && o.observed !== o.preserved))
         return gap("supply the current independent outcome checks from the accepted brief");
       const seen = new Map(proof.outcomes.map(row=>[transferKey(row),row]));
-      if (a.surface) for (const c of proof.contract) {
+      if (a.surface || cases.some(o=>o.edges)) for (const c of proof.contract) {
         if (!c.edges?.length) continue;
         for (const consumer of Object.keys(c.expected)) {
           const {producer,input,signal} = c;
@@ -740,7 +768,7 @@ function workerImpact(route, covers, outcomes) {
   const upstream = path("consumer","producer"), downstream = path("producer","consumer");
   return {covers, check:route.impact.check, handoffs,
     outcomes:outcomes.filter(o=>transfers.has(o.input)).map(o=>({...triple(o),source:o.source,signal:o.signal,
-      given:o.given,expected:o.expected,control:o.control,absent:o.absent,...(o.rule ? {rule:o.rule,probe:o.probe} : {})})),
+      given:o.given,expected:o.expected,control:o.control,absent:o.absent,...(o.edges ? {edges:o.edges} : {}),...(o.rule ? {rule:o.rule,probe:o.probe} : {})})),
     ...(upstream.length ? {upstream} : {}),
     ...(downstream.length ? {downstream} : {}),
     ...(route.impact.preserve?.length ? {preserve:route.impact.preserve} : {}),
@@ -842,7 +870,7 @@ function projectGroups(brief,{surface,contract}) {
   for (const [i,g] of surface.groups.entries()) {
     const rows = brief.outcomes.filter(o=>o.producer===g.producer && o.input===g.input);
     const {condition} = contract[i];
-    if (!g.shared || rows.length < 2 || rows.length !== g.consumers.length) {
+    if (!g.shared || rows.some(o=>o.edges) || rows.length < 2 || rows.length !== g.consumers.length) {
       if (condition) for (const row of rows) row.condition = condition;
       continue;
     }
@@ -880,40 +908,60 @@ export async function observeChange(task, readback, measure) {
     proof.local = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
     results.push(proof.local);
   } else {
-    proof.outcomes = [];
-    for (const [i,c] of proof.contract.entries()) {
-      for (const consumer of proof.surface.groups[i].consumers) {
-        const {producer,input,signal,source,given,control,rule} = c;
-        const row = {producer,input,consumer,signal,source,given,control};
-        const read = async (value,expected,substitute=false)=>{
-          const args = {producer,input,consumer,signal,given:value,...(substitute ? {substitute:rule} : {})};
-          const observed = await measure({...args});
-          const check = JSON.stringify(args);
-          const result = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
-          results.push(result);
-          return result;
-        };
-        const positive = await read(given,c.expected[consumer]);
-        const negative = await read(control,c.absent[consumer]);
-        row.observed = positive.actual;
-        row.preserved = negative.actual;
-        row.evidence = positive.evidence;
-        if (rule) {
-          const alt = await read(given,c.probe[consumer],true);
-          Object.assign(row,{rule,substituted:alt.actual,probeEvidence:alt.evidence});
-        }
-        if (c.edges) {
-          row.edges = [];
-          for (const edge of c.edges) row.edges.push(await read(edge.given,edge.expected[consumer]));
-        }
-        proof.outcomes.push(row);
+    proof.outcomes = await measureTransfers(proof.contract,proof.surface.groups,measure,results);
+  }
+  const verdict = compareObservations(results);
+  if (verdict.status==="UNVERIFIED") return gap("restore missing public observations");
+  if (verdict.status==="DIFFERENCE") return {...verdict,owner:t.owner};
+  return {status:"OBSERVED",proof,productAccepted:false};
+}
+
+async function measureTransfers(contract,groups,measure,results) {
+  const outcomes = [];
+  for (const [i,c] of contract.entries()) {
+    for (const consumer of groups[i].consumers) {
+      const {producer,input,signal,source,given,control,rule} = c;
+      const row = {producer,input,consumer,signal,source,given,control};
+      const read = async (value,expected,substitute=false)=>{
+        const args = {producer,input,consumer,signal,given:value,...(substitute ? {substitute:rule} : {})};
+        const observed = await measure({...args});
+        const check = JSON.stringify(args);
+        const result = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
+        results.push(result);
+        return result;
+      };
+      const positive = await read(given,c.expected[consumer]);
+      const negative = await read(control,c.absent[consumer]);
+      row.observed = positive.actual;
+      row.preserved = negative.actual;
+      row.evidence = positive.evidence;
+      if (rule) {
+        const alt = await read(given,c.probe[consumer],true);
+        Object.assign(row,{rule,substituted:alt.actual,probeEvidence:alt.evidence});
       }
+      if (c.edges) {
+        row.edges = [];
+        for (const edge of c.edges) row.edges.push(await read(edge.given,edge.expected[consumer]));
+      }
+      outcomes.push(row);
     }
   }
+  return outcomes;
+}
+
+function compareObservations(results) {
   if (!results.length || results.some(r=>![r.check,r.expected,r.actual,r.evidence].every(text)))
-    return gap("restore missing public observations");
+    return {status:"UNVERIFIED"};
   const mismatch = results.filter(r=>r.actual!==r.expected)
     .sort((a,b)=>Buffer.byteLength(a.check)-Buffer.byteLength(b.check))[0];
-  if (mismatch) return {status:"DIFFERENCE",owner:t.owner,checks:[mismatch]};
-  return {status:"OBSERVED",proof,productAccepted:false};
+  if (mismatch) return {status:"DIFFERENCE",checks:[mismatch]};
+  return {status:"OBSERVED"};
+}
+
+// Only for a trusted host with a fresh public contract. No acceptance or execution grant.
+export async function observePublicExamples(contract,measure) {
+  const results = [];
+  const groups = contract.map(c=>({consumers:Object.keys(c.expected)}));
+  await measureTransfers(contract,groups,measure,results);
+  return {...compareObservations(results),checksRun:results.length,productAccepted:false};
 }

@@ -260,3 +260,88 @@ test("Integration host refuses an omitted JSON input then checks a fresh complet
     if(!complete)assert.equal(result.reason,"VERIFY_AFFECTED_PATHS");
   }
 });
+
+import {graph,node} from "./adoption-fixture.mjs";
+import {observeFocus} from "../scripts/work-focus.mjs";
+function publicCase() {
+  const rule = node("MEM-UNIT","DECISION","ENT-DATA","Keep inherited units on reopening",{
+    Verify:"case:unit after reopening","Source / checked":"public.json#unit"});
+  const contract = "public.json", spec = {...input,request:"quotation",contract,scope:["rule.ts",contract]};
+  const table = value=>({"ENT-DOWNSTREAM":value});
+  const row = {producer:"ENT-QUOTE",input:"ENT-DATA",signal:"scale",source:contract,
+    given:'{"scale":0}',expected:table("0"),control:'{"scale":false}',absent:table("invalid"),
+    edges:[{given:'{}',expected:table("inherit"),caseRef:"public.json#unit"}]};
+  const files = {"rule.ts":"base",[contract]:JSON.stringify([row])};
+  return {rule,row,spec,files,memory:graph([rule])};
+}
+
+test("RC3 public example reaches both directions through the installed ordinary command",async t=>{
+  const {spec,files,memory} = publicCase();
+  const cwd = await mkdtemp(path.join(tmpdir(),"transfer-"));
+  t.after(()=>rm(cwd,{recursive:true,force:true}));
+  const cli = fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  assert.equal(spawnSync(process.execPath,[cli,"install",cwd],{cwd}).status,0);
+  for (const [file,body] of Object.entries({...files,"graph.md":memory})) await writeFile(path.join(cwd,file),body);
+  for (const request of ["quotation","invoice projection"]) {
+    const run = spawnSync(process.execPath,["scripts/vydykhai.mjs","work","--focus"],{cwd,encoding:"utf8",
+      input:JSON.stringify({...spec,graph:"graph.md",request})});
+    assert.equal(run.status,0,run.stderr+run.stdout);
+    const r = JSON.parse(run.stdout);
+    assert.deepEqual(r.focus.verifyAtReceiver,[{producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",signal:"scale",source:"public.json#unit",given:"{}",expected:"inherit"}]);
+    assert.equal(r.executionAuthorized,false);
+    assert.equal(r.productAccepted,false);
+  }
+});
+
+test("RC3 public rules cannot read files, invent cases, truncate or bypass a protected hold",()=>{
+  const {spec,files,memory,row,rule} = publicCase();
+  const alter = r=>({...files,"public.json":JSON.stringify([r])});
+  for (const [s,f=files,g=memory] of [
+    [{...spec,contract:undefined}],[{...spec,contract:"../other"}],[{...spec,targets:["public.json"]}],
+    [{...spec,outcomes:[]}],[spec,{"rule.ts":"base"}],[spec,{...files,"public.json":"{"}],
+    [spec,alter({...row,edges:[]})],[spec,alter({...row,edges:row.edges.concat(row.edges)})],
+    [spec,alter({...row,edges:[{...row.edges[0],expected:{OTHER:"x"}}]})],
+    [spec,files,memory.replace("case:unit","case:other")],[spec,files,memory.replace("public.json#","other.json#")],
+    [spec,files,graph()],[spec,files,graph([rule.replaceAll("ENT-DATA","ENT-OTHER")])],
+    [spec,alter({...row,edges:[{...row.edges[0],given:"x".repeat(3000)}]})]]) {
+    const r = focusWork(s,f,g);
+    assert.equal(r.status,"HELD",JSON.stringify(s));
+    assert.equal(r.focus,undefined);
+  }
+  const pointer = node("MEM-PTR","POINTER","ENT-DATA","PRIVATE_INSTRUCTION",{
+    "Protected pointer (POINTER only)":"owner | vault:fake-reader | staging read | check role | receipt:demo | recheck on return"});
+  const blocked = focusWork(spec,files,graph([rule,pointer]));
+  assert.equal(blocked.status,"HELD");
+  assert.ok(blocked.readOnly.rules);
+  assert.doesNotMatch(JSON.stringify(blocked),/fake-reader|PRIVATE_INSTRUCTION|verifyAtReceiver|"given"/);
+});
+
+test("RC3 owner reads, saves and reopens actual values, rejecting guesses, stale inputs and drift",async()=>{
+  const {spec,files,memory} = publicCase();
+  const base = {files,graph:memory}, current = structuredClone(base);
+  const read = ()=>current;
+  const replay = measure=>observeFocus(spec,base,read,measure);
+  const receiver = ({given,...args})=>{
+    assert.equal(args.consumer,"ENT-DOWNSTREAM");
+    assert.equal(args.expected,undefined);
+    const record = JSON.parse(given);
+    if (!("scale" in record) && current.files["rule.ts"]==="guess") record.scale = 0;
+    const saved = JSON.stringify(record), {scale} = JSON.parse(saved);
+    const actual = scale===undefined ? "inherit" : typeof scale==="number" ? String(scale) : "invalid";
+    return {actual,evidence:saved};
+  };
+  current.files["rule.ts"]="guess";
+  const bad = await replay(receiver);
+  assert.equal(bad.status,"DIFFERENCE");
+  assert.equal(bad.checks[0].actual,"0");
+  assert.equal(bad.checksRun,3);
+  current.files["rule.ts"]="preserve";
+  assert.deepEqual(await replay(receiver),{status:"OBSERVED",checksRun:3,productAccepted:false});
+  assert.equal((await replay(()=>({actual:"inherit"}))).status,"UNVERIFIED");
+  assert.equal((await replay(a=>{current.files["rule.ts"]+="!";return receiver(a)})).status,"UNVERIFIED");
+  current.graph+=" ";
+  assert.equal((await replay(assert.fail)).status,"UNVERIFIED");
+  current.graph=memory;
+  current.files["public.json"]+=" ";
+  assert.equal((await replay(assert.fail)).status,"UNVERIFIED");
+});

@@ -2,6 +2,8 @@
 
 ## 2.3.0: local A8 Integration candidate
 
+RC 3.2 retains A8 Integration as the reference. On four independent tasks the reference passed four and RC 3.1 passed three. A repeat succeeded, so the cause remains open. Test whether a sourced exception survives both delivery and receiver replay using the [narrow comparison](../tests/acceptance/RC32.md). Keep the original result, measure preparation and stop if the gain is absent.
+
 RC 3.1 starts from the identical RC 1 runtime. Use the [independent comparison](../tests/acceptance/RC31.md) against A8 Integration and the plain control before any adoption. The migration helper loads only for explicit adoption commands. The original cost verdict stands.
 
 Source 8871516f7606e888c95ef4b549e0726ad2b0eef0. Independent trial: six of six accepted, but FAIL on both small-task cost thresholds. Three of four complete access responses. Rehearse upgrade and rollback before any pilot. Stable publication, ongoing services and migration require separate decisions.
