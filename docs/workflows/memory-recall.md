@@ -60,7 +60,33 @@ Physical limits remain explicit. The local control journal caps each complete re
 
 Before asking the human to repeat an access decision, recover the known route, authority source, safe pointer and applicable restrictions through preparation. An available but unread source is not a missing decision. If the graph omitted it, use existing pending events/Memory Miss repair and return a source-backed delta to the owner; do not add another store or copy protected values. Check current session/resource readiness only through an already authorized non-destructive route. If that cannot resolve the gap, request the specific missing human action, not a new account or repetition of settled instructions. Keep cleanup authority and scope separate: access does not authorize deletion, credential reset, changed roles, or reuse of expired one-time permissions. Independent preparation review checks the source-to-packet application, not merely the presence of a pointer. Shared integration and subsequent ordinary retrieval are required before a missing-memory finding is closed.
 
+### Runbook for the owner
+
+Reuse `Capability adoption.readiness` in Project State. The following commands are for the orchestrator. Snapshots are transient exports, not new sources of truth. The user need only request an update.
+
+```sh
+node scripts/vydykhai.mjs adoption-plan --json
+node scripts/vydykhai.mjs adoption-plan --input readiness.json --graph graph.md --json
+node scripts/vydykhai.mjs adoption-plan --state state.md --graph graph.md --receipt receipt.json --json
+```
+
+Start with READ_PROJECT_STATE or resume the existing checkpoint. Supply the actual current State and graph (or storage manifest) for closure. A preview with --input alone cannot close it. Read the returned action even on exit 2 (pending for a graph review). Reconcile invalid inputs before retrying. Use --outbox and expected hashes when applicable. State must pass control-check in the installed environment. A limited operational check remains open. Doctor, capability readiness, and DOCUMENTED_COMPLETE only describe their own layers.
+
+The optional migration input becomes mandatory for completion. In readiness.transition keep only safe current facts and durable evidence references. Example of one probe, using illustrative IDs:
+
+```json
+{"probes":[{"area":"billing","source":"invoice-test@7","request":"open supplier offer","required":["MEM-RATE"],"transfers":[["ENT-QUOTE","ENT-DATA","ENT-DOWNSTREAM"]],"access":["ENT-QUOTE"]}]}
+```
+
+- Cover each architecture inventory area with one or more probes. Supply all three arrays. Empty access or transfers needs a source-backed noAccess or noTransfer reason respectively. Each probe must check something. Keep distinct environment and role anchors. Never put secrets, private instructions or raw responses in probes.
+- Inspect findings by zero-based index. Source identity, policy, readiness, graph bytes and probes bind reviewKey. Reuse unchanged review and use across a kit-only patch. Refresh the receipt for the actual kit and snapshot. On changes recheck only affected claims and retain references to still valid evidence. Do not edit expected outcomes just to make a check green.
+- For each expected access anchor supply one transition.access entry with anchor, key (reviewKey), owner, evidence and status RECHECKED. Omit the list if no access applies. Keep observed rights and expiry in the protected owner's record. Recheck at each protected operation.
+- Supply transition.review with key, author, reader (the independent accepted.acceptedBy), and distinct forward, reverse and neighbour evidence. Supply transition.use with key, kind REAL, work, distinct application, verification and continuation references, result PASS or FAIL, positive elapsedMs and nonnegative tokens (or null with unmetered reason). Missing cost never implies savings.
+- Run the State check once without a receipt to obtain stateSha256. Add that, planId (plan.id) and reviewKey to the existing eight-check export, outside the snapshot. After a restart read the accepted snapshot and re-export the same evidence. The CLI is read-only. Source authenticity, complete inventory, independent identities and real effects remain the reviewer's responsibility.
+
 ### Reconstruct an existing journey
+
+During adoption, derive expected receivers and operational dependencies independently of this graph. Apply [one transition](framework-activation.md#run-one-transition) even when ordinary recall reports no gap. A completely missing pointer cannot report itself.
 
 In a separate copy compare current goals, approved decisions and historical changes with live public contracts, tests and actual receivers. Trace one real input to its last observable result and one exception back to its source. Use independent evidence for each expected link. Do not generate the expected list from the graph being audited. Test the original and the proposed repair with the same ordinary wording, then a different unhinted request.
 

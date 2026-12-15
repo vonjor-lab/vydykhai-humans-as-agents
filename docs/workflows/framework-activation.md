@@ -1,5 +1,16 @@
 # Framework Update Activation
 
+## Run one transition
+
+An ordinary “update” or “обновись” includes adoption. After the approved installer, read the installed `adoption-plan --json` even if an old CLI did the copying. Follow **transition.action** in the same work through proof or a recorded checkpoint. Resolve the trusted source under BOOTSTRAP first. Never select an experimental channel from a generic request. Use the [owner commands and evidence format](memory-recall.md#runbook-for-the-owner).
+
+1. **Read back.** The active orchestrator restores the existing State, open work, pending Returns, pauses, lease and last accepted kit/graph before dispatch. Compare actual checkout, bundle id and source revision even at the same version. Reconcile any limited handoff first. Reuse the maintenance owner. Preserve the rollback source and all accepted work.
+2. **Inventory.** On launch with history, unknown reconnect, material route policy change or evidence of a systemic miss, reconcile coverage across the project. For a patch, reuse unchanged area evidence. On a local miss, inspect just that path and adjacent consumers. Expand when independent sources show the omission crosses areas. From the approved brief, contracts, implementation, tests, service map and runbooks list outcomes, exceptions, actual receivers and required resource/environment/role anchors **before** consulting recall. Include dependencies absent from memory. Recover previous checks from State. Do not copy graph answers into the expectations.
+3. **Run the check.** Use the current exported readiness (including the existing lease owner for planning) and a graph copy. Check missing records, failed retrieval, incomplete transfers and access separately. For a new empty project defer a route with no real source to the first relevant approved work. A v3 project keeps its original while the owner prepares v4 beside it. Never fabricate examples as operational evidence.
+4. **Repair.** For ASSIGN_MAINTENANCE, START_OWNER or REUSE_OWNER use one existing lease. Repair the smallest confirmed gap, or justify NO_CHANGE from independent evidence. Restore conditions, consumers, aliases and opaque access references only at the owning boundary. Prove the old case and its neighbour again. Obtain required human cutover approvals. Reconcile a returned owner before reassigning. On repeat without new evidence, retain repairAttemptedFor and WAIT_CHECKPOINT. Unavailable sources, expired grants, ambiguous environments and human pauses retain the specific owner, obstacle, next event and prior work. Resume that lease at its authorised return, without another update request. Unrelated safe work continues.
+5. **Prove.** A fresh reader gets ordinary wording without the expected IDs, checklist or author hints. Trace outcome to actual recipient, reverse the change back to the outcome, check one unaffected neighbour and record the affected participants' own readbacks. For VERIFY_ACCESS the authorised owner checks environment, role, allowed operation and a known resource via the approved safe route. If unavailable, keep the access gap open. A confirmed read never grants write. No automatic external checks, secrets, rotations or Guard activation.
+6. **Observe and close.** At the next naturally authorised use, verify retained and new behaviour with the actual receiver. Observe Return, State readback and actual next action or legitimate wait. Measure elapsed time and total tokens across attempts, keeping setup separate. Compare against like prior work when available. A failure reopens the same defect. No suitable task means OBSERVE_NEXT_USE, never a manufactured task or a blocked unrelated queue. The parent records the accepted capability in State, reads it back and reconciles the receipt against that exact snapshot. Only **transition.status = ACCEPTED** closes this transition. It records scoped evidence, never authority or an authenticated service verdict.
+
 ## Update Acceptance Checklist
 
 The existing Project State transition owns eight evidence checks: installation, manager, participants, work-hygiene, memory, continuation, independence and productive-resumption. Preserve deliberate human titles, safe-boundary participant readbacks, memory/history, review obligations and the observed next action or legitimate wait.
@@ -66,18 +77,7 @@ Keep the existing `Capability adoption` record linked to its complete eight-colu
 
 Present the current-to-target plan in ordinary language: "These modules can already be connected through their documented interface. We are finishing this one now. These other areas still need boundary/documentation checks; I will return to them after the current saved result, at this review point. Code restructuring needs your agreement." State unknown readiness honestly. A fixed accepted module is consumed through its public contract/release, not copied into diverging source variants; a defect or requested improvement goes to its owner as bounded module work.
 
-`install` and `update` copy the kit and automatically expose the target adoption plan stored in `.vydykhai-lock.json`. In the installed workspace consume:
-
-```sh
-node scripts/vydykhai.mjs adoption-plan --json
-```
-Retrieval is read-only, including the deterministic legacy fallback; it cannot
-dirty the active accepted checkout. Only normal installation persists the plan.
-The newly installed command is mandatory even when an older loaded updater only
-printed “updated”. It supplies the missing handoff for legacy locks. An unknown
-baseline conservatively includes all declared release requirements and available
-release notes; establish the accepted baseline from Project State before pruning
-work. Read skipped releases oldest first; missing release evidence remains a gap.
+`install` and `update` persist the target adoption plan in `.vydykhai-lock.json`. Read it via `node scripts/vydykhai.mjs adoption-plan --json` in the installed workspace. Read-only legacy fallback covers missing handoffs. Review skipped releases oldest first and recover an unknown baseline from Project State before pruning. Missing release evidence remains a gap.
 
 The plan binds version, canonical source and exact managed bundle. Repeated update/restart returns the same plan for unchanged target content, including an unknown baseline. Source revision reports current installed provenance even when an identical bundle reuses its plan id. It never marks activation complete. When a target changes, retain the prior plan reference and carry forward scoped progress from State.
 

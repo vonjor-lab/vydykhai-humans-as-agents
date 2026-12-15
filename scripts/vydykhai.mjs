@@ -28,7 +28,7 @@ import { canonicalJson, compileExecutableBrief, validateApplicationReceipt } fro
 import { parseContextJson, runContextFile } from "./context-run.mjs";
 import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.mjs";
 import { prepareContext } from "./context-prepare.mjs";
-import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
+import { assessTransition, planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
 import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
@@ -99,7 +99,7 @@ Usage:
   node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
-  node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json>] [--receipt <transition-export.json>] --json
+  node scripts/vydykhai.mjs adoption-plan [target] [--worker <worker-repo> [--accepted-base <commit-id>]] [--input <readiness-snapshot.json> | --state <state.md>] [--graph <graph-or-storage-manifest>] [--receipt <transition-export.json>] --json
   node scripts/vydykhai.mjs work --focus | --hygiene  (read-only, JSON on stdin)
   node scripts/vydykhai.mjs work --output <prepared-dir> --worker <id> [--reply <binding>]  (reply lines on stdin)
   node scripts/vydykhai.mjs context-prepare <plan|confirm|brief|read|ack|bind> --output <task-local-dir> ...
@@ -3893,18 +3893,50 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       }
       if (plan.workerCheck.status !== "KIT_MATCH") process.exitCode = plan.workerCheck.status === "LIMITED" ? 2 : 1;
     }
-    if (flags.input) {
-      plan.capabilityReadiness = assessCapabilityReadiness(JSON.parse(await readFile(path.resolve(flags.input), "utf8")), {
+    if (flags.state && (flags.input || !flags.graph)) throw Error("Use --state with --graph instead of --input");
+    const receipt = flags.receipt ? await readJson(path.resolve(flags.receipt)) : undefined;
+    let input = flags.input ? await readJson(path.resolve(flags.input)) : undefined;
+    let stateSha256, graph;
+    if (flags.graph) {
+      graph = (await readMemoryGraph(path.resolve(flags.graph))).text;
+      if (flags.expectGraphSha && flags.expectGraphSha!==sha256(graph)) throw Error("Transition graph changed");
+      if (validateMemoryGraph(graph, manifest, {inspectionOnly:true}).length) throw Error("Invalid transition graph");
+    }
+    if (flags.state) {
+      const state = await readFile(path.resolve(flags.state),"utf8");
+      const check = await controlCheck(path.resolve(flags.state),path.resolve(flags.graph),{
+        stateContent:state,expectGraphSha:sha256(graph),expectStateSha:flags.expectStateSha,
+        outboxPath:flags.outbox ? path.resolve(flags.outbox) : null});
+      const record = check.capabilityAdoption.value;
+      const snapshot = section(state,"## Control Snapshot",["## Current DOD"]);
+      const versions = [...snapshot.matchAll(/^Framework:[ \t]*(\S+)/gm)];
+      if (!check.publicationReady || !record?.readiness || versions.length!==1 || versions[0][1]!==manifest.version)
+        throw Error("Reconcile current State, installed version and graph before transition review");
+      input = {...record.readiness,trigger:"continue",scope:record.scope,owner:undefined};
+      if (record.status==="PENDING") {
+        const [work,status,,,,,checkpoint] = tableRows(section(state,"## Execution Leases",["## Pending Return Inbox"]),/^Work$/i)
+          .find(([work])=>work===record.work || work.startsWith(record.work+" ")) || [];
+        input.owner={id:work,status,scope:record.scope,checkpoint};
+      }
+      if (record.status==="ACCEPTED" && check.ok) stateSha256=check.stateSha256;
+    }
+    if (input) {
+      plan.capabilityReadiness = assessCapabilityReadiness(input, {
         requireArchitecture: true, requireTeamSync: true, requireScenarioProof: compareVersions(manifest.version, "2.2.0") >= 0,
         requireSharedGraph: compareVersions(manifest.version, "2.2.1") >= 0 });
     }
+    const integrity = input ? (await doctor(target,{offline:true})).ok : undefined;
     plan.updateAcceptance = assessUpdateAcceptance({version: manifest.version, sourceRevision: lock.sourceRevision,
-      workspace: await realpath(target), ownerHandoff:lock.ownerHandoff, ...(plan.workerCheck ? {workerCheck: plan.workerCheck} : {})},
-      flags.receipt ? JSON.parse(await readFile(path.resolve(flags.receipt), "utf8")) : undefined);
+      integrity,workspace:await realpath(target), ownerHandoff:lock.ownerHandoff, ...(plan.workerCheck ? {workerCheck: plan.workerCheck} : {})},receipt);
+    const {auditMemory} = await import("./memory-route.mjs");
+    plan.transition = assessTransition(plan,input,receipt,{graph,integrity,stateSha256,audit:auditMemory});
+    if (stateSha256) plan.transition.stateSha256=stateSha256;
+    if ((flags.graph || input?.transition) && plan.transition.status!=="ACCEPTED" && !process.exitCode) process.exitCode=2;
     if (flags.receipt && plan.updateAcceptance.status !== "DOCUMENTED_COMPLETE" && !process.exitCode) process.exitCode = 2;
     if (flags.json) console.log(JSON.stringify(plan, null, 2));
     else {
       printAdoption(plan, true);
+      console.log(`Transition: ${plan.transition.status} — ${plan.transition.action}`);
       console.log(`Update acceptance: ${plan.updateAcceptance.status}; evidence export only.`);
       if (plan.workerCheck) console.log(`Worker kit: ${plan.workerCheck.status} (${plan.workerCheck.reason}); instruction readback is separate.`);
       if (plan.capabilityReadiness) {

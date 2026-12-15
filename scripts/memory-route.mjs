@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {readMemoryGraph} from "./memory-storage.mjs";
 import {section, tableRows, bulletFields} from "./artifact-markdown.mjs";
 
+const protectedGap = id => id + ": protected evidence requires its authorized retrieval boundary";
 const ids = value => value?.match(/(?:ENT|MEM)-[A-Za-z0-9_-]+/g) || [];
 const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const matches = (request, alias) => alias && ` ${request} `.includes(` ${alias} `);
@@ -454,7 +455,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   }
   for (const n of selected.values()) {
     if (n.status !== "ACTIVE") gaps.push(`${n.id}: ${n.status} requires source reconciliation`);
-    if (n.type === "POINTER") gaps.push(`${n.id}: protected evidence requires its authorized retrieval boundary`);
+    if (n.type === "POINTER") gaps.push(protectedGap(n.id));
   }
   const coverageRefs = new Map();
   for (const [i,r] of rows(content, headings[3], /^Source \/ participant$/i).entries()) {
@@ -553,7 +554,7 @@ export function auditMemory(content, input) {
   const known=new Set([...anchors,...nodes.map(n=>n.id)]);
   const pointers=nodes.filter(n=>n.type==="POINTER" && current(n));
   const links=new Set(rows(content,headings[1],/^From$/i).map(r=>r.slice(0,3).join("|")));
-  const reports=[];
+  const reports=[], pointerOnly=[];
   for (const check of input.checks) {
     if (!check || typeof check.request!=="string" || !check.request.trim() ||
         Object.keys(check).some(k=>!["request","required","access","transfers"].includes(k))) return blocked;
@@ -577,13 +578,18 @@ export function auditMemory(content, input) {
         found[0].status!=="ACTIVE"?"RECONCILE_POINTER":!selected.has(found[0].id)?"RETRIEVAL_MISS":"RECHECK_ACCESS";
       return {anchor,state,nodes:found.map(n=>n.id)};
     });
+    // A reference can be rechecked by its owner. No unrelated recall gap
+    // may be waived as an access check, even on a mixed route.
+    const expectedGaps=new Set(accessReview.flatMap(a=>a.nodes.map(protectedGap)));
+    if (route.gaps?.length && route.gaps.every(g=>expectedGaps.has(g))) pointerOnly.push(reports.length);
     reports.push({index:reports.length,recall:route.reason??route.code??route.status,
       missing,missed,broken,offRoute,accessReview});
   }
   const gaps=reports.some(r=>r.recall!=="RECALL_CANDIDATE" || r.missing.length ||
     r.missed.length || r.broken.length || r.offRoute.length || r.accessReview.length);
   return {...base,status:gaps?"NEEDS_DISCOVERY":"EXPECTED_LINKS_FOUND",
-    graphSha256:createHash("sha256").update(content).digest("hex"),checks:reports};
+    graphSha256:createHash("sha256").update(content).digest("hex"),checks:reports,
+    ...(pointerOnly.length ? {pointerOnly} : {})};
 }
 
 export async function memoryRecallCommand(args, {validateGraph, manifest}) {

@@ -2,6 +2,8 @@
 
 ## 2.3.0: local A8 Integration candidate
 
+RC 2 retains the tested execution core and adds [transition review](workflows/framework-activation.md#run-one-transition). Verify on independent cold updates before adoption. The historical comparison remains unchanged.
+
 Source 8871516f7606e888c95ef4b549e0726ad2b0eef0. Independent trial: six of six accepted, but FAIL on both small-task cost thresholds. Three of four complete access responses. Rehearse upgrade and rollback before any pilot. Stable publication, ongoing services and migration require separate decisions.
 
 ## Experiment history: executable core

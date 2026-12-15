@@ -1,3 +1,4 @@
+import { node, graph } from "./adoption-fixture.mjs";
 import {dispositionFixture} from "./assignment-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,65 +13,6 @@ import {openReviewSources} from "../scripts/control-review-sources.mjs";
 
 const manifest = JSON.parse(await readFile(new URL("../vydykhai.json", import.meta.url), "utf8"));
 const services = {manifest, validateGraph: validateMemoryGraph};
-function node(id, type, about, apply, extra = {}) {
-  const f = {"Type / status": `${type} / ACTIVE`, About: about, "Recall when": "next consumer",
-    Because: "Preserve accepted behavior", Apply: apply, Avoid: "copying the algorithm",
-    Verify: "public consumer result", "Applies / exceptions": "declared capability",
-    "Owner gate": type === "COMMITMENT" ? "owner" : "none",
-    "Return / close when": type === "COMMITMENT" ? "before the next consumer" : "NOT_REQUIRED",
-    Relations: `about -> ${about}`, "Source / checked": "accepted decision / revision-2", ...extra};
-  return `### ${id} - ${id}\n` + Object.entries(f).map(([k,v]) => `- ${k}: ${v}`).join("\n");
-}
-function graph(extraNodes = []) {
-  const nodes = [node("MEM-GOAL", "INVARIANT", "ENT-GOAL", "Keep owner isolation"),
-    node("MEM-RATE", "DECISION", "ENT-QUOTE", "Use accepted rounded cents, not the old floating rate"),
-    node("MEM-RETURN", "COMMITMENT", "ENT-QUOTE", "Obtain approval before changing the discount policy"),
-    node("MEM-DOWNSTREAM", "REQUIREMENT", "ENT-DOWNSTREAM", "Keep stable quote ids"), ...extraNodes];
-  return `<!-- vydykhai:project-memory-graph v4 -->
-Watermark: event-2
-Operating Brief: accepted-brief
-Source ledger: this graph
-Declared anchors: 5
-Declared routes: 4
-Declared nodes: ${nodes.length}
-Last compaction: none
-Last retrieval check: synthetic structural fixture, not inference
-## Anchor Index
-| ID | Kind | Canonical name / real-world aliases | Scope / identity | Documentation / implementation | Source / checked |
-| --- | --- | --- | --- | --- | --- |
-| ENT-GOAL | OUTCOME | approved commercial work | project | NOT_REQUIRED: outcome | brief / revision-1 |
-| ENT-QUOTE | MODULE | quotation / supplier offer | quote | contract: public/quote.md; implementation: private/quote/ | design / revision-2 |
-| ENT-DATA | ARTIFACT | accepted quotation record | quote output | public example | result / revision-2 |
-| ENT-DOWNSTREAM | MODULE | invoice projection | downstream | contract: public/invoice.md; implementation: private/invoice/ | design / revision-1 |
-| ENT-OTHER | MODULE | inventory | unrelated | contract: public/inventory.md; implementation: private/inventory/ | design / revision-1 |
-## Entity Routes
-| From | Relation | To | Applies / qualification | Source / checked |
-| --- | --- | --- | --- | --- |
-| ENT-QUOTE | serves | ENT-GOAL | purpose | brief / revision-1 |
-| ENT-QUOTE | produces | ENT-DATA | output | contract / revision-2 |
-| ENT-DOWNSTREAM | consumes | ENT-DATA | downstream | contract / revision-1 |
-| ENT-OTHER | serves | ENT-GOAL | independent | brief / revision-1 |
-## Current Memory Nodes
-${nodes.join("\n")}
-## Source Coverage Ledger
-| Source / participant | Range / revision | Anchors | Current nodes | Coverage | Gap / supersession | Checked |
-| --- | --- | --- | --- | --- | --- | --- |
-${nodes.map((n,i) => `| decision-${i} | revision-2 | ${n.match(/^- About: (.*)$/m)[1]} | ${n.match(/^### (MEM-\S+)/)[1]} | COVERED | none | fixture reviewer |`).join("\n")}
-| artifact | revision-2 | ENT-DATA | none | EVIDENCE_ONLY | output fixture | fixture reviewer |
-| inventory | revision-1 | ENT-OTHER | none | EVIDENCE_ONLY | independent fixture | fixture reviewer |
-## Pending Memory Events
-| Event | Trigger | Before / Now / Why | Anchors | Miss | Action | Source | State |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-## Live Retrieval Probes
-| Slot | Raw trigger | Expected route | Observed evidence | Result / checked | Regression source |
-| --- | --- | --- | --- | --- | --- |
-${["CURRENT", "NEXT", "CROSS_DOMAIN", "PRIOR_MISS"].map(x=>`| ${x} | fixture | declared route | structural fixture | PASS / fixture | source |`).join("\n")}
-## Legacy Source Map
-| Previous id or artifact | Current anchor/node(s) | Coverage | Recall / action check |
-| --- | --- | --- | --- |
-<!-- vydykhai:project-memory-graph:end -->
-`;
-}
 function addRoutes(content, added) {
   return content.replace(/^Declared routes: (\d+)$/m, (_, n) => `Declared routes: ${Number(n) + added.length}`)
     .replace("## Current Memory Nodes", added.map(r=>`| ${r[0]} | ${r[1]} | ${r[2]} | fixture | source |`).join("\n") + "\n## Current Memory Nodes");

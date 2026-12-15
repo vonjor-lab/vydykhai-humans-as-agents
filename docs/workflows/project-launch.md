@@ -2,6 +2,8 @@
 
 Use [$start-work](start-work.md) to shape a new idea before setup questions. On reconnect, keep the accepted brief and task map; shape only the missing goal, first verifiable outcome or route to it. Check the [relevant routes](context-route.md); preserve the accepted map and repair proven gaps side by side.
 
+At launch or reconnect, use [one transition](framework-activation.md#run-one-transition) for existing capabilities. Carry unobserved first use to the next authorised task. Keep the existing launch gates.
+
 ## 1. Discover Before Asking
 
 1. Confirm the target product repo and agent working directory from observed state. Inspect local path, remote, host, owner, visibility, git state, instructions, and privacy constraints.

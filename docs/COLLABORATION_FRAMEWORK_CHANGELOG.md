@@ -2,7 +2,9 @@
 
 ## 2.3.0 - 2026-12-14
 
-A8 Integration: keep local changes direct. For linked work, preserve exceptions, compare declared transfers against independent receiver observations and resume confirmed returns. Retain access dependencies during cleanup. Audit routes and protected references on a copy before switching. Reconcile unfinished work at a safe checkpoint; do not activate services or grant access by installation. Local RC 1 only; the comparative small-task cost gate failed.
+Local RC 2 retains version 2.3.0 for historical installers. Use the exact source SHA. Launch, update and reconnect reconcile independent route and resource expectations, owner continuity, separate review and observed use in existing State. Check the installed transition result after copying. No change of release channel or grant.
+
+A8 Integration: keep local changes direct. For linked work, preserve exceptions, compare declared transfers against independent receiver observations and resume confirmed returns. Retain access dependencies during cleanup. Audit routes and protected references on a copy before switching. Reconcile unfinished work at a safe checkpoint; do not activate services or grant access by installation. RC 1 baseline; the comparative small-task cost gate failed.
 
 ## Experiment history
 

@@ -478,6 +478,100 @@ function checkPreparationSteps(value, preparation, leases, content, now, areaRou
   return issues;
 }
 
+// Final decision for the existing Project State transition. A documentary receipt
+// and capability readiness are prerequisites, neither alone proves adoption.
+export function assessTransition(plan, input, receipt, {graph, audit, integrity, stateSha256} = {}) {
+  const r = plan.capabilityReadiness, t = input?.transition, lease = input?.owner;
+  const policy = plan.requirements.find(q => q.id === "team-memory")?.reviewRevision;
+  const base = {status:"PENDING", executionAuthorized:false, independentWork:"CONTINUE_WITHIN_EXISTING_AUTHORITY",
+    assurance:"LOCAL_AUDIT_AND_DECLARED_EVIDENCE", scope:input?.scope ?? null};
+  const next = (action, data={}) => ({...base,action,...data});
+  const ref = x => roleReference(x) && !/[\r\n]/.test(x) && !/^(?:pass|verified|none|true|false|ok|done|unknown|<.*>)$/i.test(x);
+  if (policy!=="routes-and-operations-v1") return next("REVIEW_LEGACY_KIT");
+  if (integrity === false) return next("RESTORE_INSTALLATION");
+  if (!input || !r) return next("READ_PROJECT_STATE");
+  // A return is reviewed by the parent. Never treat a pause, stale lease or
+  // an already delivered result as permission to start another worker.
+  if (lease) {
+    if (lease.scope !== input.scope || !ref(lease.id)) return next("RECONCILE_OWNER");
+    if (lease.status === "WAITING") return next(ref(lease.checkpoint) ? "WAIT_OWNER" : "RECONCILE_OWNER");
+    if (lease.status === "RETURNED") return next("REVIEW_MAINTENANCE_RETURN");
+    if (!["PREPARED","STARTED","WORKING"].includes(lease.status)) return next("RECONCILE_OWNER");
+  }
+  if (input.boundaryChange && !input.boundaryApproved) return next("PROPOSE_MIGRATION");
+  const repair = (reason, data={}) => {
+    const action = input.repairAttemptedFor === r.defectKey ? "WAIT_CHECKPOINT" :
+      !lease ? "ASSIGN_MAINTENANCE" : lease.status === "PREPARED" ? "START_OWNER" : "REUSE_OWNER";
+    return next(action,{reason,defectKey:r.defectKey,...data});
+  };
+  if (r.inaccessible.length || r.architecture.limits.length) return next("LIMITED_ACCESS");
+  if (!input.architecture || r.architecture.gaps.length) return repair("REVIEW_READINESS");
+  const areas = input.architecture.inventory.areas;
+  if (!Array.isArray(t?.probes) || !t.probes.length) return next("INVENTORY_ROUTES");
+  // Compare to independent source coverage, including resources no longer in
+  // the graph. The order and shape of claims may never silently shrink scope.
+  const checks = [], covered = new Set(), inventory = new Set(areas);
+  for (const p of t.probes) {
+    if (!p || !inventory.has(p.area) || !ref(p.source) || !ref(p.request) ||
+        !Array.isArray(p.required) || !Array.isArray(p.access) || !Array.isArray(p.transfers) ||
+        (!p.access.length && !ref(p.noAccess)) || (!p.transfers.length && !ref(p.noTransfer)) ||
+        !(p.required.length || p.access.length || p.transfers.length)) return next("INVENTORY_ROUTES");
+    covered.add(p.area);
+    const {request,required,access,transfers} = p;
+    checks.push({request,required,access,transfers});
+  }
+  if (covered.size!==inventory.size) return next("INVENTORY_ROUTES");
+  if (!graph) return next("READ_CURRENT_GRAPH");
+  const graphSha256 = createHash("sha256").update(graph).digest("hex");
+  const reviewKey = hash({policy,readiness:r.relevantKey,graphSha256,probes:t.probes});
+  const proof = t.review;
+  const refs = (x,keys) => keys.every(k=>ref(x?.[k]));
+  const reviewed = proof?.key===reviewKey && refs(proof,["author","reader","forward","reverse","neighbour"]) &&
+    proof.author!==proof.reader && new Set([proof.forward,proof.reverse,proof.neighbour]).size===3 &&
+    proof.reader===input.accepted?.acceptedBy;
+  // Only the maintainer's explicit assessment can bind the verified source
+  // set. Reuse an independently accepted review on unchanged patch inputs.
+  const findings = [], access = new Set();
+  for (let i=0;i<checks.length;i+=32) {
+    const report = audit(graph,{checks:checks.slice(i,i+32)});
+    if (!report.checks) return next("CHECK_GRAPH_AND_PROBES");
+    for (const row of report.checks) {
+      const index=i+row.index;
+      const resources=row.accessReview;
+      for (const a of resources) access.add(a.anchor);
+      if (row.missing.length || row.missed.length || row.broken.length || row.offRoute.length ||
+          resources.some(a=>a.state!=="RECHECK_ACCESS") || row.recall!=="RECALL_CANDIDATE" &&
+          !(row.recall==="NEEDS_DISCOVERY" && resources.length && report.pointerOnly?.includes(row.index))) {
+        findings.push({...row,index});
+      }
+    }
+  }
+  if (findings.length) return repair("REPAIR_ROUTES",{findings});
+  if (r.gaps.length) return repair("REVIEW_READINESS");
+  const keys={reviewKey,graphSha256};
+  if (access.size && (!Array.isArray(t.access) || t.access.length!==access.size ||
+      [...access].some(anchor=>!t.access.some(x=>x?.anchor===anchor && x.key===reviewKey &&
+        refs(x,["owner","evidence"]) && x.status==="RECHECKED"))))
+    return next("VERIFY_ACCESS",{...keys,anchors:[...access]});
+  if (lease) return next(lease.status==="PREPARED" ? "START_OWNER" : "REUSE_OWNER",keys);
+  if (r.status!=="ACCEPTED" || r.dependentDispatch!=="READY") return next(r.action==="REUSE_ACCEPTED" ?
+    "REVIEW_LIMITS" : r.action,keys);
+  if (!reviewed) return next("INDEPENDENT_REVIEW",keys);
+  const use = t.use;
+  if (use?.key!==reviewKey || use.kind!=="REAL" || !refs(use,["work","application","verification","continuation"]) ||
+      new Set([use.application,use.verification,use.continuation]).size!==3 || !Number.isSafeInteger(use.elapsedMs) || use.elapsedMs<=0 ||
+      !(Number.isSafeInteger(use.tokens) && use.tokens>=0 || use.tokens===null && ref(use.unmetered)))
+    return next("OBSERVE_NEXT_USE",keys);
+  if (use.result!=="PASS") return repair("REVIEW_OBSERVED_FAILURE",keys);
+  if (!stateSha256) return next("READ_ACCEPTED_STATE",keys);
+  if (!receipt || receipt.stateSha256!==stateSha256 || plan.updateAcceptance?.status!=="DOCUMENTED_COMPLETE" || integrity!==true ||
+      receipt?.planId!==plan.id || receipt?.reviewKey!==reviewKey ||
+      !["installation","manager","memory","continuation","independence","productive-resumption"].every(id=>
+        plan.updateAcceptance.checks.some(c=>c.id===id && c.status==="CONFIRMED" && ref(c.evidence) && ref(c.owner))))
+    return next("RECONCILE_RECEIPT",keys);
+  return next("REUSE_ACCEPTED",{...keys,status:"ACCEPTED"});
+}
+
 export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRevision, previousLock, changelog }) {
   if (!version(manifest.version)) throw new Error("Adoption target version must be semver");
   const target = kitIdentity(manifest, managedFiles, agentsBlockHash);
@@ -502,5 +596,5 @@ export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRe
     releaseCoverage: reviewFromVersion === null ? "UNKNOWN_BASELINE_REVIEW_ALL_DECLARED" : releases.length ? "DECLARED_CHANGELOG_RANGE" : "REVIEW_RELEASE_GAP_OR_SAME_VERSION",
     requirements: requirements.filter(r => compare(r.since, manifest.version) <= 0),
     activeUse: "UNPROVEN_BY_INSTALLER", progressOwner: "Project State",
-    next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: at the safe checkpoint, retrieve the shared project record and apply ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"} to current Project State. After kit readback, reconcile the open product action and outstanding Returns from that State and its registered inbox, including those received during installation or after a wait. Return any LIMITED continuation row to the active owner on this turn; compare the pre-update work, reconcile its Return or existing acceptance without substituting another task, and preserve pauses. Finish on accepted adoption evidence, not kit readback or dispatch. If genuinely blocked, record the owner, obstacle and next checkpoint; leave adoption open.` };
+    next: `Read transition.action from the installed adoption-plan. Never close from DOCUMENTED_COMPLETE alone. Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: at the safe checkpoint, retrieve the shared project record and apply ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"} to current Project State. After kit readback, reconcile the open product action and outstanding Returns from that State and its registered inbox, including those received during installation or after a wait. Return any LIMITED continuation row to the active owner on this turn; compare the pre-update work, reconcile its Return or existing acceptance without substituting another task, and preserve pauses. Finish on accepted adoption evidence, not kit readback or dispatch. If genuinely blocked, record the owner, obstacle and next checkpoint; leave adoption open.` };
 }
