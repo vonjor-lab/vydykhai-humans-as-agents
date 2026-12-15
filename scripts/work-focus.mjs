@@ -4,7 +4,7 @@ import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
 import {workerConstraint,checkTransfers} from "./task-continuity.mjs";
-import {deriveMemoryRoute} from "./memory-route.mjs";
+import {deriveMemoryRoute,onlyAccessGaps} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
 const unique = xs=>Array.isArray(xs) && xs.length && xs.every(named) && new Set(xs).size===xs.length;
@@ -54,6 +54,19 @@ export function focusWork({request,targets,entry,outcomes}, files, graph, before
       route = deriveMemoryRoute(graph,request,{impact:true,scope:[entry]});
     if (route.status!=="RECALL_CANDIDATE") {
       impact.gap = route.reason ?? route.gaps?.[0] ?? route.code ?? "CHECK_GRAPH";
+      // A protected operation stays HELD. An authorised graph reader may
+      // still inspect rules of the public transfer, never a partial assignment.
+      if (route.items && onlyAccessGaps(route,route.items.filter(n=>n.type==="POINTER").map(n=>n.id)) &&
+          (entry===undefined || route.roots.includes(entry)) &&
+          (outcomes===undefined || !checkTransfers(outcomes,route,new Set(route.impact.required),()=>true))) {
+        const outputs=new Set(route.routes.filter(r=>r.relation==="produces").map(r=>r.to));
+        const data=new Set(route.routes.filter(r=>r.relation==="consumes" && outputs.has(r.to)).map(r=>r.to));
+        const rules=route.items.filter(n=>["DECISION","REQUIREMENT","INVARIANT"].includes(n.type) &&
+          n.status==="ACTIVE" && n.about.some(id=>data.has(id))).map(workerConstraint);
+        if (rules.length && rules.every(r=>[r.scope,r.apply,r.source,r.verify].every(named)) &&
+            Buffer.byteLength(JSON.stringify(rules))<=4096)
+          return {...hold("RESOLVE_MEMORY"),readOnly:{rules,access:"RECHECK_WITH_OWNER"}};
+      }
       if (route.reason!=="NO_ANCHOR_MATCH" || outcomes!==undefined || entry!==undefined)
         return hold("RESOLVE_MEMORY");
     } else {

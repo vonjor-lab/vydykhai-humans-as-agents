@@ -2,6 +2,8 @@
 
 ## 2.3.0: local A8 Integration candidate
 
+RC 3.1 starts from the identical RC 1 runtime. Measure the isolated memory delta against A8 Integration and the plain control before any adoption. The original cost verdict stands.
+
 Source 8871516f7606e888c95ef4b549e0726ad2b0eef0. Independent trial: six of six accepted, but FAIL on both small-task cost thresholds. Three of four complete access responses. Rehearse upgrade and rollback before any pilot. Stable publication, ongoing services and migration require separate decisions.
 
 ## Experiment history: executable core

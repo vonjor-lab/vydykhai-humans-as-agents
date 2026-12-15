@@ -1,3 +1,4 @@
+import { healthyState } from "./adoption-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -704,50 +705,6 @@ test("orchestrator and task contexts keep distinct hot and cold paths", async ()
   assert.match(handoff, /An Action Receipt never substitutes for this Return Sync/);
 });
 
-const healthyState = `<!-- vydykhai:project-state v2 -->
-# Project State: Example
-Snapshot as of: event-7
-## Control Snapshot
-Governor: HEALTHY | Receipt: gov-7 | Trigger: activation | Audited incident: none | Basis event: event-1 | Route: deterministic close
-Project Guard: ACTIVE | Runner: local-scheduler/guard-example | Independent: YES | Event route: durable-outbox-and-context-watermark | Schedule: every-30-minutes | Last proof: now/PASS/scheduler | Wakeup: active-orchestrator-pointer | Incident: none
-Human attention: NONE
-Orchestrator health: HEALTHY | Context: current | Profile: ORCHESTRATOR / maximum / current | Last compaction/context-loss signal: 0 / none
-Work origin: PASS | Advisory contract: CONTROL_ONLY | Accepted evidence owner: durable source | Last checked: event-7/now/adapter
-Last independent check: now / state+graph+tracker / PASS | Same-class failures since repair: 0
-DOD Control Line: accepted visible baseline -> close actor flow -> smoke -> continue
-Memory coverage: graph v3 / watermark event-6 / CURRENT+NEXT+PRIOR_MISS PASS
-Agent routing: latest flagship | Resolved: ORCHESTRATOR maximum / DISCOVERY deep / EXECUTION efficient | Checked: now | Fallback: none
-Coordination inputs: shared notes / PASS | Intake: direct | Active alignment / latest delta: none
-Environment adapter: native | Context mapping: task
-Orchestrator rotation: stable | Candidate / previous: none
-Scope freshness: 7 | Last project-level check: now / event-7 / PASS
-## Current DOD
-- Current DOD: actor completes the flow
-## Execution Leases
-| Work | State | Owner |
-| --- | --- | --- |
-| WORK-1 [DOD] — close actor flow | WORKING | task-one |
-## Pending Return Inbox
-| Receipt | Work / sender | State |
-| --- | --- | --- |
-## Detours And Recall
-| ID | Meaning | State |
-| --- | --- | --- |
-| DET-1 | revisit copy at review | OPEN |
-## Active Work
-| Task | State |
-| --- | --- |
-| WORK-1 [DOD] — close actor flow | In Progress |
-## Decisions And Blockers
-- none
-## Safe Continuation
-- task may continue
-## Next-Best-Action
-\`\`\`json
-{"schemaVersion":1,"id":"NEXT-7","work":"WORK-1","action":"Finish the accepted actor flow","owner":"task-one","state":"WORKING","evidence":"launch-7"}
-\`\`\`
-<!-- vydykhai:project-state:end -->
-`;
 const healthyGraph = `<!-- vydykhai:project-memory-graph v3 -->
 # Project Memory Graph: Example
 Project State: state
