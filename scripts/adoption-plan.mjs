@@ -504,3 +504,9 @@ export function planAdoption({ manifest, managedFiles, agentsBlockHash, sourceRe
     activeUse: "UNPROVEN_BY_INSTALLER", progressOwner: "Project State",
     next: `Maintenance retains delivery until reviewer receipt or verdict. Active orchestrator: at the safe checkpoint, retrieve the shared project record and apply ${manifest.adoptionRequirements ? "docs/workflows/framework-activation.md" : "docs/workflows/framework-orchestrator.md"} to current Project State. After kit readback, reconcile the open product action and outstanding Returns from that State and its registered inbox, including those received during installation or after a wait. Return any LIMITED continuation row to the active owner on this turn; compare the pre-update work, reconcile its Return or existing acceptance without substituting another task, and preserve pauses. Finish on accepted adoption evidence, not kit readback or dispatch. If genuinely blocked, record the owner, obstacle and next checkpoint; leave adoption open.` };
 }
+
+export {hash as adoptionDigest, roleReference};
+// Compatibility for RC3 host adapters. Ordinary work never loads adoption-step.
+export async function verifyAdoptionUse(...args) {
+  return (await import("./adoption-step.mjs")).verifyAdoptionUse(...args);
+}

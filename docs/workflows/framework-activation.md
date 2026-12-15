@@ -1,7 +1,7 @@
 # Framework Update Activation
 
 ## Update Acceptance Checklist
-
+For an applicable historical route gap, use [private preparation](memory-recall.md#private-preparation) in the installed root before graph lookup. The existing authorised owner continues on this turn. Inspect the full adoption-plan only for evidence or reconciliation. A local declaration requires independent host readback.
 The existing Project State transition owns eight evidence checks: installation, manager, participants, work-hygiene, memory, continuation, independence and productive-resumption. Preserve deliberate human titles, safe-boundary participant readbacks, memory/history, review obligations and the observed next action or legitimate wait.
 
 Install and update validate supplied evidence before writing, then run the local doctor offline. For [work hygiene](framework-orchestrator.md#work-hygiene-check), export the project map as `resourceSources` (area to expected `namespace@revision` list), independently of observed listings. Use `resourceCoverageBinding(resourceSources)` for the current State binding. Each `work-hygiene.areas` entry returns observed `sources`, evidence and `CHECKED | DRIFT | UNKNOWN | NOT_APPLICABLE`. CHECKED means enumerated and reconciled, not merely accessible. A waiver requires an empty expected scope and a reason; the workspace cannot be waived. Optional raw `inventory` is compared. Reuse unchanged proof; route gaps to this row's owner and checkpoint without blocking unrelated work or rewriting history.

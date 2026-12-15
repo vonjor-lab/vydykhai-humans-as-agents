@@ -4,6 +4,8 @@
 
 Local RC 3.1 starts at the packaged A8 Integration baseline. Resolve unambiguous alias spellings and retain public transfer rules during a protected hold. Recheck permissions with the existing owner. No change to execution authority.
 
+Optional migration is a second increment. Use adoption-step to resume private preparation. Verify actual delivery, source and distinguishing examples. Keep local claims open for host verification.
+
 A8 Integration: keep local changes direct. For linked work, preserve exceptions, compare declared transfers against independent receiver observations and resume confirmed returns. Retain access dependencies during cleanup. Audit routes and protected references on a copy before switching. Reconcile unfinished work at a safe checkpoint; do not activate services or grant access by installation. Local RC 1 only; the comparative small-task cost gate failed.
 
 ## Experiment history
