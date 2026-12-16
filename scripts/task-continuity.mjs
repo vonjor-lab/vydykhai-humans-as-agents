@@ -69,7 +69,64 @@ function visibleEnvironment(env) {
   return (keys(start, ["type","branchName"]) || (keys(start, ["type","branchName","onMissing"]) &&
     start.onMissing === "create-branch")) && start.type === "branch" && text(start.branchName);
 }
-export function visibleChatArgs({work, role, spawnProfile, target, title, prompt}) {
+const sameProfile = (a,b) => a.model === b.model && a.effort === b.effort;
+function freshIdle(a,n,now) {
+  const age = now - Date.parse(n?.observedAt);
+  return text(a.previousTurnId) && Number.isFinite(age) && age >= 0 && age <= 300000 &&
+    n?.actor === a.actor && n.status === "IDLE" && n.turnId === a.previousTurnId &&
+    n.work === a.work && n.revision === a.revision && [n.model,n.effort,n.evidence].every(text);
+}
+
+// The host supplies the current lease and an independent settings readback.
+// A recovery is a one-turn exception. Never promote it to the durable choice.
+export function visibleChatProfile({threadId,assignment:a,activity:n}, now=Date.now()) {
+  const scope = ["work","revision","actor","role"];
+  if (!object(a) || !scope.every(k=>text(a[k])) || threadId !== a.actor ||
+      !validProfile(a.spawnProfile) || !freshIdle(a,n,now) || n.role !== a.role)
+    throw Error("Current assignment and fresh idle profile for this thread required");
+  const base = a.spawnProfile, manual = n.manualProfile, r = a.recovery;
+  if (manual !== null && (!validProfile(manual) || !sameProfile(manual,base) || manual.source !== base.source))
+    throw Error("Reconcile the current human choice in the lease before continuing");
+  const atBase = sameProfile(n,base);
+  if (r === null) {
+    if (!atBase) throw Error("Unexplained profile change requires reconciliation");
+    return {status:"MATCH",profile:base};
+  }
+  if (!object(r) || !scope.every(k=>r[k] === a[k]) || !text(r.blocker) ||
+      !validProfile(r.base) || !sameProfile(r.base,base) || r.base.source !== base.source ||
+      !validProfile(r.profile) || sameProfile(r.profile,base) || r.turnId !== n.turnId)
+    throw Error("Recovery must match this assignment, original profile and turn");
+  if (r.state === "once") {
+    if (manual !== null || !atBase || !text(r.until) || !(Date.parse(r.until) > now) ||
+        !/^[a-f0-9]{64}$/.test(r.messageSha256))
+      throw Error("Recovery requires an unexpired, authorized brief without a manual override");
+    return {status:"RECOVERY",profile:r.profile};
+  }
+  if (!["resolved","failed","paused","cancelled","completed"].includes(r.state) ||
+      !text(r.evidence) || (!atBase && !sameProfile(n,r.profile)))
+    throw Error("Reconcile recovery outcome and current profile before proceeding");
+  return {status:atBase ? "MATCH" : "RESTORE_PENDING",profile:base};
+}
+
+function visibleFollowupArgs(input,now) {
+  const {threadId,assignment:a,activity:n,prompt} = input;
+  if (!keys(input,["threadId","assignment","activity","prompt"]) ||
+      typeof prompt !== "string" || !prompt.trim() || n?.explicitSelectors !== true)
+    throw Error("Explicit model and thinking support and a bounded message required");
+  const {profile,status} = visibleChatProfile(input,now);
+  if (a.recovery && !["once","resolved"].includes(a.recovery.state))
+    throw Error("Closed or suspended recovery cannot dispatch work");
+  if (status === "RECOVERY" && createHash("sha256").update(prompt).digest("hex") !== a.recovery.messageSha256)
+    throw Error("Recovery is bound to a different message");
+  return {threadId,prompt,model:profile.model,thinking:profile.effort};
+}
+
+export function visibleChatArgs(input,now=Date.now()) {
+  if (["threadId","activity","assignment"].some(k=>Object.hasOwn(input,k))) return visibleFollowupArgs(input,now);
+  return visibleCreateArgs(input);
+}
+
+function visibleCreateArgs({work, role, spawnProfile, target, title, prompt}) {
   if (!validProfile(spawnProfile)) throw Error("Explicit selected profile required");
   const suffix = typeof title === "string" && typeof work === "string" ? title.slice(work.length) : "";
   const modes = new Set(["DISCOVERY", "LAB", "MAINT", "REVIEW"]);
@@ -214,11 +271,8 @@ export function evaluateWorkRouting(v, binding = {}) {
       return result("MISMATCH","follow-up text differs from the accepted brief; recover the original without dispatch");
     }
     // A follow-up with no selector retains the existing profile. Never send it to discover the mismatch.
-    const n = binding.workerActivity, observedAt = Date.parse(n?.observedAt);
-    const age = (binding.now ?? Date.now()) - observedAt;
-    if (!text(a.previousTurnId) || !Number.isFinite(age) || age < 0 || age > 300000 ||
-        n?.actor !== a.actor || n.status !== "IDLE" || n.turnId !== a.previousTurnId ||
-        n.work !== a.work || n.revision !== a.revision || ![n.model,n.effort,n.evidence].every(text)) {
+    const n = binding.workerActivity;
+    if (!freshIdle(a,n,binding.now ?? Date.now())) {
       return result("UNVERIFIED", "fresh idle worker profile bound to the accepted assignment and last turn required");
     }
     if (n.model !== p.model || n.effort !== p.effort) {

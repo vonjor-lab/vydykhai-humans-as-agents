@@ -108,7 +108,20 @@ function obligationPage(packet, request, scope, cursor, limit) {
   }
 }
 
-export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: explicitScope, cursor, impact = false} = {}) {
+// One parse per audit. The snapshot never leaves this call or survives a write.
+function parseSnapshot(content) {
+  const anchors = rows(content, headings[0], /^ID$/i);
+  const routes = rows(content, headings[1], /^From$/i);
+  const nodes = parseNodes(content);
+  const pending = rows(content, headings[4], /^Event$/i);
+  return {anchors,routes,nodes,pending};
+}
+
+export function deriveMemoryRoute(content, request, options = {}) {
+  return recall(content,request,options);
+}
+
+function recall(content, request, {maxBytes = 65536, scope: explicitScope, cursor, impact = false}, snapshot) {
   if (typeof impact !== "boolean" || typeof content !== "string" || typeof request !== "string" || !request.trim() ||
       !Number.isSafeInteger(maxBytes) || maxBytes <= 0 ||
       (explicitScope !== undefined && !validExplicitScope(explicitScope))) {
@@ -117,10 +130,7 @@ export function deriveMemoryRoute(content, request, {maxBytes = 65536, scope: ex
   if (!content.includes("<!-- vydykhai:project-memory-graph v4 -->")) {
     return {...base, status: "NEEDS_DISCOVERY", reason: "GRAPH_V4_ROUTE_REQUIRED"};
   }
-  const anchors = rows(content, headings[0], /^ID$/i);
-  const routes = rows(content, headings[1], /^From$/i);
-  const nodes = parseNodes(content);
-  const pending = rows(content, headings[4], /^Event$/i);
+  const {anchors,routes,nodes,pending} = snapshot ?? parseSnapshot(content);
   const counts = [["anchors", anchors.length], ["routes", routes.length], ["nodes", nodes.length]];
   if (headings.some(h => !content.includes(h)) || counts.some(([key, count]) =>
     Number(content.match(new RegExp(`^Declared ${key}:\\s*(\\d+)\\s*$`, "m"))?.[1]) !== count) ||
@@ -566,11 +576,11 @@ export function auditMemory(content, input) {
   if (!content.includes("<!-- vydykhai:project-memory-graph v4 -->") ||
       !Array.isArray(input?.checks) || !input.checks.length || input.checks.length>32 ||
       Object.keys(input).some(k=>k!=="checks")) return blocked;
-  const nodes=parseNodes(content);
-  const anchors=new Set(rows(content,headings[0],/^ID$/i).map(a=>a[0]));
+  const snapshot=parseSnapshot(content), {nodes}=snapshot;
+  const anchors=new Set(snapshot.anchors.map(a=>a[0]));
   const known=new Set([...anchors,...nodes.map(n=>n.id)]);
   const pointers=nodes.filter(n=>n.type==="POINTER" && current(n));
-  const links=new Set(rows(content,headings[1],/^From$/i).map(r=>r.slice(0,3).join("|")));
+  const links=new Set(snapshot.routes.map(r=>r.slice(0,3).join("|")));
   const reports=[], pointerOnly=[];
   for (const check of input.checks) {
     if (!check || typeof check.request!=="string" || !check.request.trim() ||
@@ -580,7 +590,7 @@ export function auditMemory(content, input) {
     if (![required,access,transfers].every(Array.isArray) || !(required.length+access.length+transfers.length) ||
         !required.every(x=>id(x) || (typeof x==="string" && /^MEM-[A-Za-z0-9_-]{1,100}$/.test(x))) ||
         !access.every(id) || !transfers.every(t=>Array.isArray(t) && t.length===3 && t.every(id))) return blocked;
-    const route=deriveMemoryRoute(content,check.request,{impact:true});
+    const route=recall(content,check.request,{impact:true},snapshot);
     const selected=new Set([...(route.anchors??[]).map(a=>a.id),...(route.items??[]).map(n=>n.id)]);
     const expected=[...new Set([...required,...transfers.flat()])];
     const missing=expected.filter(x=>!known.has(x));

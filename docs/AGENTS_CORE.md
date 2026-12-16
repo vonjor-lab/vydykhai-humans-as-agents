@@ -16,7 +16,7 @@ Across modules reuse current owner focus. Run `memory-recall --impact` for gaps 
 
 ### Ownership And Continuation
 
-Orchestrators coordinate. Reuse one executor. At dispatch/resume verify authority, context, model and Return per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`.
+Orchestrators coordinate. Reuse one executor. At dispatch/resume verify authority, context, model, effort and Return per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`.
 
 For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. Keep passing work. Target the first public mismatch within caps. Repeats need new evidence. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
 

@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-15
 
+Local review only. Extend the visible chat formatter to follow-ups. Preserve the accepted profile through a bounded exception and compare observed settings on return. No automatic host switch.
+
 Final local candidate. Reuse the owner's current scope. Restore accepted public preparation from source hashes in the existing trusted host, then verify every receiver independently. Hold earlier migration checkpoints for owner reconciliation when the installation changes.
 
 Local RC 3.2 connects a named public example to an existing active transfer rule. Check the real receiver even on reverse lookup. Reuse the host comparison for observed differences. Ordinary focus stays advisory. No migration or release.

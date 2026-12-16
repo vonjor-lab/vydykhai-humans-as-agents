@@ -29,6 +29,7 @@ export function section(content, heading, nextHeadings, {stopAtPeerHeading = fal
 export function tableRows(value, headerPattern) {
   return value.split("\n").filter(line => /^\|/.test(line))
     .map(line => {
+      if (!line.includes("\\|")) return line.split("|").slice(1,-1).map(cell=>cell.trim());
       const cells = []; let cell = "", slashes = 0;
       for (const char of line) {
         if (char === "|" && slashes % 2 === 0) {cells.push(cell.trim()); cell = "";}
@@ -46,7 +47,7 @@ export function tableRows(value, headerPattern) {
 export function bulletFields(lines) {
   const fields = new Map(), duplicates = []; let previous = null;
   for (const line of lines) {
-    const plain = line.replace(/^- \*\*([^*:\r\n]+):\*\*/, "- $1:").replace(/^- \*\*([^*:\r\n]+)\*\*:/, "- $1:");
+    const plain = !line.startsWith("- **") ? line : line.replace(/^- \*\*([^*:\r\n]+):\*\*/, "- $1:").replace(/^- \*\*([^*:\r\n]+)\*\*:/, "- $1:");
     const field = plain.match(/^- ([^:]+):[ \t]*(.*)$/);
     if (!field) {
       if (previous && /^\s{2,}\S/.test(line)) fields.set(previous, fields.get(previous) + "\n" + line.trim());

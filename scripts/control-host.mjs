@@ -1132,7 +1132,24 @@ async function runChange(host,input,services,state,update) {
   if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
       task.attempts?.length || !observation.registry) return stop("FRESH_AUTHORIZED_RUN_REQUIRED");
   const {memory,bindings} = await preparationIndex(observation.registry,sources,state);
-  const p = await prepareChange(task,graph,observation,discover,memory);
+  // Check the actual callback before giving it control, even on a later
+  // example in the same attempt. Transport confinement remains host-owned.
+  const refused = new Error("CURRENT_AUTHORITY_REQUIRED");
+  const check = async (stage,candidate,scope) => {
+    if (await authorize(structuredClone(task),candidate,{stage,scope:structuredClone(scope)}) !== true)
+      throw refused;
+  };
+  let baseline, p;
+  const resolve = typeof discover !== "function" ? undefined : async group => {
+    baseline ??= inspectChange(sources,sources,observation.registry.files);
+    await check("discover",baseline.candidate,group);
+    return discover(group);
+  };
+  try { p = await prepareChange(task,graph,observation,resolve,memory); }
+  catch (error) {
+    if (error === refused) return stop(refused.message);
+    throw error;
+  }
   if (!p.assignment) return stop(p.reason,{next:p.ownerNext});
   const selected=[];
   for (const [i,group] of p.readback.surface.groups.entries()) {
@@ -1144,13 +1161,13 @@ async function runChange(host,input,services,state,update) {
   task.assignment = p.assignment;
   const targets = p.readback.surface.files;
   let files = Object.fromEntries(targets.map(f=>[f,sources[f]]));
-  const baseline = inspectChange(sources,sources,targets);
+  baseline ??= inspectChange(sources,sources,targets);
   if (!p.route && baseline.affected.some(f=>!targets.includes(f)))
     return stop("LOCAL_SCOPE_HAS_CONSUMERS",{impact:baseline});
   if (!targets.every(f=>typeof files[f]==="string")) return stop("MISSING_SOURCE");
   let enrolled = false;
   for (;;) {
-    if (await authorize(structuredClone(task),baseline.candidate)!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
+    if (await authorize(structuredClone(task),baseline.candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
     if (!enrolled) {
       await host.enrollAllowance(task,true);
       enrolled = true;
@@ -1173,8 +1190,12 @@ async function runChange(host,input,services,state,update) {
       if (draft.usage.denied) reason = "DENIED_TOOL";
       else {
         const snapshot = {files,impact};
-        result = await observeChange(task,p.readback,q=>measure(q,structuredClone(snapshot)));
+        result = await observeChange(task,p.readback,async q=>{
+          await check("measure",impact.candidate,q);
+          return measure(q,structuredClone(snapshot));
+        });
         if (result.status==="OBSERVED") {
+          await check("verify",impact.candidate,impact.affected);
           verified = await verify(structuredClone(snapshot));
           const current = traceChange(task,verified?.registry,observation.roots);
           if (!current || hash(current)!==hash(p.readback.surface)) reason = "RECHECK_REGISTRATIONS";
@@ -1189,7 +1210,7 @@ async function runChange(host,input,services,state,update) {
       if (!draft) { try { tools.close(); } catch {} }
       if (!draft || !(usage?.commands>=draft.usage.commands && usage?.readBytes>=draft.usage.readBytes))
         return stop("RECONCILE_WORK_METER",{reservationId});
-      reason = "RECONCILE_CHECKS";
+      reason = error === refused ? refused.message : "RECONCILE_CHECKS";
     }
     const checks = result?.checks;
     const ok = !reason && result?.status==="OBSERVED";
@@ -1211,7 +1232,7 @@ async function runChange(host,input,services,state,update) {
         task.review.verdict=verified.verdict;
         task.review.application=verified.application;
       }
-      if ((await host.snapshot()).paused || await authorize(structuredClone(task),impact.candidate)!==true)
+      if ((await host.snapshot()).paused || await authorize(structuredClone(task),impact.candidate,{stage:"accept"})!==true)
         return stop("CURRENT_AUTHORITY_REQUIRED",{files,impact});
       const proof={...verified.reviewReadback,...result.proof,changed:impact.changed};
       const verdict=acceptChange(task,graph,proof,memory);

@@ -2,6 +2,8 @@
 
 ## 2.3.0: local A8 Integration candidate
 
+Local follow-up review on the frozen candidate. Isolated checks cover explicit model and effort, manual choice and recovery return. No added model turn. Native host enforcement, adoption and savings remain unverified.
+
 Final candidate from the packaged A8 baseline. The last trial reached three of three after recovery for both the candidate and plain control. The candidate consumed more tokens and six technical continuations limit inference. Retain the original failed gates. The [final comparison](../tests/acceptance/FINAL.md) checks cold reuse, source freshness and actual recipient behavior before any separate release decision.
 
 RC 3.2 retains A8 Integration as the reference. On four independent tasks the reference passed four and RC 3.1 passed three. A repeat succeeded, so the cause remains open. Test whether a sourced exception survives both delivery and receiver replay using the [narrow comparison](../tests/acceptance/RC32.md). Keep the original result, measure preparation and stop if the gain is absent.
