@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-15
 
+Isolated experiment on the Final pilot. Reuse parsing within one memory audit, check authority before protected callbacks and respect manual profile changes on continuation. Supported hosts can claim a visible follow-up once and replay a registered public input at its receiver. Independent comparison pending. No release or adoption.
+
 Final local candidate. Reuse the owner's current scope. Restore accepted public preparation from source hashes in the existing trusted host, then verify every receiver independently. Hold earlier migration checkpoints for owner reconciliation when the installation changes.
 
 Local RC 3.2 connects a named public example to an existing active transfer rule. Check the real receiver even on reverse lookup. Reuse the host comparison for observed differences. Ordinary focus stays advisory. No migration or release.
