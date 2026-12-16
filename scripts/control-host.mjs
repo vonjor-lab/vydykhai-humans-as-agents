@@ -1,7 +1,7 @@
 // Local trusted host capabilities. Never expose these mutation methods directly
 // as worker tools. OS/process identity and sandbox setup belong to the launcher.
 import {inspectChange} from "./work-focus.mjs";
-import {briefTask,observeChange} from "./task-continuity.mjs";
+import {briefTask,observeChange,dispatchVisibleFollowup} from "./task-continuity.mjs";
 import {openControlStore} from "./control-store.mjs";
 import {validProductAcceptance, observeRetention, observeAcceptanceSources, postAcceptKey, assessPostAccept, reviewedResultUse,
   observeTerminalDisposition, reviewedTerminalDisposition, terminalActions, confirmedControlActions} from "./post-accept.mjs";
@@ -362,6 +362,27 @@ export async function openControlHost(directory, config, {createReturnSync, obse
   return {
     health,
     ...workerAllowance(update,state),
+    async dispatchVisibleFollowup(request,adapter) {
+      need(!config.requirePreparation,"PREPARATION_REVIEW_REQUIRED");
+      if (!["readCurrent","sendIfCurrent","readTurn"].every(k=>typeof adapter?.[k]==="function"))
+        return {status:"HELD",replayAuthorized:false};
+      return dispatchVisibleFollowup(request,{
+        readCurrent:id=>adapter.readCurrent(id),
+        async claim(key,decision) {
+          await update(s=>{
+            s.visibleSends??={};
+            need(!s.paused && !Object.hasOwn(s.visibleSends,key),"RECONCILE_VISIBLE_DELIVERY");
+            s.visibleSends[key]=decision;
+          });
+          return true;
+        },
+        async sendIfCurrent(args,guard) {
+          need(!(await state()).paused,"CURRENT_AUTHORITY_REQUIRED");
+          return adapter.sendIfCurrent(args,guard);
+        },
+        readTurn:(id,turn)=>adapter.readTurn(id,turn)
+      });
+    },
     async runChange(input,services) {
       need(!config.requirePreparation,"PREPARATION_REVIEW_REQUIRED");
       return runChange(this,input,services,state,update);

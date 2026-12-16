@@ -30,7 +30,7 @@ import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.m
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
+import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs, visibleChatProfile } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -3627,7 +3627,15 @@ async function main() {
   if(rest.includes('--pre-update-commit') && command!=='update')throw Error('--pre-update-commit requires update');
   if (command === "action-receipt" && rest[0] === "--visible-chat-args") {
     if (rest.length === 2 && rest[1] === "--help") {
-      console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.`); return;
+      console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.
+Reuse: supply {threadId,prompt,assignment,activity} or use visibleChatArgs in process. Follow docs/workflows/context-routing.md#visible-chat-reuse.
+assignment: {work,revision,actor,role,previousTurnId,spawnProfile,recovery}. actor = threadId. Keep the durable {source,model,effort} in spawnProfile.
+activity: same work, revision, actor and role plus {turnId,status:"IDLE",observedAt,evidence,model,effort,manualProfile,explicitSelectors:true}. Independently read current settings and human choice. Only confirmed absence permits manualProfile:null. Reconcile changes first.
+recovery: null or same work, revision, actor and role plus {blocker,base,profile,state:"once",turnId,until,messageSha256}. Bind original pair, temporary profile, prior turn, UTC deadline and exact UTF-8 brief. On return bind the actual correction turnId, evidence and state resolved, failed, paused, cancelled or completed. Only resolved permits continuation.
+--check-profile without prompt compares settings only, including for the orchestrator. Never send this output. For delivery use dispatchVisibleFollowup with the trusted sender in context-routing.md. Direct calls bypass replay and profile checks.`); return;
+    }
+    if (rest.length === 2 && rest[1] === "--check-profile") {
+      console.log(JSON.stringify(visibleChatProfile(await dispatchInput()))); return;
     }
     if (rest.length !== 1) throw Error("--visible-chat-args takes the current assignment on stdin");
     console.log(JSON.stringify(visibleChatArgs(await dispatchInput()))); return;
