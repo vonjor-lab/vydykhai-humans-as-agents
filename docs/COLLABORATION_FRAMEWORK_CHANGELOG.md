@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-15
 
+Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.
+
 Isolated pilot candidate. Bind one temporary correction to a specific turn and restore the accepted model and effort on supported continuation. Respect manual changes. Reuse parsing within each memory audit and recheck authority before protected callbacks. No change to deployment or accepted baseline profiles.
 
 Final local candidate. Reuse the owner's current scope. Restore accepted public preparation from source hashes in the existing trusted host, then verify every receiver independently. Hold earlier migration checkpoints for owner reconciliation when the installation changes.

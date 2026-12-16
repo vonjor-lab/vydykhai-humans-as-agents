@@ -3628,11 +3628,19 @@ async function main() {
   if (command === "action-receipt" && rest[0] === "--visible-chat-args") {
     if (rest.length === 2 && rest[1] === "--help") {
       console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.
-Reuse: supply {threadId,prompt,assignment,activity} or use visibleChatArgs in process. Follow docs/workflows/context-routing.md#visible-chat-reuse.
+Before codex_app.send_message_to_thread use --prepare-send with {threadId,prompt,assignment,activity} on stdin in the installed owner project. Send PREPARED.args once unchanged, with both model and thinking. Plain formatting is not admission. Follow docs/workflows/context-routing.md#visible-chat-reuse.
 assignment: {work,revision,actor,role,previousTurnId,spawnProfile,recovery}. actor = threadId. Keep the durable {source,model,effort} in spawnProfile.
 activity: same work, revision, actor and role plus {turnId,status:"IDLE",observedAt,evidence,model,effort,manualProfile,explicitSelectors:true}. Independently read current settings and human choice. Only confirmed absence permits manualProfile:null. Reconcile changes first.
 recovery: null or same work, revision, actor and role plus {blocker,base,profile,state:"once",turnId,until,messageSha256}. Bind original pair, temporary profile, prior turn, UTC deadline and exact UTF-8 brief. On return bind the actual correction turnId, evidence and state resolved, failed, paused, cancelled or completed. Only resolved permits continuation.
---check-profile without prompt compares settings only, including for the orchestrator. Never send this output. For delivery use dispatchVisibleFollowup with the trusted sender in context-routing.md. Direct calls bypass replay and profile checks.`); return;
+--check-profile without prompt compares settings only, including for the orchestrator. Never send this output. After actual delivery --confirm-send compares supplied recipient metadata {threadId,actor,work,revision,role,previousTurnId,turnId,model,effort,observedAt,messageSha256,evidence} with the pending call. Use an independent observation of the exact new turn and its message. No native read or send. Never probe or retry an uncertain call.`); return;
+    }
+    if (rest.length===2 && ["--prepare-send","--confirm-send"].includes(rest[1])) {
+      const session=process.env.CODEX_THREAD_ID;
+      if (!session || !existsSync(path.join(SCRIPT_ROOT,LOCK_FILE))) throw Error("Installed project and current Codex owner session required");
+      const result=await portableGuard(SCRIPT_ROOT,{session,visibleRequest:{op:rest[1],input:await dispatchInput()}});
+      console.log(JSON.stringify(result));
+      if (!["PREPARED","READBACK_MATCH"].includes(result.status)) process.exitCode=2;
+      return;
     }
     if (rest.length === 2 && rest[1] === "--check-profile") {
       console.log(JSON.stringify(visibleChatProfile(await dispatchInput()))); return;
