@@ -121,8 +121,13 @@ test("failed repair is sticky, a matching rule id cannot conceal a missing excep
 });
 test("refuses ambiguous, paused or redirected sources before checkpoint writes",t=>{
   const {dir,step,put}=fixture(t);
+  const unknown=step({...start,work:"OTHER-WORK"},2);
+  assert.equal(unknown.reason,"NO_MATCHING_LEASE");
+  assert.equal(unknown.executionAuthorized,false);
+  put(start.state,healthyState.replace("| WORKING | task-one |","| WAITING | task-one |"));
+  assert.equal(step(start,2).reason,"INACTIVE_LEASE");
   put(start.state,healthyState.replace("Human attention: NONE","Human attention: owner hold"));
-  assert.equal(step(start,2).action,"RECONCILE_OWNER");
+  assert.equal(step(start,2).reason,"CHECK_HUMAN_ATTENTION");
   put(start.state,healthyState);
   symlinkSync(source,join(dir,"alias"));
   assert.match(step({...start,sources:["alias"]},1),/Unsafe/);

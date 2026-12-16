@@ -14,7 +14,7 @@ Governor: <HEALTHY | REPAIR | ROTATE> | Receipt: <id/link> | Trigger: <semantic 
 Project Guard: <ACTIVE | LIMITED | MISSING> | Runner: <project-owned external adapter/id and lock liveness> | Independent: <YES | NO> | Event route: <hook/outbox/activity watermark> | Schedule: <interval/native job> | Last proof: <time/result/source> | Wakeup: <active-context route> | Incident: <display-only last/current id or none; runner ledger is authority>
 Human attention: <NONE | PENDING | RESURFACE_DUE> | ID: <stable id> | Request: <one plain-language decision or review> | Source: <task/result/link> | Raised: <event/time> | Resume after: <none or Guard/repair/rotation id>
 Guard foreground owner: <actual opaque session id from the setup host; leave unbound until verified>
-Orchestrator health: <HEALTHY | REVIEW | REPAIR | ROTATE> | Context: <canonical title/link> | Profile: ORCHESTRATOR / maximum / <resolved mapping> | Last compaction/context-loss signal: <numeric count / date or none>
+Orchestrator health: <HEALTHY | REVIEW | REPAIR | ROTATE> | Context: <canonical title/link> | Profile: ORCHESTRATOR / <Low or recovery High> / <resolved mapping> | Last compaction/context-loss signal: <numeric count / date or none>
 Work origin: <PASS | REVIEW | UNOWNED_PROJECT_WORK> | Advisory contract: <CONTROL_ONLY / ROUTE_TO_FOCUSED_CONTEXT / none> | Accepted evidence owner: <human decision / durable source / focused-context receipt / gap> | Last checked: <event/time/source>
 Last independent check: <date / exact sources / result> | Same-class failures since repair: <count>
 DOD Control Line: <current DOD -> last accepted visible proof -> exact remaining gap -> next-best-action>

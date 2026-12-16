@@ -21,7 +21,7 @@ const instructions={
   REPAIR_SHADOW:"Check proposed transfer rows against the sources. Edit only the private draft. Restore missing edges, aliases, data rules with their exceptions, and safe owner pointers. Check consumer and control against sources. Send {cursor,review:true,results:[{observed,preserved,evidence}]} in condition order after running approved examples. No cutover.",
   INDEPENDENT_REVIEW:"Return candidate digest to the existing owner for a fresh unhinted reader, access recheck where needed, publication approval and real use. Local preparation never closes adoption.",
   WAIT_CHECKPOINT:"Return the failed bounded attempt and remaining gaps to the existing owner. Do not retry or replace the owner.",
-  RECONCILE_OWNER:"Reconcile the current State, authority, sources and prior effects with the same owner. Do not replay.",
+  RECONCILE_OWNER:"Check the authoritative State and exact work key in Execution Leases. Reconcile ownership, pauses, sources and prior effects before continuing. Never start, unpause or replay work to pass this check.",
 };
 const answer=(action,data={})=>({status:"PENDING",executionAuthorized:false,command,action,next:instructions[action],...data});
 const missing=e=>{if(e.code!=="ENOENT")throw e;};
@@ -180,18 +180,21 @@ export async function adoptionStep(root,plan,input,validate){
     .filter(([id])=>id===work || id.startsWith(work+" "));
   const [,status,owner]=rows[0]||[];
   const identity={work,owner,plan:plan.id};
-  if(rows.length!==1 || !label(owner) || !["STARTED","WORKING"].includes(status) ||
-     snapshot.match(/^Human attention:.*$/gm)?.length!==1 || !/^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(snapshot))
-    return answer("RECONCILE_OWNER",{...identity,lease:status||"UNKNOWN"});
+  const hold=reason=>answer("RECONCILE_OWNER",{...identity,lease:status||"UNKNOWN",reason});
+  if(rows.length!==1)return hold(rows.length?"AMBIGUOUS_LEASE":"NO_MATCHING_LEASE");
+  if(!label(owner))return hold("MISSING_OWNER");
+  if(!["STARTED","WORKING"].includes(status))return hold("INACTIVE_LEASE");
+  if(snapshot.match(/^Human attention:.*$/gm)?.length!==1 || !/^Human attention:[ \t]*NONE[ \t]*\r?$/m.test(snapshot))
+    return hold("CHECK_HUMAN_ATTENTION");
   const records=snapshot.match(/^Capability adoption:.*$/gm)||[];
-  if(records.length>1)return answer("RECONCILE_OWNER",identity);
+  if(records.length>1)return hold("AMBIGUOUS_ADOPTION");
   const record=records[0]?.slice("Capability adoption:".length).trim();
   const adopted=record?JSON.parse(record):null;
   const ready=readiness?JSON.parse(await local(root,readiness)):adopted?.readiness;
   if((adopted?.work && adopted.work!==work) || [ready,adopted?.readiness].some(r=>
     (r?.owner && (![work,owner].includes(r.owner.id) || !["STARTED","WORKING"].includes(r.owner.status) ||
        r.owner.scope!==r.scope)) || r?.repairAttemptedFor || (r?.boundaryChange && !r.boundaryApproved)))
-    return answer("RECONCILE_OWNER",identity);
+    return hold("CHECK_ADOPTION_BINDING");
   const refs=[];
   for(const source of sources){
     const text=await local(root,source);

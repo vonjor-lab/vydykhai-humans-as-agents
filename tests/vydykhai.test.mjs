@@ -1838,6 +1838,12 @@ test("control-check closes DOD, lease, return, detour, and memory transitions", 
     assert.equal(healthyResult.memoryGraphTargetVersion, 4);
     assert.equal(healthyResult.memoryMigrationRequired, true);
     assert.equal(healthyResult.memoryValidationScope, "structure-and-references-only");
+    for (const effort of ["Low", "High"]) {
+      await writeFile(statePath, healthyState.replace("ORCHESTRATOR / maximum", "ORCHESTRATOR / " + effort));
+      const observed = run(["guard-check", "--state", statePath, "--graph", graphPath, "--json"]);
+      assert.equal(JSON.parse(observed.stdout).publicationReady, true, effort);
+    }
+    await writeFile(statePath, healthyState);
     assert.equal(healthyResult.capabilityAdoption.coverage, "LEGACY_UNVERIFIED");
     const adoption = { schemaVersion: 1, status: "PENDING", scope: "shared-context",
       evidence: "inventory-return", work: "MAINT-2", phase: "INVENTORY" };
@@ -2269,7 +2275,7 @@ Evidence: state event-7
       [healthyState.replace("Independent: YES", "Independent: NO"), healthyGraph, /Project Guard is not independently triggered/],
       [healthyState.replace("Trigger: activation", "Trigger: <missing>"), healthyGraph, /Governor trigger is missing or unresolved/],
       [healthyState.replace("Audited incident: none", "Audited incident: <missing>"), healthyGraph, /Governor audit reference is missing or unresolved/],
-      [healthyState.replace("Profile: ORCHESTRATOR / maximum / current", "Profile: ORCHESTRATOR / medium / current"), healthyGraph, /orchestrator profile is not explicitly ORCHESTRATOR \/ maximum/],
+      [healthyState.replace("Profile: ORCHESTRATOR / maximum / current", "Profile: ORCHESTRATOR / medium / current"), healthyGraph, /expected ORCHESTRATOR \/ Low/],
       [healthyState.replace("Last compaction/context-loss signal: 0 / none", "Last compaction/context-loss signal: 2 / now"), healthyGraph, /independent check required after 2 compaction\/context-loss signals/],
       [healthyState.replace("Work origin: PASS", "Work origin: UNOWNED_PROJECT_WORK"), healthyGraph, /work origin requires UNOWNED_PROJECT_WORK/],
       [healthyState.replace("Accepted evidence owner: durable source", "Accepted evidence owner: <missing>"), healthyGraph, /work origin accepted evidence owner is missing or unresolved/],

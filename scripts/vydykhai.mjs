@@ -1542,8 +1542,9 @@ function validateProjectState(content, manifest, operationalIssues) {
   if (!orchestratorState) issues.push(`${label}: orchestrator health is missing or unresolved`);
   else if (orchestratorState !== "HEALTHY") declaredHealthIssue(`${label}: orchestrator health requires ${orchestratorState}`);
   const orchestratorProfile = orchestratorLine.match(/\|\s*Profile:\s*([^|]+)/)?.[1]?.trim();
-  if (!orchestratorProfile || !/\bORCHESTRATOR\b/i.test(orchestratorProfile) || !/\bmaximum\b/i.test(orchestratorProfile)) {
-    issues.push(`${label}: orchestrator profile is not explicitly ORCHESTRATOR / maximum`);
+  const legacyProfile = /\bORCHESTRATOR\b/i.test(orchestratorProfile) && /\bmaximum\b/i.test(orchestratorProfile);
+  if (!legacyProfile && !/^ORCHESTRATOR\s*\/\s*(?:Low|High)\s*(?:\/|$)/i.test(orchestratorProfile)) {
+    issues.push(`${label}: expected ORCHESTRATOR / Low, High (recovery) or legacy maximum`);
   }
   const compactionCount = Number(orchestratorLine.match(/Last compaction\/context-loss signal:\s*(\d+)/)?.[1]);
   if (!Number.isFinite(compactionCount)) issues.push(`${label}: compaction/context-loss count is missing or unresolved`);

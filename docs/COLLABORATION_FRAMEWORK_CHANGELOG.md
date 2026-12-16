@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-15
 
+2026-12-16, standalone pilot delivery: use only the recipient project's State and sources. Guard accepts current Low and recovery High as well as legacy maximum. Owner reconciliation identifies the missing binding without granting work. Review profile and active assignment at the existing safe checkpoint; retain honest pauses and independent application evidence.
+
 Final local candidate. Reuse the owner's current scope. Restore accepted public preparation from source hashes in the existing trusted host, then verify every receiver independently. Hold earlier migration checkpoints for owner reconciliation when the installation changes.
 
 Local RC 3.2 connects a named public example to an existing active transfer rule. Check the real receiver even on reverse lookup. Reuse the host comparison for observed differences. Ordinary focus stays advisory. No migration or release.
