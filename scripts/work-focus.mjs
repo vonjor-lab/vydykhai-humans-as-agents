@@ -111,7 +111,10 @@ export async function observeFocus(input,base,readCurrent,measure) {
   if (current?.graph!==original.graph || !current.files ||
       !focusWork(spec,current.files,current.graph,original.files).focus?.verifyAtReceiver) return gap;
   const pin = hash(current.files);
-  const verdict = await observePublicExamples(JSON.parse(original.files[spec.contract]),measure);
+  const contract=JSON.parse(original.files[spec.contract]);
+  // Only the trusted host has the accepted fixtures and their prior fingerprints.
+  if (contract.some(c=>c.edges?.some(e=>Object.hasOwn(e,"fixtureSha256")))) return gap;
+  const verdict = await observePublicExamples(contract,measure);
   const fresh = await readCurrent();
   return fresh?.graph===original.graph && fresh.files && pin===hash(fresh.files) ? verdict : gap;
 }

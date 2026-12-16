@@ -102,11 +102,12 @@ function workerAllowance(update,state) {
     units.every(k=>["limit","next","spent"].every(f=>valid(b.bounds?.[k]?.[f])));
   const factKey=fact=>hash(fact.normalize("NFKC").toLowerCase().replace(/\s+/gu," ").trim());
   return {
-    async enrollAllowance(task, resumeFresh=false) {
+    async enrollAllowance(task, resumeFresh=false, cases) {
       const t=structuredClone(task);
       need(filled(t.work) && consistent(t.budget) && Array.isArray(t.attempts),"WORK_ALLOWANCE_INVALID");
       const key=hash(t.work);
       await update(s=>{
+        if (cases) need(cases.covers(s),"RESTORE_RECEIVER_CASE");
         s.allowances??={};
         const previous=s.allowances[key];
         if (resumeFresh && previous && !previous.pending && !previous.history.length &&
@@ -117,7 +118,7 @@ function workerAllowance(update,state) {
           facts:t.attempts.filter(a=>filled(a.discovery?.fact)).map(a=>factKey(a.discovery.fact))};
       });
     },
-    async reserveBrief(task, readback, route, files) {
+    async reserveBrief(task, readback, route, files, cases) {
       const t=structuredClone(task), result=briefTask(t,readback,route);
       if (!result.brief) return result;
       const key=hash(t.work), id=randomUUID();
@@ -136,6 +137,7 @@ function workerAllowance(update,state) {
         need(row && !s.paused && !row.pending && consistent(b) && terms(t)===row.terms &&
           hash(history(t.attempts))===hash(row.history) && units.every(k=>row.spent[k]===b.bounds[k].spent &&
             b.bounds[k].next>0),"WORK_ALLOWANCE_HELD");
+        if (cases) need(cases.covers(s),"RESTORE_RECEIVER_CASE");
         if (claims.length) {
           const touched = new Set(claims);
           const conflict = Object.values(s.allowances).find(a=>a.pending?.claims?.some(k=>touched.has(k)));
@@ -1136,11 +1138,43 @@ async function preparationIndex(registry,sources,state) {
       if (rows.length!==1) continue;
       saved ??= (await state()).prepared ?? {};
       const contract = rows[0], prior = saved[hash(key)];
-      bindings.set(key,{contract,prior});
+      bindings.set(key,{contract,prior,refs:out.sources,bodies});
       if (prior) memory.set(key,{contract,digest:prior});
     }
   }
   return {memory,bindings};
+}
+
+// Named public examples already travel with the brief and are measured at
+// each receiver. Bind an optional exact input from the owner's source set.
+// Keep only fingerprints in the same journal as accepted preparation.
+function receiverCases(proof,bindings,selected) {
+  const fixtures=new Map(), pins=new Map();
+  const id=({producer,input,consumer,signal,given})=>canonicalJson([producer,input,consumer,signal,given]);
+  for (const [i,c] of (proof.contract??[]).entries()) {
+    for (const edge of c.edges??[]) {
+      if (!Object.hasOwn(edge,"fixtureSha256")) continue;
+      const bound=bindings.get(selected[i]), sha=edge.fixtureSha256;
+      if (!bound || !filled(edge.caseRef) || !digest(sha) || !bound.refs.includes(sha)) return;
+      const body=bound.bodies.get(sha)?.text;
+      if (typeof body!=="string") return;
+      for (const consumer of proof.surface.groups[i].consumers) {
+        const key=id({...c,consumer,given:edge.given});
+        if (fixtures.has(key)) return;
+        const pin=hash([key,edge.caseRef,sha,edge.expected[consumer]]);
+        fixtures.set(key,{sha,body,pin});
+        pins.set(pin,[hash(c.producer),hash(consumer)]);
+      }
+    }
+  }
+  let touched;
+  const covers = s=>{
+    if (!s.receiverCases) return true;
+    touched??=new Set([...proof.surface.roots,...proof.surface.groups.map(g=>g.producer)].map(hash));
+    return Object.entries(s.receiverCases).every(([pin,ends])=>
+      !ends.some(end=>touched.has(end)) || pins.has(pin));
+  };
+  return {pins,covers,lookup:q=>fixtures.size ? fixtures.get(id(q)) : undefined};
 }
 
 // One protected entry for a fresh assignment. The launcher owns isolated
@@ -1179,6 +1213,8 @@ async function runChange(host,input,services,state,update) {
     if (bound && hash(bound.contract)!==hash(p.readback.contract[i])) return stop("RECHECK_PUBLIC_CONTRACT");
     selected.push(key);
   }
+  const cases=receiverCases(p.readback,bindings,selected);
+  if (!cases) return stop("RESTORE_RECEIVER_CASE");
   task.assignment = p.assignment;
   const targets = p.readback.surface.files;
   let files = Object.fromEntries(targets.map(f=>[f,sources[f]]));
@@ -1189,13 +1225,15 @@ async function runChange(host,input,services,state,update) {
   let enrolled = false;
   for (;;) {
     if (await authorize(structuredClone(task),baseline.candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
-    if (!enrolled) {
-      await host.enrollAllowance(task,true);
-      enrolled = true;
-    }
     let grant;
-    try { grant = await host.reserveBrief(task,p.readback,p.route,files); }
-    catch (error) {
+    try {
+      if (!enrolled) {
+        await host.enrollAllowance(task,true,cases);
+        enrolled = true;
+      }
+      grant = await host.reserveBrief(task,p.readback,p.route,files,cases);
+    } catch (error) {
+      if (error.message==="RESTORE_RECEIVER_CASE") return stop(error.message);
       if (error.message==="WORK_OVERLAP") return stop("WORK_OVERLAP",{blockedBy:error.blockedBy,files});
       throw error;
     }
@@ -1211,11 +1249,19 @@ async function runChange(host,input,services,state,update) {
       if (draft.usage.denied) reason = "DENIED_TOOL";
       else {
         const snapshot = {files,impact};
+        const remaining=cases.pins.size ? new Set(cases.pins.keys()) : null;
         result = await observeChange(task,p.readback,async q=>{
           await check("measure",impact.candidate,q);
-          return measure(q,structuredClone(snapshot));
+          const fixture=cases.lookup(q);
+          if (!fixture) return measure(q,structuredClone(snapshot));
+          const observed=await measure({...q},{...structuredClone(snapshot),fixture:fixture.body});
+          if (observed?.inputSha256!==fixture.sha || observed?.consumer!==q.consumer ||
+              observed?.candidate!==impact.candidate) return;
+          remaining.delete(fixture.pin);
+          return observed;
         });
-        if (result.status==="OBSERVED") {
+        if (result.status==="OBSERVED" && remaining?.size) reason="RESTORE_RECEIVER_CASE";
+        else if (result.status==="OBSERVED") {
           await check("verify",impact.candidate,impact.affected);
           verified = await verify(structuredClone(snapshot));
           const current = traceChange(task,verified?.registry,observation.roots);
@@ -1253,7 +1299,9 @@ async function runChange(host,input,services,state,update) {
         task.review.verdict=verified.verdict;
         task.review.application=verified.application;
       }
-      if ((await host.snapshot()).paused || await authorize(structuredClone(task),impact.candidate,{stage:"accept"})!==true)
+      const currentState=await host.snapshot();
+      if (!cases.covers(currentState)) return stop("RESTORE_RECEIVER_CASE",{files,impact});
+      if (currentState.paused || await authorize(structuredClone(task),impact.candidate,{stage:"accept"})!==true)
         return stop("CURRENT_AUTHORITY_REQUIRED",{files,impact});
       const proof={...verified.reviewReadback,...result.proof,changed:impact.changed};
       const verdict=acceptChange(task,graph,proof,memory);
@@ -1264,10 +1312,16 @@ async function runChange(host,input,services,state,update) {
           if (!bound || bound.prior===digest) continue;
           changes.push([hash(key),bound.prior,digest]);
         }
-        if (changes.length) {
+        const added=[...cases.pins].filter(([pin])=>!currentState.receiverCases?.[pin]);
+        if (changes.length || added.length) {
           try {
             await update(s=>{
               need(!s.paused,"CURRENT_AUTHORITY_REQUIRED");
+              need(cases.covers(s),"RESTORE_RECEIVER_CASE");
+              if (added.length) {
+                s.receiverCases??={};
+                for (const [pin,ends] of added) s.receiverCases[pin]=ends;
+              }
               s.prepared??={};
               for (const [key,prior,digest] of changes) {
                 need(s.prepared[key]===prior || s.prepared[key]===digest,"RECHECK_PUBLIC_CONTRACT");
