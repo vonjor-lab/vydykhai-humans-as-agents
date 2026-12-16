@@ -2,6 +2,14 @@
 
 ## 2.3.0: local A8 Integration candidate
 
+### Final pilot profile correction
+
+Compare to `65cdfeca9454aac912be2fa11c59375714ffd831`. Runtime and tests are exactly `b95391b3f0410975d1a28cf5bbdff9d9ee482723`. This is the subset before the experimental receiver fixture work. Keep the pilot tag and active installations unchanged pending independent acceptance.
+
+1. Run the framework validator and the existing visible-profile, work-routing, memory-route, work-focus and a8-preservation tests offline. Check an authorization withdrawal before discovery, between measurements and before verification. Require zero subsequent protected calls. Compare the same audit output on unchanged and edited graphs.
+2. Identify the sender actually used for ongoing work. Confirm [visible chat reuse](workflows/context-routing.md#visible-chat-reuse) with an offline transport and read-only evidence. Confirm one authorized correction only, both base selectors on the next ordinary continuation, manual choice respected and no replay after an uncertain send. A formatter alone cannot enforce this. Keep unsupported routes pending. Never send a probe or start a model for this check.
+3. At a separately authorized rollout, use the next already needed turn for native readback. For closed work restore settings through a supported settings control or leave restoration pending. Do not copy temporary settings to another assignment, downgrade an intentional higher baseline or bypass a required review. Report actual enforcement separately from simulated results.
+
 Final candidate from the packaged A8 baseline. The last trial reached three of three after recovery for both the candidate and plain control. The candidate consumed more tokens and six technical continuations limit inference. Retain the original failed gates. The [final comparison](../tests/acceptance/FINAL.md) checks cold reuse, source freshness and actual recipient behavior before any separate release decision.
 
 RC 3.2 retains A8 Integration as the reference. On four independent tasks the reference passed four and RC 3.1 passed three. A repeat succeeded, so the cause remains open. Test whether a sourced exception survives both delivery and receiver replay using the [narrow comparison](../tests/acceptance/RC32.md). Keep the original result, measure preparation and stop if the gain is absent.
