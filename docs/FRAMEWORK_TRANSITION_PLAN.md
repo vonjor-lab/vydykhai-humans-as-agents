@@ -2,6 +2,10 @@
 
 ## 2.3.0: local A8 Integration candidate
 
+### Isolated Lab lifecycle candidate
+
+Start from `57fe9f8bb10fccbbe484867b94a393a1c302ce3f`. Keep the pilot unchanged during [independent acceptance](../tests/acceptance/LAB.md). Use the existing own-transition requirement to verify the actual writer, restart, delivery, rollback and unsupported resources before a wider rollout. An installed file alone proves no operational coverage.
+
 ### Final pilot profile correction
 
 The previous candidate `fe5aed578c1f3510dffaab9cef80b2426333e26a` covered the private sender. Direct Codex calls bypassed it. Keep the Final pilot tag unchanged. For independent acceptance and later authorized rollout follow these steps.

@@ -2,6 +2,8 @@
 
 ## 2.3.0 - 2026-12-15
 
+Isolated Lab candidate. Keep one stable demo and qualify the combined build. An optional installed POSIX adapter reserves scratch capacity, protects retained results and reconciles interrupted runs in one local pool. External providers require separate coverage.
+
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.
 
 Isolated pilot candidate. Bind one temporary correction to a specific turn and restore the accepted model and effort on supported continuation. Respect manual changes. Reuse parsing within each memory audit and recheck authority before protected callbacks. No change to deployment or accepted baseline profiles.
