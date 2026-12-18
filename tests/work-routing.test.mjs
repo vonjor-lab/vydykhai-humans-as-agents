@@ -72,6 +72,9 @@ test("resume verifies selected profile before follow-up; a previous High is not 
     previousTurnId:"previous",spawnProfile:p,observation:bound()}};
   const run=n=>evaluateWorkRouting(r,{...binding,workerActivity:n});
   assert.deepEqual(run(activity).resumeArgs,{target:"worker"});
+  assert.equal(run({...activity,manualProfile:{...p,effort:"high"}}).status,"MISMATCH");
+  assert.equal(run({...activity,manualProfile:{...p,model:"changed"}}).resumeArgs,undefined);
+  assert.deepEqual(run({...activity,manualProfile:p}).resumeArgs,{target:"worker"});
   const message="Verify the selected sheet.\nReturn the original locator.";
   const exact=(m,a)=>evaluateWorkRouting({...r,followupMessage:m},{...binding,acceptedAssignment:a,workerActivity:activity});
   const accepted={...binding.acceptedAssignment,messageSha256:createHash("sha256").update(message).digest("hex")};

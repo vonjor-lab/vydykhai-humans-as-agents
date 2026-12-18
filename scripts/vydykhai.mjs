@@ -30,7 +30,7 @@ import { checkWriteCapacity, observeWorkspaceSpace } from "./resource-capacity.m
 import { prepareContext } from "./context-prepare.mjs";
 import { planAdoption, assessWorkerAdoption, assessCapabilityReadiness, readCapabilityAdoption, kitIdentity, assessUpdateAcceptance } from "./adoption-plan.mjs";
 import { classifyCheckpointReviews, compareResourceInventory, validResourceScope } from "./checkpoint-review.mjs";
-import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs } from "./task-continuity.mjs";
+import { changeBinding, validSurface, publicTransfers, briefTask, guideTask, evaluateCurrentAssignment, evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting, visibleChatArgs, visibleChatProfile } from "./task-continuity.mjs";
 import { readMemoryGraph, memoryStorageCommand } from "./memory-storage.mjs";
 import { section, tableRows, bulletFields } from "./artifact-markdown.mjs";
 export { evaluateTaskIdentity, evaluateResumeReceipt, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -744,6 +744,46 @@ function countRefs(refs) {
     else counts.cachedRemoteHeads++;
   }
   return counts;
+}
+
+// For an isolated writer at a resource boundary. List other checkouts by
+// identity only. Never open their files or treat cached refs as remote proof.
+export async function observeGitResources(workspace, base) {
+  if (!path.isAbsolute(workspace) || typeof base!=="string" || !shaPattern.test(base))
+    throw failure("INVALID_WORKSPACE");
+  const cwd = await realpath(workspace);
+  const read = async (...args)=>{
+    const {output,errors}=await branchGit(cwd,["-c","core.fsmonitor=false","-c","core.untrackedCache=false",...args]);
+    if (errors || output.includes("\ufffd")) throw failure("INCOMPLETE_GIT_LISTING");
+    return output;
+  };
+  if ((await read("rev-parse","--show-toplevel")).trimEnd()!==cwd) throw failure("INVALID_WORKSPACE");
+  const head = await read("rev-parse","--verify","HEAD");
+  const inventory = Object.create(null);
+  for (const {name,sha} of parseRefs(await read("for-each-ref",refFormat,"refs/heads/")))
+    inventory["local-ref:"+name] = sha;
+  const trees = await read("worktree","list","--porcelain","-z");
+  for (const record of trees.split("\0\0").filter(Boolean)) {
+    const [where,...fields] = record.split("\0");
+    if (!where.startsWith("worktree ")) throw failure("INVALID_GIT_OUTPUT");
+    inventory["worktree:"+where.slice(9)] = fields.find(x=>x.startsWith("branch ")) ??
+      fields.find(x=>x.startsWith("HEAD ")) ?? "bare";
+  }
+
+  const diff = (await read("diff","--raw","--no-abbrev","-z","--no-renames","--no-ext-diff",
+    "--no-textconv",base,head.trim(),"--")).split("\0");
+  if (diff.pop()!=="" || diff.length%2) throw failure("INVALID_GIT_OUTPUT");
+  for (let i=0;i<diff.length;i+=2) inventory["output:git/"+diff[i+1]] = diff[i];
+
+  // Names and status only. A dirty path never proves safe retirement.
+  const status = await read("status","--porcelain=v1","-z","--untracked-files=all","--ignored=matching",
+    "--ignore-submodules=none","--no-renames");
+  for (const row of status.split("\0").filter(Boolean)) {
+    if (!/^[ MTADU?!]{2} .+$/s.test(row)) throw failure("INVALID_GIT_OUTPUT");
+    inventory["temp:git/"+row.slice(3)] = row.slice(0,2).trim();
+  }
+  if (head!==await read("rev-parse","--verify","HEAD")) throw failure("GIT_SOURCE_CHANGED");
+  return inventory;
 }
 
 export async function observeBranchBase(cwd, selector = null) {
@@ -1887,12 +1927,14 @@ function resourceReturnIssue(current, source, leases, closingWork, commitments, 
       !concreteLine(scope.evidence) || !Array.isArray(scope.rows) || scope.rows.length > 128)
     return "current owner's affected-resource observation required";
   if (markedMerge && scope.phase !== "merge") return "merge requires post-merge observations";
-  if (!Object.hasOwn(checkpoint ?? {}, "resources") && scope.phase === "unaffected" && !scope.rows.length &&
+  if (!Object.hasOwn(checkpoint ?? {}, "resources") && !Object.hasOwn(scope,"inventory") && scope.phase === "unaffected" && !scope.rows.length &&
       concreteLine(scope.priorEvidence)) return null;
   const inventory = compareResourceInventory(checkpoint, scope);
   if (inventory.status === "NOT_COMPARED" || inventory.status === "SCOPE_DIFFERS")
     return "resource observations do not cover the scope enrolled in the original lease";
   if (scope.phase === "unaffected") return null;
+  if ((markedMerge || closingWork.length) && (!plan.baseline || inventory.status !== "MATCHED_IN_SCOPE"))
+    return "reconcile the affected owner's before and after inventories";
   let rows;
   try { rows = JSON.parse(source.fields["Artifact disposition"]); } catch {}
   if (!Array.isArray(rows) || rows.length !== scope.rows.length) return "resource disposition does not cover the observed set";
@@ -3613,7 +3655,23 @@ async function main() {
   if(rest.includes('--pre-update-commit') && command!=='update')throw Error('--pre-update-commit requires update');
   if (command === "action-receipt" && rest[0] === "--visible-chat-args") {
     if (rest.length === 2 && rest[1] === "--help") {
-      console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.`); return;
+      console.log(`Format only, no launch or authorization. From the current authorized assignment supply {work,role,spawnProfile:{source,model,effort},target,title,prompt} on stdin. For a local chat outside a project use target={"type":"projectless"}; for a saved project use target={"type":"project","projectId":"<selected project>","environment":{"type":"local"}}. For Discovery put [DISCOVERY] after the track. Pass stdout unchanged to create_thread; verify id and first-turn profile. Without an explicit user model choice or launch permission keep the launch pending; never substitute defaults.
+Before codex_app.send_message_to_thread use --prepare-send with {threadId,prompt,assignment,activity} on stdin in the installed owner project. Send PREPARED.args once unchanged, with both model and thinking. Plain formatting is not admission. Follow docs/workflows/context-routing.md#visible-chat-reuse.
+assignment: {work,revision,actor,role,previousTurnId,spawnProfile,recovery}. actor = threadId. Keep the durable {source,model,effort} in spawnProfile.
+activity: same work, revision, actor and role plus {turnId,status:"IDLE",observedAt,evidence,model,effort,manualProfile,explicitSelectors:true}. Independently read current settings and human choice. Only confirmed absence permits manualProfile:null. Reconcile changes first.
+recovery: null or same work, revision, actor and role plus {blocker,base,profile,state:"once",turnId,until,messageSha256}. Bind original pair, temporary profile, prior turn, UTC deadline and exact UTF-8 brief. On return bind the actual correction turnId, evidence and state resolved, failed, paused, cancelled or completed. Only resolved permits continuation.
+--check-profile without prompt compares settings only, including for the orchestrator. Never send this output. After actual delivery --confirm-send compares supplied recipient metadata {threadId,actor,work,revision,role,previousTurnId,turnId,model,effort,observedAt,messageSha256,evidence} with the pending call. Use an independent observation of the exact new turn and its message. No native read or send. Never probe or retry an uncertain call.`); return;
+    }
+    if (rest.length===2 && ["--prepare-send","--confirm-send"].includes(rest[1])) {
+      const session=process.env.CODEX_THREAD_ID;
+      if (!session || !existsSync(path.join(SCRIPT_ROOT,LOCK_FILE))) throw Error("Installed project and current Codex owner session required");
+      const result=await portableGuard(SCRIPT_ROOT,{session,visibleRequest:{op:rest[1],input:await dispatchInput()}});
+      console.log(JSON.stringify(result));
+      if (!["PREPARED","READBACK_MATCH"].includes(result.status)) process.exitCode=2;
+      return;
+    }
+    if (rest.length === 2 && rest[1] === "--check-profile") {
+      console.log(JSON.stringify(visibleChatProfile(await dispatchInput()))); return;
     }
     if (rest.length !== 1) throw Error("--visible-chat-args takes the current assignment on stdin");
     console.log(JSON.stringify(visibleChatArgs(await dispatchInput()))); return;

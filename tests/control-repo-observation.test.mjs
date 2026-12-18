@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {observeRepositoryHealth} from "../scripts/control-repo-observation.mjs";
-import {observeBranchBase} from "../scripts/vydykhai.mjs";
+import {observeBranchBase,observeGitResources} from "../scripts/vydykhai.mjs";
 
 function git(cwd, ...args) {
   return execFileSync("git", args, {cwd, encoding: "utf8", timeout: 2000,
@@ -135,7 +135,7 @@ test("checkout drift with unchanged refs never certifies the old current branch"
   const real = execFileSync("which",["git"],{encoding:"utf8"}).trim();
   await writeFile(path.join(bin,"git"), '#!/bin/sh\ncase " $* " in *" rev-list "*) "'+real+'" -c advice.graftFileDeprecated=false checkout -q other 2>/dev/null || exit 1;; esac\nexec "'+real+'" "$@"\n',{mode:0o700});
   const cli = new URL("../scripts/vydykhai.mjs",import.meta.url).href;
-  const code = `import {observeBranchBase} from ${JSON.stringify(cli)}; console.log(JSON.stringify(await observeBranchBase(process.cwd(),process.argv[1])))`;
+  const code = `import {observeBranchBase,observeGitResources} from ${JSON.stringify(cli)}; console.log(JSON.stringify(await observeBranchBase(process.cwd(),process.argv[1])))`;
   const result = JSON.parse(execFileSync(process.execPath,["--input-type=module","-e",code,base],
     {cwd:root,env:{...process.env,PATH:bin+path.delimiter+process.env.PATH},encoding:"utf8"}));
   assert.equal(git(root,"branch","--show-current"),"other");
@@ -294,4 +294,41 @@ test("oversized dirty content is unknown, not stable evidence from only its coun
   const result=await observeRepositoryHealth(root);
   assert.equal(result.status,"LIMITED");assert.equal(result.reason,"DIRTY_BYTE_LIMIT");
   assert.equal(result.dirtyCount,null);
+});
+
+import {resourceBaseline,compareResourceInventory,planHygiene} from "../scripts/checkpoint-review.mjs";
+
+test("one owner comparison detects unreported Git, files and provider changes without mutating them", async t=>{
+  const root=await fixture(t), base=git(root,"rev-parse","HEAD");
+  const list=()=>observeGitResources(root,base);
+  const before={...await list(),"runtime:demo":"v1","runtime:bucket":"a"};
+  const branch="local-ref:refs/heads/main", output="output:git/tracked.txt";
+  const cp={receiptId:"accept",resources:{phase:"handoff",ids:[branch,output],baseline:resourceBaseline(before)}};
+  assert.equal(resourceBaseline(Object.fromEntries(Object.entries(before).reverse())),cp.resources.baseline);
+  await writeFile(path.join(root,"tracked.txt"),"accepted\n");
+  git(root,"commit","-qam","accepted");
+  const observation={receipt:"accept",phase:"handoff",evidence:"owner",rows:cp.resources.ids.map(id=>
+    ({id,state:"present",evidence:"git",active:true,owner:"task",purpose:"approved",uses:[]})),
+    inventory:{before,after:{...before,...await list()}}};
+  const check=()=>compareResourceInventory(cp,observation);
+  assert.equal(check().status,"MATCHED_IN_SCOPE");
+  git(root,"branch","abandoned");
+  await writeFile(path.join(root,"trial.js"),"old alternative\n");
+  git(root,"add","trial.js");
+  git(root,"commit","-qm","stray");
+  const linked=path.join(root,"other");
+  git(root,"worktree","add","-q","--detach",linked,base);
+  await writeFile(path.join(root,"scratch.txt"),"unique\n");
+  await writeFile(path.join(root,".git","info","exclude"),"*.log\n");
+  await writeFile(path.join(root,"probe.log"),"run\n");
+  observation.inventory.after={...await list(),"runtime:demo":"v1","runtime:leak":"running"};
+  assert.equal(check().status,"SCOPE_DIFFERS");
+  for (const id of ["local-ref:refs/heads/abandoned","worktree:"+linked,"output:git/trial.js","temp:git/scratch.txt",
+    "temp:git/probe.log","runtime:leak","runtime:bucket"]) assert.ok(check().unexpected.includes(id),id);
+  assert.ok(!check().unexpected.includes("runtime:demo"));
+  assert.equal(planHygiene(cp,observation).status,"HELD");
+  assert.equal(await readFile(path.join(root,"scratch.txt"),"utf8"),"unique\n");
+  assert.equal(git(root,"rev-parse","abandoned"),git(root,"rev-parse","HEAD^"));
+  await assert.rejects(observeGitResources(root,"HEAD"));
+  await assert.rejects(observeGitResources(linked,"0".repeat(40)));
 });

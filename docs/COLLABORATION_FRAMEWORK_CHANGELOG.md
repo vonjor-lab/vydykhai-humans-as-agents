@@ -2,6 +2,8 @@
 
 ## Experimental branch • unreleased
 
+A8 Final Lean keeps the A8 worker path. The sender checks both profile selectors on reuse and restores the accepted choice after one correction. Affected closures reconcile independent resource changes. No background cleanup, deployment or new model turn.
+
 A8 Final keeps conditions in ordinary work, compares optional public outcomes with graph transfers and isolates possible calls for owner review. Recheck affected work and earlier abbreviated rules at a safe checkpoint. Retain all authority and adoption gates.
 
 A8 adds optional scope and hygiene checks to work. One host call can now prepare, reserve, retry and check a fresh draft. Reuse examples by decision, verify physical consumers and retain recovery copies. Compact allowance history is opt-in for isolated journals. Reconcile existing work at a safe checkpoint. Retain all authority and adoption gates.

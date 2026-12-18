@@ -229,3 +229,13 @@ test("A8 Final fresh owner review includes a possible receiver absent from decla
   assert.deepEqual(r.impact.review,["other.ts"]);
   assert.equal(r.productAccepted,false);
 });
+
+test("access is a durable dependency even after its last consuming session",()=>{
+  const id="runtime:access:catalog", cp={receiptId:"cp",resources:{phase:"run",ids:[id]}};
+  const row={id,state:"present",owner:"dev",purpose:"private access route",evidence:"listing",
+    active:false,unique:false,uses:[]};
+  const next=()=>planHygiene(cp,{receipt:"cp",phase:"run",rows:[row],evidence:"inventory"}).plan[0].next;
+  assert.equal(next(),"KEEP");
+  row.state="absent";
+  assert.equal(next(),"VERIFY_ACCESS");
+});

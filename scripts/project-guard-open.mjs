@@ -221,11 +221,72 @@ export function compactWaitView(view){
 }
 const toolMatcher='^(?:(?:collaboration|multi_agent_v1)(?:__|[.:/])?)?(?:followup_task|wait_agent)$';
 const selfReadName='mcp__codex_app__read_thread';
-const entryMatcher=toolMatcher+'|^'+selfReadName+'$';
+const previousEntry=toolMatcher+'|^'+selfReadName+'$';
+// The installed orchestrator prepares the actual Codex call. The hook can
+// consume its digest once. Neither step proves delivery or native settings.
+const visibleMatcher='^(?:mcp__)?codex_app(?:__|[.:/])?send_message_to_thread$';
+const visibleTool=name=>typeof name==='string' && new RegExp(visibleMatcher).test(name);
+const visibleScope=a=>digestText(JSON.stringify([a.work,a.revision,a.actor,a.role]));
+const visiblePair=p=>digestText(JSON.stringify([p.model,p.effort]));
+const visibleBase=p=>digestText(JSON.stringify([p.source,p.model,p.effort]));
+const visibleKey=(id,turn)=>digestText(JSON.stringify([id,turn]));
+const visibleArgs=a=>digestText(JSON.stringify([a.threadId,a.prompt,a.model,a.thinking]));
+
+async function visibleDelivery(state,session,request,event,basis){
+  const input=event?event.tool_input:request.input;
+  const id=input?.threadId;
+  if(!ownerId(id) || id===session)return limited('Invalid visible worker');
+  const target=digestText(id), records=state.visibleDelivery??{}, prior=records[target];
+  if(event){
+    if(!prior?.pending || prior.admitted || prior.basis!==basis || prior.until<=Date.now() ||
+        Object.keys(input).length!==4 || !['threadId','prompt','model','thinking'].every(k=>typeof input[k]==='string') ||
+        prior.args!==visibleArgs(input))
+      return limited('Use exact fresh --prepare-send args once, including model and thinking. Reconcile any pending send without retry.');
+    prior.admitted=true;
+    return {status:'ADMITTED'};
+  }
+  if(request.op==='--confirm-send'){
+    const n=input;
+    if(!prior?.pending || prior.owner!==digestText(session) || n.actor!==id ||
+        !Number.isFinite(Date.parse(n.observedAt)) || Date.parse(n.observedAt)<prior.created ||
+        Date.parse(n.observedAt)>Date.now() || n.messageSha256!==prior.message ||
+        ![n.work,n.revision,n.role,n.model,n.effort,n.evidence].every(x=>typeof x==='string' && x.trim()) ||
+        !validTurn(n.turnId) || !validTurn(n.previousTurnId) || n.turnId===n.previousTurnId ||
+        prior.scope!==visibleScope(n) || prior.key!==visibleKey(id,n.previousTurnId) ||
+        state.visibleClaims?.[visibleKey(id,n.turnId)])
+      return limited('Need independent current recipient turn metadata, no replay');
+    if(prior.pair!==visiblePair(n))return limited('Native profile mismatch, reconcile without replay');
+    const due=prior.restore;
+    records[target]=due?{due,turn:digestText(n.turnId)}:{};
+    return {status:'READBACK_MATCH',hookObserved:prior.admitted,nativeVerified:false,restorePending:Boolean(due),replayAuthorized:false};
+  }
+  if(request.op!=='--prepare-send')return limited('Unknown visible operation');
+  const {assignment:a,activity:n}=input;
+  if(!validTurn(a?.previousTurnId) || prior?.pending)return limited('Pending or unknown visible delivery. Reconcile without replay.');
+  const key=visibleKey(id,a.previousTurnId);
+  if(state.visibleClaims?.[key])return limited('Prior recipient turn already claimed');
+  const {visibleChatArgs}=await import('./task-continuity.mjs');
+  const args=visibleChatArgs(input), r=a.recovery;
+  const scope=visibleScope(a), base=visibleBase(a.spawnProfile);
+  if(prior?.due && !n.manualProfile && (prior.turn!==digestText(n.turnId) || prior.due.scope!==scope ||
+      prior.due.base!==base || r?.state!=='resolved' || visibleBase(r.profile)!==prior.due.raised ||
+      digestText(r.blocker)!==prior.due.blocker))
+    return limited('Restore the original assignment profile or reconcile a documented human change');
+  const once=r?.state==='once';
+  const until=Math.min(Date.now()+60000,Date.parse(n.observedAt)+300000,once?Date.parse(r.until):Infinity);
+  if(!(until>Date.now()))return limited('Expired visible delivery');
+  (state.visibleClaims??={})[key]=true;
+  state.visibleDelivery=records;
+  records[target]={pending:true,admitted:false,owner:digestText(session),basis,scope,key,until,
+    created:Date.now(),message:digestText(args.prompt),args:visibleArgs(args),pair:visiblePair({model:args.model,effort:args.thinking}),
+    ...(once?{restore:{base,scope,raised:visibleBase(r.profile),blocker:digestText(r.blocker)}}:{})};
+  return {status:'PREPARED',args,expiresAt:new Date(until).toISOString(),delivery:'UNVERIFIED',replayAuthorized:false};
+}
+const entryMatcher=previousEntry+'|'+visibleMatcher;
 export const ownerMetadataRead=e=>e?.hook_event_name==='PreToolUse' && e.tool_name===selfReadName &&
   sessionId(e.session_id) && validTurn(e.turn_id) && e.tool_input?.threadId===e.session_id &&
   e.tool_input.includeTurns===false && (e.tool_input.hostId===undefined || e.tool_input.hostId==='local');
-export const guardedNativeTool=name=>typeof name==='string' && new RegExp(toolMatcher).test(name);
+export const guardedNativeTool=name=>typeof name==='string' && (new RegExp(toolMatcher).test(name) || visibleTool(name));
 const digestText=value=>createHash('sha256').update(value).digest('hex');
 const fingerprint=s=>digestText(s.trim().replace(/\s+/g,' ').toLowerCase());
 const validTurn=turn=>typeof turn==='string' && /^[\w:-]{1,180}$/.test(turn);
@@ -273,7 +334,7 @@ function admitWait(opened,grant,event,route){
   live.used=true;
   return {status:'ADMITTED',updatedInput:{...input,timeout_ms:Math.min(input.timeout_ms,live.deadline-now)}};
 }
-export async function portableGuard(project,{parse,readOutbox,session,decision,receipt,bindingOnly=false,event,nativeGrant,checkNativeWait=false,readContinuation,fetchState=githubState,expectedStateSha256,localReturn}={}){
+export async function portableGuard(project,{parse,readOutbox,session,decision,receipt,bindingOnly=false,event,nativeGrant,checkNativeWait=false,readContinuation,fetchState=githubState,expectedStateSha256,localReturn,visibleRequest}={}){
   project=await realpath(project);
   const dir=path.join(project,'.vydykhai');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)throw Error('redirected project state');
@@ -307,7 +368,8 @@ export async function portableGuard(project,{parse,readOutbox,session,decision,r
     const binding=await stateBinding(project);
     if(stop && binding && binding.session===session && rememberStop(state,session,event.turn_id))await writeAtomic(file,state);
     const before=JSON.stringify(state);
-    if(!selfRead && event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
+    const sending=event?.hook_event_name==='PreToolUse' && visibleTool(event.tool_name);
+    if(!selfRead && !sending && event?.hook_event_name==='PreToolUse' && (binding?.session===session || opened?.session===session)){
       if(event.tool_name.endsWith('followup_task'))return limited(nativeResumeUnavailable);
       if(opened?.turn!==event.turn_id || !opened?.wait || opened.wait.used)return limited('No outstanding wait; do not poll');
     }
@@ -319,6 +381,35 @@ export async function portableGuard(project,{parse,readOutbox,session,decision,r
     const {native,owner}=routeOwner(route);
     if(binding && binding.session===session && native!==session)return {status:'LIMITED',reason:'bound State no longer identifies the native owner'};
     state.paused=effectivePause(route,state.paused);
+    if(sending || visibleRequest){
+      if(!ownerId(session))return limited('Missing visible sender identity');
+      const current=binding?.session??owner;
+      if(sending && current && current!==session && !state.nativeOwners?.includes(session)){
+        const target=event.tool_input?.threadId;
+        if(ownerId(target) && state.visibleDelivery?.[digestText(target)]?.pending)
+          return limited('Visible delivery belongs to another sender');
+        return {status:'OTHER_OWNER'};
+      }
+      if(owner!==session || !current || current!==session)return limited('Visible sender is not the current owner');
+      const confirm=!sending && visibleRequest.op==='--confirm-send';
+      if(!confirm){
+        if(!clearForReadback(route,state.paused)){
+          if(JSON.stringify(state)!==before)await writeAtomic(file,state);
+          return limited('Visible dispatch needs explicit clear attention and no pause');
+        }
+        const marker=JSON.parse(await localText(project,stopMarkerFile)||'null');
+        if(opened && (opened.session!==session || opened.source!==source || opened.generation!==generation ||
+            (marker?.session===session && marker.turn===opened.turn)))return limited('Stale visible owner turn');
+        if(sending && (event.session_id!==session || !validTurn(event.turn_id) ||
+            opened?.turn!==event.turn_id || stopHistory(state).recent.some(([s,t])=>s===session && t===event.turn_id)))
+          return limited('No active owner turn for visible delivery');
+      }
+      const basis=digestText(JSON.stringify([session,opened?.turn,source,generation,route]));
+      const result=await visibleDelivery(state,session,visibleRequest,event,basis);
+      if(result.status==='PREPARED' && !state.nativeOwners?.includes(session))(state.nativeOwners??=[]).push(session);
+      if(JSON.stringify(state)!==before)await writeAtomic(file,state);
+      return result;
+    }
     if(selfRead){
       // Observe the host turn, never grant a tool or replace an existing turn.
       const marker=JSON.parse(await localText(project,stopMarkerFile)||'null');
@@ -383,7 +474,7 @@ export async function portableGuard(project,{parse,readOutbox,session,decision,r
       if(!owner || owner!==session)return {status:'LIMITED',reason:'wait owner is not bound'};
       if(nativeGrant?.op==='resume' || event?.tool_name?.endsWith('followup_task'))return limited(nativeResumeUnavailable);
       const enrolled=event || JSON.parse(await localText(project,'.codex/hooks.json') || '{}')
-        .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher || entry.matcher===entryMatcher);
+        .hooks?.PreToolUse?.some(entry=>entry.matcher===toolMatcher || entry.matcher===previousEntry || entry.matcher===entryMatcher);
       if(enrolled){
         if(opened?.session!==session || !opened.turn || opened.source!==source || opened.generation!==(binding?.generation??null))
           return limited('No open owner turn bound to the current State; read your own chat once with read_thread(includeTurns:false), then retry preparation only if bound');
@@ -510,12 +601,12 @@ function hookConfigs(project){
   const legacy={hooks:{SessionStart:group,UserPromptSubmit:group}};
   const prior={hooks:{...legacy.hooks,Stop:group}};
   const native=matcher=>({hooks:{...prior.hooks,PreToolUse:[{matcher,hooks:group[0].hooks}]}});
-  return {legacy,prior,previous:native(toolMatcher),expected:native(entryMatcher)};
+  return {legacy,prior,previous:native(toolMatcher),priorEntry:native(previousEntry),expected:native(entryMatcher)};
 }
 export async function installOpenHook(project){
   const dir=path.join(project,'.codex');await mkdir(dir,{recursive:true});
   if(await realpath(dir)!==dir)return 'LIMITED (redirected hook directory)';
-  const {legacy,prior,previous,expected}=hookConfigs(project);
+  const {legacy,prior,previous,priorEntry,expected}=hookConfigs(project);
   const file=path.join(dir,'hooks.json');
   try{await writeFile(file,JSON.stringify(expected,null,2)+'\n',{flag:'wx',mode:0o600});}
   catch(e){
@@ -525,7 +616,7 @@ export async function installOpenHook(project){
       try{
         const current=JSON.stringify(JSON.parse(await localText(project,'.codex/hooks.json')));
         same=current===JSON.stringify(expected);
-        if([legacy,prior,previous].some(v=>current===JSON.stringify(v))){await writeAtomic(file,expected);same=true;}
+        if([legacy,prior,previous,priorEntry].some(v=>current===JSON.stringify(v))){await writeAtomic(file,expected);same=true;}
       }
       catch{/* A malformed or redirected custom hook remains owned by the project. */}
     }
