@@ -1,6 +1,8 @@
 # Collaboration Framework Changelog
 
-## Experimental branch • unreleased
+## 2.3.1 - A8 Final Lean · unreleased
+
+The local candidate has a distinct forward version for isolated update trials from the pilot. Installer safeguards and runtime code are unchanged from 75be517.
 
 A8 Final Lean keeps the A8 worker path. The sender checks both profile selectors on reuse and restores the accepted choice after one correction. Affected closures reconcile independent resource changes. No background cleanup, deployment or new model turn.
 

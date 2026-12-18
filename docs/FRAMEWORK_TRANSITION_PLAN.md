@@ -3,7 +3,7 @@
 ## Experimental branch • executable core
 
 [Architecture review and incremental plan](design/executable-core.md) against 579079cf.
-[A8 Final Lean](../tests/acceptance/A8-LEAN.md) branches directly from 2b495232. Require independent recipient evidence, resource reconciliation and paired comparison before adoption. Retain the current installation.
+[A8 Final Lean](../tests/acceptance/A8-LEAN.md) uses 2.3.1 with LOCAL_RELEASE_CANDIDATE for forward update tests. The protected runtime and older installers require a numeric version triple. Source 75be517 branches directly from 2b495232. Require independent recipient evidence, resource reconciliation and paired comparison before adoption. Retain the current installation.
 
 [A8 Final](design/a8-final.md) freezes A8 as control. Scoped rules, registered receivers and owner-only call hints have local regression cases. Independent comparison, supported host operation, adoption and release remain open.
 [A8](design/a8.md) ties the bounded draft to fresh observations and targeted retries. Synthetic tests cover decision reuse, removed links, overlap, retained resources and journal growth. Blind replay, cost, recovery on a supported host and participant adoption remain open. Keep A7 fixed.
