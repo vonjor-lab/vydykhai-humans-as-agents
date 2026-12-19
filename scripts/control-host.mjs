@@ -1147,7 +1147,7 @@ async function preparationIndex(registry,sources,state) {
 // transport and actual measurements. No worker-supplied command is evaluated.
 async function runChange(host,input,services,state,update) {
   const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
-  const {task,observation,graph,sources} = structuredClone(input);
+  const {task,observation,graph,sources,moduleAccess} = structuredClone(input);
   const {authorize,discover,worker,measure,verify} = services;
   const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
   if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
@@ -1162,7 +1162,7 @@ async function runChange(host,input,services,state,update) {
   };
   let baseline, p;
   const resolve = typeof discover !== "function" ? undefined : async group => {
-    baseline ??= inspectChange(sources,sources,observation.registry.files);
+    baseline ??= inspectChange(sources,sources,observation.registry.files,moduleAccess);
     await check("discover",baseline.candidate,group);
     return discover(group);
   };
@@ -1182,13 +1182,13 @@ async function runChange(host,input,services,state,update) {
   task.assignment = p.assignment;
   const targets = p.readback.surface.files;
   let files = Object.fromEntries(targets.map(f=>[f,sources[f]]));
-  baseline ??= inspectChange(sources,sources,targets);
+  baseline ??= inspectChange(sources,sources,targets,moduleAccess);
   if (!p.route && baseline.affected.some(f=>!targets.includes(f)))
     return stop("LOCAL_SCOPE_HAS_CONSUMERS",{impact:baseline});
   if (!targets.every(f=>typeof files[f]==="string")) return stop("MISSING_SOURCE");
-  let enrolled = false;
+  let enrolled = false, resume, candidate=baseline.candidate;
   for (;;) {
-    if (await authorize(structuredClone(task),baseline.candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
+    if (await authorize(structuredClone(task),candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
     if (!enrolled) {
       await host.enrollAllowance(task,true);
       enrolled = true;
@@ -1203,12 +1203,20 @@ async function runChange(host,input,services,state,update) {
     const {reservationId,tools} = grant;
     let draft,usage,result,verified,impact,reason;
     try {
-      usage = await worker(grant.brief,tools.send);
+      // Only a trusted transport can retain a one-use continuation for this
+      // exact worker and turn. Never retry a lost response through another route.
+      const reply = resume && grant.brief.difference
+        ? await resume({difference:grant.brief.difference},tools.send)
+        : await worker(grant.brief,tools.send);
+      const {continueInPlace,...meter}=reply;
+      resume = typeof continueInPlace==="function" ? continueInPlace : undefined;
+      usage = meter;
       draft = tools.close();
       files = draft.files;
       need(usage?.commands>=draft.usage.commands && usage?.readBytes>=draft.usage.readBytes,"WORK_USAGE_INCOMPLETE");
-      impact = inspectChange(sources,{...sources,...files},targets);
+      impact = inspectChange(sources,{...sources,...files},targets,moduleAccess);
       if (draft.usage.denied) reason = "DENIED_TOOL";
+      else if (impact.violation) reason=impact.violation.reason;
       else {
         const snapshot = {files,impact};
         result = await observeChange(task,p.readback,async q=>{
@@ -1281,6 +1289,7 @@ async function runChange(host,input,services,state,update) {
       }
       return {...verdict,task,files,impact,proof,reused:p.reused,published:false};
     }
+    candidate = impact.candidate;
     const diff = checks[0];
     if (task.review.required || task.attempts.length>=task.maxAttempts ||
         task.attempts.slice(0,-1).some(a=>a.checks?.some(c=>c.check===diff.check &&

@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.3 - Final first pass · unreleased
+
+Local candidate from 57fe9f8b. Keep the pilot profile guard. Pair new outcomes with retained controls before editing. Carry the first public divergence back to the same worker when its context is confirmed. Retain declared module checks, Guard dependencies and resource reconciliation. Test independently before adoption.
+
 ## 2.3.0 - 2026-12-15
 
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.

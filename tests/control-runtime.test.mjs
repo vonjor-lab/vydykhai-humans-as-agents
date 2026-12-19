@@ -67,3 +67,20 @@ test("staging refuses changed source, in-project destination, symlinks and corru
   await rm(file); await symlink(path.join(sourceRoot, "scripts/control-host.mjs"), file);
   await assert.rejects(verifyControlRuntime(installed.root, installed.digest), /FILE_UNSAFE/);
 });
+
+import {mkdtemp, realpath} from "node:fs/promises";
+import {tmpdir} from "node:os";
+test("staged Guard RPC loads with only its pinned runtime and rejects vendor drift", async t=>{
+  const directory=await realpath(await mkdtemp(path.join(tmpdir(),"runtime-")));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const {digest}=await inspectControlRuntime(sourceRoot);
+  const {root}=await stageControlRuntime({sourceRoot,directory,workspace:sourceRoot,expectedDigest:digest});
+  const rpc=await import(pathToFileURL(path.join(root,"scripts/codex-guard-rpc.mjs")));
+  assert.equal(typeof rpc.withNative,"function");
+  const file=path.join(root,"vendor/ws/lib/receiver.js");
+  await chmod(file,0o600);
+  await writeFile(file,"");
+  await assert.rejects(verifyControlRuntime(root,digest),/FILE_MISMATCH/);
+  await symlink(sourceRoot,path.join(root,"vendor/ws/other"));
+  await assert.rejects(verifyControlRuntime(root,digest),/UNDECLARED_FILES/);
+});

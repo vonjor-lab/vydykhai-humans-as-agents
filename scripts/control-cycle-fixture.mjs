@@ -67,7 +67,8 @@ export async function repairCycleFixture({ workspace, runtimeRoot, deferAck = fa
   const connection = await put(`${base}/producer-connection.json`, { schema: "qualification.synthetic-connection.v1", notice,
     publicBoundary: "buildBundle", revision: "bundle-r2", artifact: producer, contract: await pin("contract.md"),
     decisions: await pin("decisions.md"), currentSource: s8Ref, semanticApproval: "NOT_ESTABLISHED" });
-  const consumer = await put(`${base}/consumer.mjs`, "import { buildBundle } from '../candidate.mjs';\nexport function consumeBundle(input) { return buildBundle(input); }\n");
+  const wiring = await put("package.json",{imports:{"#bundle":"./candidate.mjs"}});
+  const consumer = await put(`${base}/consumer.mjs`, "import { buildBundle } from '#bundle';\nexport function consumeBundle(input) { return buildBundle(input); }\n");
   const action = await put(`${base}/action.mjs`, `import { readFileSync, writeFileSync } from 'node:fs';
 import { consumeBundle } from './consumer.mjs';
 const recipe = JSON.parse(readFileSync('recipe.json', 'utf8'));
@@ -107,10 +108,10 @@ console.log(JSON.stringify({ schema: 'context.observations.v1', candidateSha256:
       supersededBy: null, ownerGate: null, trigger: null }] });
   const candidateFiles = [consumer.path, action.path, verifier.path];
   const moduleAccess = { schema: "context.module-access.v1", modules: [
-    { id: "consumeBundle", intent: "create", contractFiles: [consumerContractRef.path], privatePaths: [base, "consumer-output.json"], release: null },
+    { id: "consumeBundle", intent: "create", contractFiles: [consumerContractRef.path], privatePaths: [base], release: null },
     { id: "buildBundle", intent: "consume", contractFiles: ["contract.md"], privatePaths: ["candidate.mjs"], release: { artifact: producer, connection } }
   ] };
-  const pinnedDependencies = [producer.path, connection.path, "recipe.json", "consumer-input.json", ...publicDocRefs.map(r => r.path),
+  const pinnedDependencies = [producer.path, connection.path, wiring.path, "recipe.json", "consumer-input.json", ...publicDocRefs.map(r => r.path),
     "source-set.json", "classifications.json", "dependencies.json", action.path, consumer.path];
   const pkg = { schema: "context.package.v2", owner: "maintainer-synthetic-fixture", task: {
     id: oldTask.id, worker: oldTask.owner, scope: ["bundle"], action: commands(action.path), candidateFiles },
@@ -127,7 +128,7 @@ console.log(JSON.stringify({ schema: 'context.observations.v1', candidateSha256:
         { id: "producer-contract", path: "contract.md", quote: contract.trim(), purpose: "Consumed public contract only", appliesTo: "task" },
         { id: "current-decisions", path: "decisions.md", quote: decisions.trim(), purpose: "Current D2, not historical D1", appliesTo: "task" }],
       constraints: [{ text: "Consume pinned buildBundle@bundle-r2 unchanged; no producer context or mutation.", appliesTo: "task", referenceIds: ["consumer-contract", "producer-contract", "current-decisions"] }], gaps: [] } };
-  const packageRef = await put(`${base}/package.json`, pkg), preparation = [];
+  const packageRef = await put(`${base}/context-package.json`, pkg), preparation = [];
   const cli = async (...args) => {
     const result = await execute(process.execPath, [path.join(runtime, "scripts/vydykhai.mjs"), ...args], { cwd: root, timeout: 15000, maxBuffer: 2 * 1024 * 1024 });
     need(!result.stderr.trim(), "CYCLE_FIXTURE_CLI_STDERR"); return JSON.parse(result.stdout);

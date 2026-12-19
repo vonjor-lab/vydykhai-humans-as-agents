@@ -382,7 +382,7 @@ export async function runSyntheticComparisonTransport({ output, expectedDigest, 
     dependencies: [{ id: "fixed-release", path: "candidate.mjs", scope: ["bundle"] }, { id: "connection", path: "success.md", scope: ["bundle"] }],
     sharedArtifacts: ["shared.md"],
     moduleAccess: { schema: "context.module-access.v1", modules: [
-      { id: "consumer", intent: "change", contractFiles: ["contract.md"], privatePaths: ["action.mjs", "continuation.mjs"], release: null },
+      { id: "consumer", intent: "change", contractFiles: ["contract.md"], privatePaths: ["action.mjs"], release: null },
       { id: "buildBundle", intent: "consume", contractFiles: ["contract.md"], privatePaths: ["producer"], release: { artifact: await ref("candidate.mjs"), connection: await ref("success.md") } }
     ] },
     navigation: { taskId: "consumer", worker: "worker", preparedBy: "owner", outcome: "Synthetic fixed consumer transport check",
@@ -419,6 +419,7 @@ export async function runSyntheticComparisonTransport({ output, expectedDigest, 
   next.task.id = "next-consumer"; next.navigation.taskId = next.task.id;
   next.task.action = commandSpec("continuation.mjs"); next.task.candidateFiles = ["continuation.mjs"];
   next.module.implementationFiles = ["continuation.mjs"];
+  next.moduleAccess.modules[0].privatePaths = next.module.implementationFiles;
   next.sharedArtifacts = ["retained.md", "return.md"];
   next.dependencies.push({ id: "accepted-output", path: "consumer-output.json", scope: ["bundle"] });
   await prepare("next", next);

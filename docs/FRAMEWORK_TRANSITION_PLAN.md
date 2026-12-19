@@ -1,5 +1,15 @@
 # Framework Efficiency Transition
 
+## 2.3.3 · independent candidate
+
+Instrument and application change on the existing transfer contract. Keep 57fe9f8b as the control. The reported 2.3.2 trial accepted two of three tasks versus three for the patch and plain control. A single unsuccessful repair does not establish a cause.
+
+- On the public reopening fixture, ordinary focus grew from 1,684 to 1,898 bytes to include both outcomes. The ten older CLI probes still match A8 Final, the patch and 2.3.2 byte for byte.
+- In the separate protected route the first brief stayed at 2,152 bytes. Six measurements covered two attempts. With a trusted continuation the second message fell from 2,410 to 275 bytes. A fresh worker still costs 2,410. These are serialized fixture bytes, not token or session measurements.
+- The model profile guard stays in place. No new role, persistent memory or preparation step. Declared path checks and inventory comparison need actual project coverage. A clean consumer build remains independent. Isolated Node 22 updates from 2.3.0 and 2.3.2, repeat updates and offline doctor passed. An unapproved downgrade failed and explicit rollback to 2.3.0 succeeded in a disposable copy.
+- Node 22.24 on Linux passed validation and 1,737 tests with 350 skips and no failures. macOS-specific behavior and model performance still require independent checks.
+- Defer adoption to [independent acceptance](../tests/acceptance/FIRST-PASS.md). Before any later rollout check the real transport, installed profile hook, module declarations and resource providers. Reconcile active leases and verify the accepted version in each participating checkout.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction

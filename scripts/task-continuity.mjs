@@ -443,14 +443,14 @@ export function publicTransfers(v, proof) {
   return contractOutcomes(cases);
 }
 
-export function contractOutcomes(cases) {
+export function contractOutcomes(cases, includeCondition=false) {
   if (!Array.isArray(cases) || !cases.length || cases.length > 128) return;
   const rows = [];
   for (const c of cases) {
     if (!object(c) || !object(c.expected) || !object(c.absent) ||
         !Object.keys(c.expected).length || Object.keys(c.expected).length !== Object.keys(c.absent).length) return;
     const {producer,input,signal,given,control,source} = c;
-    if (!validExamples(c,Object.keys(c.expected))) return;
+    if (!validExamples(c,Object.keys(c.expected)) || (c.condition!==undefined && !text(c.condition))) return;
     // Unnamed probes stay host-only. A named public example needs an active graph reference.
     const named = c.edges?.filter(e=>e.caseRef!==undefined) ?? [];
     if (named.some(e=>!text(e.caseRef) || !/^[^#]+#[a-zA-Z0-9_-]+$/.test(e.caseRef)) ||
@@ -463,6 +463,7 @@ export function contractOutcomes(cases) {
       if (c.rule && (!Object.hasOwn(c.probe,consumer) || !text(c.probe[consumer]) ||
           [expected,c.absent[consumer]].includes(c.probe[consumer]))) return;
       rows.push({producer,input,consumer,signal,given,control,source,expected,absent:c.absent[consumer],
+        ...(includeCondition && c.condition ? {condition:c.condition} : {}),
         ...(named.length ? {edges:named.map(({caseRef:source,given,expected})=>({source,given,expected:expected[consumer]}))} : {}),
         ...(c.rule ? {rule:c.rule,probe:c.probe[consumer]} : {})});
     }
@@ -947,6 +948,8 @@ export function briefTask(task, readback, route) {
       basis === source && !correction && !difference) {
     delete brief.operation;
     delete brief.obligation;
+    const {check:at,expected} = readback.surface;
+    brief.local = {check:at,expected};
   }
   if (impact) {
     const {covers,outcomes,upstream,downstream,preserve,reuse,items,handoffs} = impact;
@@ -954,7 +957,11 @@ export function briefTask(task, readback, route) {
       constraints:items.map(workerConstraint),
       links:handoffs.map(({from,relation,to,qualification,source})=>[from,relation,to,qualification,source])});
   }
-  if (impact && task.assignment.surface) projectGroups(brief,readback);
+  if (impact && task.assignment.surface) {
+    projectGroups(brief,readback);
+    for (const key of ["covers","links","outcomes","constraints"])
+      if (!brief[key].length) delete brief[key];
+  }
   if (Buffer.byteLength(JSON.stringify(brief)) > 4096)
     return {status:"HELD", reason:"split this obligation without dropping a receiver or constraint",
       ownerNext:"SELECT_OBLIGATION", replayAuthorized:false, productAccepted:false};
@@ -979,7 +986,8 @@ function projectGroups(brief,{surface,contract}) {
       for (const row of rows) row.condition = condition;
       continue;
     }
-    groups.push({condition,example:rows[0],receivers:rows.length,...qualifications.values().next().value,
+    groups.push({condition,example:rows[0],receivers:rows.length,
+      ...(rows.length<=8 ? {others:rows.slice(1).map(({consumer,expected,absent,probe})=>({consumer,expected,absent,probe}))} : {}),...qualifications.values().next().value,
       verify:"Host checks every registered receiver. Inspect by producer, input and zero-based index."});
     for (const row of rows) delegated.add(row);
     brief.links = brief.links.filter(link=>!links.has(link));
@@ -1009,7 +1017,7 @@ export async function observeChange(task, readback, measure) {
     proof.outcomes = await measureTransfers(proof.contract,proof.surface.groups,measure,results);
   }
   const verdict = compareObservations(results);
-  if (verdict.status==="UNVERIFIED") return gap("restore missing public observations");
+  if (verdict.status==="UNVERIFIED") return gap("verify observations or obtain a public counterexample");
   if (verdict.status==="DIFFERENCE") return {...verdict,owner:t.owner};
   return {status:"OBSERVED",proof,productAccepted:false};
 }
@@ -1039,7 +1047,11 @@ async function measureTransfers(contract,groups,measure,results) {
       }
       if (c.edges) {
         row.edges = [];
-        for (const edge of c.edges) row.edges.push(await read(edge.given,edge.expected[consumer]));
+        for (const edge of c.edges) {
+          const result = await read(edge.given,edge.expected[consumer]);
+          if (edge.caseRef===undefined) result.ownerOnly=true;
+          row.edges.push(result);
+        }
       }
       outcomes.push(row);
     }
@@ -1050,9 +1062,10 @@ async function measureTransfers(contract,groups,measure,results) {
 function compareObservations(results) {
   if (!results.length || results.some(r=>![r.check,r.expected,r.actual,r.evidence].every(text)))
     return {status:"UNVERIFIED"};
-  const mismatch = results.filter(r=>r.actual!==r.expected)
-    .sort((a,b)=>Buffer.byteLength(a.check)-Buffer.byteLength(b.check))[0];
+  // The owner supplies the traversal order. Identifier length has no semantic meaning.
+  const mismatch = results.find(r=>!r.ownerOnly && r.actual!==r.expected);
   if (mismatch) return {status:"DIFFERENCE",checks:[mismatch]};
+  if (results.some(r=>r.actual!==r.expected)) return {status:"UNVERIFIED"};
   return {status:"OBSERVED"};
 }
 

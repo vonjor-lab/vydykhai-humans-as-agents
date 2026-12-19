@@ -30,8 +30,8 @@ const put = (root, name, value) => writeFile(path.join(root, name), typeof value
 test("comparison freezes every live application helper and its runtime dependencies", async t => {
   const parent = await temp(t), local = path.join(parent, "local");
   await cp(path.join(sourceRoot, "scripts"), path.join(local, "scripts"), { recursive: true });
-  for (const name of ["vydykhai.json", "LICENSE.md", "NOTICE.md"])
-    await cp(path.join(sourceRoot, name), path.join(local, name));
+  for (const name of ["vydykhai.json", "LICENSE.md", "NOTICE.md", "vendor/ws"])
+    await cp(path.join(sourceRoot, name), path.join(local, name), {recursive:true});
   const adapter = await import(pathToFileURL(path.join(local, "scripts/qualify-framework-comparison.mjs")).href);
   const staged = await adapter.stageComparisonPreflight({ sourceRoot, output: path.join(parent, "freeze") });
   const failures = [];

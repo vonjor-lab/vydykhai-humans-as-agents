@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { before, after } from "node:test";
+import { compareVersions } from "../scripts/framework-version.mjs";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const upstream = "https://github.com/vonjor-lab/vydykhai-humans-as-agents.git";
@@ -97,6 +98,20 @@ globalThis.fetch = async url => {
 `);
 });
 after(async () => { if (root) await rm(root, { recursive: true, force: true }); });
+
+test("the actual candidate is a forward update from the pilot without a downgrade override", async () => {
+  const target = await installed("2.3.0");
+  const {version} = await json(path.join(repository, "vydykhai.json"));
+  assert.ok(compareVersions(version, "2.3.0") > 0);
+  for (let i=0; i<2; i++) {
+    success(cli(target, ["update", target, "--from", repository]));
+    const lock = await json(path.join(target, ".vydykhai-lock.json"));
+    assert.equal(lock.installedVersion, version);
+    assert.equal(lock.adoptionPlan.target.version, version);
+    assert.equal((await json(path.join(target, "vydykhai.json"))).version, version);
+  }
+  success(cli(target, ["doctor", target, "--offline"]));
+});
 
 test("same-major forward updates and reinstalls preserve ordinary API and product bytes", async () => {
   const target = await installed("1.34.1"), next = await source("1.34.2");

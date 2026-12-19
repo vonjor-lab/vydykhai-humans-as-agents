@@ -753,6 +753,7 @@ function publishWorkingState(state, owner, evidence) {
       JSON.stringify({...value, returnApplication, owner, evidence, state:"WORKING"}));
 }
 
+import {resourceBaseline} from "../scripts/checkpoint-review.mjs";
 function applicationFixture({resources, detours = []} = {}) {
   const hash = value => createHash("sha256").update(value).digest("hex");
   const owner = "task-one", work = "WORK-1", revision = "brief-7", dod = "actor completes the flow";
@@ -1349,8 +1350,11 @@ test("isolated Git merge handoff requires complete live resource disposition bef
   const sourceRow = `| ${sourceKey} | WORK-1 | ${ids.workspace}: dirty changes | hand off by ${keep.reviewBy} | task-one; Return prior-return | OPEN |`;
   const unresolvedKey = resourceCommitmentId("WORK-1", "monitor:prior-follow-up");
   const unresolvedRow = `| ${unresolvedKey} | WORK-1 | monitor:prior-follow-up: still running | stop after follow-up by ${keep.reviewBy} | task-one; Return prior-return | OPEN |`;
-  const attempt = async (rows, {baseline = previousBytes, omitObservation, detours, replaceObservation} = {}) => {
-    const f = applicationFixture({resources:{phase:"merge", ids:Object.values(ids)}, detours});
+  const before = {[ids.local]:feature,[ids.remote]:feature};
+  const after = {[ids.remote]:feature,[ids.workspace]:merge,[ids.archive]:merge,[ids.scratch]:String(previousBytes)};
+  const attempt = async (rows, {baseline = previousBytes, omitObservation, detours, replaceObservation,
+      inventory={before,after}, initial=resourceBaseline(before)} = {}) => {
+    const f = applicationFixture({resources:{phase:"merge", ids:Object.values(ids),baseline:initial}, detours});
     const {current, host, request} = f;
     current.state = current.state.replace("| WORK-OTHER | STARTED", "| WORK-OTHER [MAINT] resource owner | STARTED");
     request.stateSha256 = f.hash(current.state);
@@ -1367,7 +1371,7 @@ test("isolated Git merge handoff requires complete live resource disposition bef
       statusDetail:"MERGED", artifactDisposition:typeof rows === "string" ? rows : JSON.stringify(rows)});
     const proof = boundReturnReview(f, "ACCEPT");
     const resources = async () => ({receipt:request.receiptId, work:current.result.work, owner:current.result.owner,
-      revision:current.result.revision, phase:"merge", evidence:`post-merge reads at ${merge}`,
+      revision:current.result.revision, phase:"merge", inventory, evidence:`post-merge reads at ${merge}`,
       rows:(await observe(baseline)).filter(row => row.id !== omitObservation)});
     task.review.verdict.resourcesSha256 = f.hash(canonicalJson(await resources()));
     proof.review.verdictSha256 = f.hash(canonicalJson(task.review.verdict));
@@ -1392,6 +1396,10 @@ test("isolated Git merge handoff requires complete live resource disposition bef
     assert.equal(current.state, prior.state);
     assert.equal(current.outbox, prior.outbox);
   };
+  await held(complete,/scope enrolled/, {inventory:null});
+  await held(complete,/scope enrolled/, {inventory:{before:{},after}});
+  await held(complete,/scope enrolled/, {inventory:{before,after:{...after,"runtime:forgotten-volume":"live"}}});
+  await held(complete,/before and after/, {inventory:{before,after:{...after,[ids.local]:feature}}});
   const noRemote = complete.filter(row => row.id !== ids.remote);
   const replaced = await attempt(complete, {replaceObservation:true});
   assert.equal(replaced.result.status,"HELD"); assert.deepEqual(replaced.events,[]);

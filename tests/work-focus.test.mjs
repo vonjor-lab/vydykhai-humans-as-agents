@@ -287,6 +287,8 @@ test("RC3 public example reaches both directions through the installed ordinary 
       input:JSON.stringify({...spec,graph:"graph.md",request})});
     assert.equal(run.status,0,run.stderr+run.stdout);
     const r = JSON.parse(run.stdout);
+    const [pair]=r.focus.transfers;
+    assert.deepEqual([pair.given,pair.expected,pair.control,pair.absent],['{"scale":0}',"0",'{"scale":false}',"invalid"]);
     assert.deepEqual(r.focus.verifyAtReceiver,[{producer:"ENT-QUOTE",input:"ENT-DATA",consumer:"ENT-DOWNSTREAM",signal:"scale",source:"public.json#unit",given:"{}",expected:"inherit"}]);
     assert.equal(r.executionAuthorized,false);
     assert.equal(r.productAccepted,false);
@@ -378,4 +380,145 @@ test("accepted public transfer survives a real process restart without a supplie
   const wrong=run("substitute");
   assert.equal(wrong.accepted,false);
   assert.equal(wrong.workers,0);
+});
+
+const accessFor = root=>({schema:"context.module-access.v1",modules:[
+  {id:"rule",intent:"change",contractFiles:["rule.md"],privatePaths:[root],release:null}
+]});
+test("focus checks new paths without following them, preserves internal imports and permits repair",()=>{
+  const file="a/src/main.ts", spec={request,targets:[file],moduleAccess:accessFor("a")};
+  const valid={[file]:"// import '../../old'\nexport * from '../ok.js'", "a/ok.ts":"export const ok=true"};
+  for (const code of ["import '../../old'","export * from '../../b/lib'","require('/old')",
+    "import('file:///old')","new URL('../../image',import.meta.url)"]) {
+    const bad={...valid,[file]:code};
+    const result=focusWork(spec,bad,undefined,valid);
+    assert.equal(result.reason,"MODULE_PATH_ESCAPE",code);
+    assert.equal(result.impact.violation.file,file);
+    assert.equal(focusWork(spec,valid,undefined,bad).status,"FOCUS");
+  }
+  spec.moduleAccess.modules[0].privatePaths.push("old");
+  assert.throws(()=>focusWork(spec,valid),/SINGLE_ROOT/);
+});
+test("a draft cannot consume a sibling even when its edit is allowed",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  job.moduleAccess=accessFor("rule.ts");
+  services.worker=async(_,send)=>{
+    await send({op:"edit",file:"rule.ts",before:"old",after:"import './private'"});
+    return usage;
+  };
+  let called=false;
+  services.measure=async()=>{ called=true; };
+  const result=await host.runChange(job,services);
+  assert.equal(result.reason,"MODULE_PATH_ESCAPE");
+  assert.equal(called,false);
+});
+
+test("First focus carries both public outcomes without adding an exception or exposing owner probes",async()=>{
+  const {spec,files,row}=publicCase();
+  row.condition="Preserve a supplied numeric scale";
+  row.edges=[{given:"owner probe",expected:{"ENT-DOWNSTREAM":"private"}}];
+  const base={files:{...files,[spec.contract]:JSON.stringify([row])},graph:graph()};
+  const current=structuredClone(base);
+  current.files["rule.ts"]="edited";
+  const {focus}=focusWork(spec,base.files,base.graph);
+  assert.deepEqual(focus.transfers,[{producer:row.producer,consumer:"ENT-DOWNSTREAM",input:row.input,
+    condition:row.condition,source:row.source,signal:row.signal,given:row.given,expected:"0",control:row.control,absent:"invalid"}]);
+  assert.doesNotMatch(JSON.stringify(focus),/private|owner probe|verifyAtReceiver/);
+  const result=await observeFocus(spec,base,()=>current,({given})=>({
+    actual:given===row.given?"0":"invalid",evidence:"read"}));
+  assert.deepEqual(result,{status:"UNVERIFIED",checksRun:3,productAccepted:false});
+  row.source="unapproved.json";
+  assert.equal(focusWork(spec,{...files,[spec.contract]:JSON.stringify([row])},base.graph).status,"HELD");
+});
+
+test("First assignment includes retained state and a live repair sends only the first public difference",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  const {row,memory,files}=publicCase();
+  job.sources={...files,...job.sources};
+  job.graph=memory;
+  const registry=job.observation.registry;
+  delete registry.check;
+  delete registry.expected;
+  registry.modules=[{id:row.producer,outputs:[{input:row.input,consumers:["ENT-DOWNSTREAM"],sources:[row.source]}]},
+    {id:"ENT-DOWNSTREAM",outputs:[]}];
+  Object.assign(job.observation,{request:"quotation",roots:[row.producer]});
+  services.discover=async()=>row;
+  const workers=[];
+  services.authorize=async(task,id,{stage})=>{if(stage==="worker")workers.push(id);return true;};
+  let first,delta,count=0;
+  services.worker=async(brief,send)=>{
+    assert.equal(first,undefined);
+    first=brief;
+    await send({op:"edit",file:"rule.ts",before:"old",after:"guess"});
+    return {...usage,continueInPlace:async(change,again)=>{
+      delta=change;
+      await again({op:"edit",file:"rule.ts",before:"guess",after:"preserve"});
+      return usage;
+    }};
+  };
+  services.measure=async({given},{files})=>{
+    count++;
+    const record=JSON.parse(given);
+    if (!("scale" in record) && files["rule.ts"]==="guess") record.scale=0;
+    const saved=JSON.stringify(record),{scale}=JSON.parse(saved);
+    return {actual:scale===undefined?"inherit":typeof scale==="number"?String(scale):"invalid",evidence:saved};
+  };
+  services.verify=async({impact})=>({registry,graph:memory,passed:true,checked:impact.affected,
+    candidate:impact.candidate,evidence:"reopened"});
+  const result=await host.runChange(job,services);
+  assert.ok(result.productAccepted,result.reason);
+  const [pair]=first.outcomes;
+  assert.deepEqual([pair.expected,pair.absent,pair.edges[0].expected],["0","invalid","inherit"]);
+  assert.deepEqual(Object.keys(delta),["difference"]);
+  assert.equal(delta.difference.expected,"inherit");
+  assert.equal(delta.difference.actual,"0");
+  assert.equal(count,6);
+  assert.equal(workers.length,2);
+  assert.notEqual(workers[0],workers[1]);
+  assert.equal(result.task.budget.spent,30);
+  const bytes=v=>Buffer.byteLength(JSON.stringify(v));
+  assert.ok(bytes(delta)<bytes(first));
+  t.diagnostic('first '+bytes(first)+' bytes, continuation '+bytes(delta)+' bytes');
+});
+
+test("A missing continuation response stops without sending the task a second time",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  let starts=0,returns=0;
+  services.worker=async()=>{starts++;return {...usage,continueInPlace:async()=>{returns++;throw Error("lost");}};};
+  const result=await host.runChange(job,services);
+  assert.equal(result.reason,"RECONCILE_WORK_METER");
+  assert.deepEqual([starts,returns],[1,1]);
+  assert.equal(result.productAccepted,false);
+});
+
+test("A local assignment supplies the observable target before the first edit",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  const target="reopened choice";
+  job.observation.registry.expected=target;
+  services.worker=async({local,difference},send)=>{
+    assert.equal(difference,undefined);
+    assert.equal(local.check,"choice");
+    await send({op:"edit",file:"rule.ts",before:"old",after:local.expected});
+    return usage;
+  };
+  const result=await host.runChange(job,services);
+  assert.ok(result.productAccepted,result.reason);
+  assert.equal(result.files["rule.ts"],target);
+  assert.equal(result.task.attempts.length,1);
+});
+
+test("A continuation cannot cross an owner refusal on the changed draft",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  const baseline=inspectChange(job.sources,job.sources,["rule.ts"]).candidate;
+  let continued=false;
+  services.authorize=async(task,id,{stage})=>stage!=="worker" || id===baseline;
+  services.worker=async(brief,send)=>{
+    await send({op:"edit",file:"rule.ts",before:"old",after:"wrong"});
+    return {...usage,continueInPlace:async()=>{continued=true;return usage;}};
+  };
+  const result=await host.runChange(job,services);
+  assert.equal(result.reason,"CURRENT_AUTHORITY_REQUIRED");
+  assert.equal(continued,false);
+  assert.equal(result.task.attempts.length,1);
+  assert.equal(result.productAccepted,false);
 });

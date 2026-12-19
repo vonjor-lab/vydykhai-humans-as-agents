@@ -1241,7 +1241,8 @@ test("A7 local work skips recall and holds when its real boundary changes",async
   const p = await run();
   assert.equal(p.status,"PROPOSED",p.reason);
   const brief = briefTask({...task,assignment:p.assignment},p.readback).brief;
-  assert.deepEqual(Object.keys(brief),["purpose","source","deliver","check"]);
+  assert.deepEqual(Object.keys(brief),["purpose","source","deliver","check","local"]);
+  assert.deepEqual(brief.local,{check:"label",expected:"shown"});
   const {proof,accept} = finishChange(task,p);
   assert.ok(accept());
   proof.local.actual = "wrong";
@@ -1261,6 +1262,7 @@ test("A7 keeps one common rule for 100 real consumers and requires the last obse
     assert.equal(p.status,"PROPOSED",p.reason);
     const {brief} = briefTask({...task,assignment:p.assignment},p.readback,p.route);
     assert.equal(brief.shared[0].receivers,n);
+    if (n===3) assert.equal(brief.shared[0].others[1].expected,"ENT-PANEL2:0");
     assert.ok(Buffer.byteLength(JSON.stringify(brief)) < 4096);
     assert.equal(p.assignment.outcomes.length,n);
     const {proof,accept} = finishChange(task,p);
@@ -1330,13 +1332,18 @@ import {observeChange} from "../scripts/task-continuity.mjs";
 test("A7 finds a public counterexample, preserves the failed attempt and verifies repair at every receiver",async()=>{
   const {task,contract,prepare,g} = change(3);
   task.budget.bounds = Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:1000,spent:10,next:100}]));
+  contract.given = "long-zero-example";
   contract.edges = ["string-zero","null"].map(given=>({given,expected:contract.absent}));
   const p = await prepare();
   task.assignment = p.assignment;
-  const measure = bad=>async({consumer,given})=>({actual:consumer+(given==="zero" || bad && given!=="absent" ? ":0" : ":-"),evidence:"public fixture"});
+  const measure = bad=>async({consumer,given})=>({actual:consumer+((given===contract.given)!==bad ? ":0" : ":-"),evidence:"public fixture"});
   const mismatch = await observeChange(task,p.readback,measure(true));
   assert.equal(mismatch.status,"DIFFERENCE");
-  assert.match(mismatch.checks[0].check,/null/);
+  assert.match(mismatch.checks[0].check,/long-zero-example/);
+  const hidden = await observeChange(task,p.readback,async({consumer,given})=>({
+    actual:consumer+(given==="absent"?":-":":0"),evidence:"private fixture"}));
+  assert.equal(hidden.status,"UNVERIFIED");
+  assert.doesNotMatch(JSON.stringify(hidden),/private fixture|string-zero/);
   task.attempts.push({id:"one",outcome:"failed",hypothesis:"loose",evidence:"fixture",escalated:false,checks:mismatch.checks});
   task.next.check = mismatch.checks[0].check;
   const b = briefTask(task,p.readback,p.route);
