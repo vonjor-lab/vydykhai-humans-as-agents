@@ -1251,7 +1251,11 @@ async function runChange(host,input,services,state,update) {
     task.attempts.push(attempt);
     task.budget.spent += usage.tokens;
     for (const k of ["tokens","readBytes","commands","ms"]) task.budget.bounds[k].spent += usage[k];
-    if (reason) return stop(reason,{files,impact});
+    if (reason) {
+      const reproduce = (reason==="VERIFY_AFFECTED_PATHS" && verified?.passed===false) ||
+        result?.status==="UNVERIFIED";
+      return stop(reason,{files,impact,...(reproduce ? {next:"LOCATE_FIRST_DIFFERENCE"} : {})});
+    }
     if (ok) {
       task.action="accept";
       task.assignment.obligations[0].state="DONE";

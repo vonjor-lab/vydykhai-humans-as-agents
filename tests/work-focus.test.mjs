@@ -522,3 +522,141 @@ test("A continuation cannot cross an owner refusal on the changed draft",async t
   assert.equal(result.task.attempts.length,1);
   assert.equal(result.productAccepted,false);
 });
+
+import {workerMessage, retainedChecks} from "../scripts/task-continuity.mjs";
+import {acceptChange} from "../scripts/vydykhai.mjs";
+
+// A record remains readable, even when an action needs additional information.
+function priorState() {
+  const {row,spec}=publicCase();
+  delete row.edges;
+  const table=value=>({"ENT-DOWNSTREAM":value});
+  const old={...row,source:"accepted.json",signal:"reopen",given:'{"id":7}',
+    expected:table("readable"),control:'{"id":0}',absent:table("invalid")};
+  const action={...old,signal:"apply",expected:table("ask")};
+  const retained=[old,action];
+  const files={"rule.ts":"old","public.json":JSON.stringify([row]),"accepted.json":JSON.stringify(retained)};
+  return {row,spec:{...spec,retained:"accepted.json",scope:Object.keys(files)},retained,files};
+}
+
+function receiver({signal,given,expected},mode) {
+  assert.equal(expected,undefined);
+  const reopened=JSON.parse(JSON.stringify(JSON.parse(given)));
+  const actual=signal==="scale" ? typeof reopened.scale==="number" ? String(reopened.scale) : "invalid"
+    : !reopened.id ? "invalid" : signal==="apply" ? "ask" : mode==="reject" ? "blocked" : "readable";
+  return {actual,evidence:"observed after reopening"};
+}
+
+test("Earlier public behavior reaches ordinary focus and is measured without widening the write scope",async()=>{
+  const {spec,files,row,retained}=priorState(),memory=graph();
+  retained[0].edges=[{given:"owner probe",expected:{"ENT-DOWNSTREAM":"secret"}}];
+  files[spec.retained]=JSON.stringify(retained);
+  const base={files,graph:memory},current=structuredClone(base);
+  const {focus}=focusWork(spec,files,memory);
+  assert.deepEqual(focus.targets,["rule.ts"]);
+  assert.deepEqual(focus.keep.map(k=>[k.query.signal,k.expected]),[
+    ["reopen","readable"],["reopen","invalid"],["apply","ask"],["apply","invalid"]]);
+  assert.doesNotMatch(JSON.stringify(focus),/owner probe|secret/);
+  const replay=()=>observeFocus(spec,base,()=>current,q=>receiver(q,current.files["rule.ts"]));
+  current.files["rule.ts"]="reject";
+  const bad=await replay();
+  assert.equal(bad.status,"DIFFERENCE");
+  assert.equal(bad.checksRun,6);
+  assert.equal(bad.checks[0].expected,"readable");
+  current.files["rule.ts"]="preserve";
+  assert.equal((await replay()).status,"OBSERVED");
+  current.files[spec.retained]+=" ";
+  assert.equal((await replay()).status,"UNVERIFIED");
+  for (const retained of ["not-there",spec.contract,"../other","rule.ts"]) {
+    assert.equal(focusWork({...spec,retained},files,memory).status,"HELD");
+  }
+  assert.deepEqual(retainedChecks([row],[row]),[]);
+  assert.equal(retainedChecks([{...row,expected:row.absent}],[row]),undefined);
+  assert.equal(retainedChecks([{...row,input:"ENT-OTHER"}],[row]),undefined);
+  const large=structuredClone(files);
+  large[spec.retained]=JSON.stringify([{...retained[0],given:"x".repeat(3000)}]);
+  assert.equal(focusWork(spec,large,memory).reason,"SPLIT_WITHOUT_DROPPING_CONSTRAINTS");
+});
+
+async function retainedFixture(t) {
+  const ctx=await fixture(t),{job,services}=ctx;
+  const {row,retained,files}=priorState();
+  job.sources=files;
+  job.graph=graph();
+  const registry=job.observation.registry;
+  delete registry.check;
+  delete registry.expected;
+  registry.retained=retained;
+  registry.modules=[{id:row.producer,outputs:[{input:row.input,consumers:["ENT-DOWNSTREAM"],sources:[row.source]}]},
+    {id:"ENT-DOWNSTREAM",outputs:[]}];
+  Object.assign(job.observation,{request:"quotation",roots:[row.producer]});
+  services.discover=async()=>row;
+  services.measure=async(q,{files})=>receiver(q,files["rule.ts"]);
+  services.verify=async({impact})=>({registry,graph:job.graph,passed:true,checked:impact.affected,
+    candidate:impact.candidate,evidence:"current independent proof"});
+  return {...ctx,registry,row};
+}
+
+test("A single request carries prior checks, repairs the actual failure and requires every retained receipt",async t=>{
+  const {host,job,services,usage}=await retainedFixture(t);
+  let first,again,calls=0;
+  const measure=services.measure;
+  services.measure=async(...args)=>{calls++;return measure(...args);};
+  services.worker=async(brief,send)=>{
+    first=workerMessage(brief,request);
+    await send({op:"edit",file:"rule.ts",before:"old",after:"reject"});
+    return {...usage,continueInPlace:async(delta,next)=>{
+      again=delta;
+      await next({op:"edit",file:"rule.ts",before:"reject",after:"preserve"});
+      return usage;
+    }};
+  };
+  const out=await host.runChange(job,services);
+  assert.ok(out.productAccepted,out.reason);
+  assert.equal(first.split(request).length,2);
+  assert.throws(()=>workerMessage({purpose:request},"other"),/CHECK_WORKER_REQUEST/);
+  const packet=JSON.parse(first.slice(request.length+1));
+  assert.equal(packet.keep.length,4);
+  assert.equal(JSON.parse(again.difference.check).signal,"reopen");
+  assert.equal(again.difference.expected,"readable");
+  assert.equal(again.difference.actual,"blocked");
+  assert.equal(calls,12);
+  assert.equal(out.proof.kept.length,4);
+  assert.ok(acceptChange(out.task,job.graph,out.proof).productAccepted);
+  for (const change of [p=>p.kept.pop(),p=>p.kept.reverse(),p=>p.kept[0].actual="blocked",
+    p=>delete p.surface.retained,p=>delete p.kept]) {
+    const proof=structuredClone(out.proof);
+    change(proof);
+    assert.equal(acceptChange(out.task,job.graph,proof).productAccepted,false);
+  }
+  t.diagnostic("task + 4 retained observations "+Buffer.byteLength(first)+" bytes");
+});
+
+test("Changed promises or lost receivers stop before spending, stale inventory cannot certify a repair",async t=>{
+  for (const which of ["changed","missing","stale","private"]) {
+    const {host,job,services,usage,registry,row}=await retainedFixture(t);
+    if (which==="changed") registry.retained=[{...row,expected:{"ENT-DOWNSTREAM":"different"}}];
+    if (which==="missing") registry.retained[0].producer="ENT-OTHER";
+    let starts=0;
+    services.worker=async(brief,send)=>{
+      starts++;
+      await send({op:"edit",file:"rule.ts",before:"old",after:"preserve"});
+      return usage;
+    };
+    const verify=services.verify;
+    services.verify=async args=>{
+      const v=structuredClone(await verify(args));
+      if (which==="stale") delete v.registry.retained;
+      if (which==="private") Object.assign(v,{passed:false,difference:"private oracle",evidence:"private oracle"});
+      return v;
+    };
+    const result=await host.runChange(job,services);
+    assert.equal(result.productAccepted,false,which);
+    assert.equal(starts,["changed","missing"].includes(which)?0:1,which);
+    if (which==="stale") assert.equal(result.reason,"RECHECK_REGISTRATIONS");
+    if (which==="private") {
+      assert.equal(result.next,"LOCATE_FIRST_DIFFERENCE");
+      assert.doesNotMatch(JSON.stringify(result),/private oracle/);
+    }
+  }
+});

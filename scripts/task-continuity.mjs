@@ -42,6 +42,8 @@ function validExamples(c,consumers) {
 export function changeBinding(task, proof) {
   if (!validSurface(task,proof)) return;
   const {surface,contract} = proof;
+  if (surface.retained !== undefined &&
+      (!surface.groups.length || !retainedChecks(surface.retained,contract))) return;
   if (!surface.groups.length) {
     if (contract !== undefined || proof.request !== undefined || !text(surface.check) || !text(surface.expected)) return;
     return stamp(surface);
@@ -471,6 +473,35 @@ export function contractOutcomes(cases, includeCondition=false) {
   return rows;
 }
 
+// Both snapshots are owner-approved public contracts. Keep only distinct
+// earlier observations on current routes. An absent receiver or changed
+// promise requires a decision before dispatch, never a guess by the worker.
+export function retainedChecks(previous,current) {
+  const prior = contractOutcomes(previous,true), now = contractOutcomes(current,true);
+  if (!prior || !now) return;
+  const routes = new Set(now.map(transferKey)), seen = new Map(), keep = [];
+  for (const rows of [now,prior]) for (const row of rows) {
+    if (!routes.has(transferKey(row)) || !transfer(row) ||
+        ![row.source,row.signal,row.given,row.expected,row.control,row.absent].every(text) ||
+        row.given===row.control || row.expected===row.absent) return;
+    const {producer,input,consumer,signal,source,condition}=row;
+    const examples = [{given:row.given,expected:row.expected},
+      {given:row.control,expected:row.absent},...(row.edges??[])];
+    if (row.rule) examples.push({given:row.given,substitute:row.rule,expected:row.probe});
+    for (const e of examples) {
+      const query={producer,input,consumer,signal,given:e.given,...(e.substitute ? {substitute:e.substitute} : {})};
+      const key=JSON.stringify(query);
+      if (seen.has(key)) {
+        if (seen.get(key)!==e.expected) return;
+        continue;
+      }
+      seen.set(key,e.expected);
+      if (rows===prior) keep.push({query,expected:e.expected,source:e.source??source,...(condition ? {condition} : {})});
+    }
+  }
+  return keep;
+}
+
 export function caseRules(route) {
   return route.items.filter(n=>n.status==="ACTIVE" && ["DECISION","REQUIREMENT","INVARIANT"].includes(n.type) &&
     /^case:/i.test(n.verify));
@@ -623,6 +654,13 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
             rows[i].actual !== expected[consumer] || !text(rows[i].evidence)))
             return gap("replay public boundary cases at every receiver",[{producer,input,consumer}]);
         }
+      }
+      if (proof.surface?.retained) {
+        const keep=retainedChecks(proof.surface.retained,proof.contract);
+        if (!keep || !Array.isArray(proof.kept) || proof.kept.length!==keep.length ||
+            keep.some(({query,expected},i)=>proof.kept[i]?.check!==JSON.stringify(query) ||
+              proof.kept[i].actual!==expected || !text(proof.kept[i].evidence)))
+          return gap("replay retained public outcomes on the current draft");
       }
       const unverified = cases.filter(o=>{
         const row = seen.get(transferKey(o));
@@ -959,6 +997,10 @@ export function briefTask(task, readback, route) {
   }
   if (impact && task.assignment.surface) {
     projectGroups(brief,readback);
+    if (readback.surface.retained) {
+      const keep=retainedChecks(readback.surface.retained,readback.contract);
+      if (keep.length) brief.keep=keep;
+    }
     for (const key of ["covers","links","outcomes","constraints"])
       if (!brief[key].length) delete brief[key];
   }
@@ -966,6 +1008,17 @@ export function briefTask(task, readback, route) {
     return {status:"HELD", reason:"split this obligation without dropping a receiver or constraint",
       ownerNext:"SELECT_OBLIGATION", replayAuthorized:false, productAccepted:false};
   return {status:"PASS",executionAuthorized:false,replayAuthorized:false,brief};
+}
+
+// A launcher sends this once as user input. Installed rules stay in AGENTS.md.
+// The owner has already authorised the exact request and the bounded brief.
+export function workerMessage(brief,request) {
+  if (!object(brief) || typeof request!=="string" || !request.trim() || brief.purpose!==request)
+    throw Error("CHECK_WORKER_REQUEST");
+  const {purpose,...context}=brief;
+  const message=purpose+"\n"+JSON.stringify(context);
+  if (Buffer.byteLength(message)>4096) throw Error("CHECK_WORKER_REQUEST");
+  return message;
 }
 
 // Only owner-certified common changes can delegate receiver-specific checks
@@ -1015,11 +1068,26 @@ export async function observeChange(task, readback, measure) {
     results.push(proof.local);
   } else {
     proof.outcomes = await measureTransfers(proof.contract,proof.surface.groups,measure,results);
+    if (proof.surface.retained)
+      proof.kept=await replayRetained(retainedChecks(proof.surface.retained,proof.contract),measure,results);
   }
   const verdict = compareObservations(results);
   if (verdict.status==="UNVERIFIED") return gap("verify observations or obtain a public counterexample");
   if (verdict.status==="DIFFERENCE") return {...verdict,owner:t.owner};
   return {status:"OBSERVED",proof,productAccepted:false};
+}
+
+async function observe(query,expected,measure,results) {
+  const observed=await measure({...query});
+  const result={check:JSON.stringify(query),expected,actual:observed?.actual,evidence:observed?.evidence};
+  results.push(result);
+  return result;
+}
+
+async function replayRetained(keep,measure,results) {
+  const rows=[];
+  for (const {query,expected} of keep) rows.push(await observe(query,expected,measure,results));
+  return rows;
 }
 
 async function measureTransfers(contract,groups,measure,results) {
@@ -1030,11 +1098,7 @@ async function measureTransfers(contract,groups,measure,results) {
       const row = {producer,input,consumer,signal,source,given,control};
       const read = async (value,expected,substitute=false)=>{
         const args = {producer,input,consumer,signal,given:value,...(substitute ? {substitute:rule} : {})};
-        const observed = await measure({...args});
-        const check = JSON.stringify(args);
-        const result = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
-        results.push(result);
-        return result;
+        return observe(args,expected,measure,results);
       };
       const positive = await read(given,c.expected[consumer]);
       const negative = await read(control,c.absent[consumer]);
@@ -1070,9 +1134,10 @@ function compareObservations(results) {
 }
 
 // Only for a trusted host with a fresh public contract. No acceptance or execution grant.
-export async function observePublicExamples(contract,measure) {
+export async function observePublicExamples(contract,measure,keep=[]) {
   const results = [];
   const groups = contract.map(c=>({consumers:Object.keys(c.expected)}));
   await measureTransfers(contract,groups,measure,results);
+  await replayRetained(keep,measure,results);
   return {...compareObservations(results),checksRun:results.length,productAccepted:false};
 }

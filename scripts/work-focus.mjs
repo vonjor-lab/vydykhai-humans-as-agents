@@ -4,7 +4,7 @@ import {moduleBoundary} from "./module-access.mjs";
 import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
-import {workerConstraint,checkTransfers,caseRules,contractOutcomes,observePublicExamples} from "./task-continuity.mjs";
+import {workerConstraint,checkTransfers,caseRules,contractOutcomes,retainedChecks,observePublicExamples} from "./task-continuity.mjs";
 import {deriveMemoryRoute,onlyAccessGaps} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
@@ -39,7 +39,7 @@ export async function readScope(scope, directory=process.cwd(), boundary) {
   return Object.fromEntries(files);
 }
 
-export function focusWork({request,targets,entry,outcomes,contract,moduleAccess}, files, graph, before=files) {
+export function focusWork({request,targets,entry,outcomes,contract,retained,moduleAccess}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets,moduleAccess);
   const result = {executionAuthorized:false,productAccepted:false,impact};
@@ -51,10 +51,21 @@ export function focusWork({request,targets,entry,outcomes,contract,moduleAccess}
   if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"owner"} : consumers;
   if (outcomes!==undefined && (!Array.isArray(outcomes) || outcomes.some(o=>o?.edges!==undefined)))
     return hold("CHECK_RECEIVERS");
+  if (retained!==undefined && (contract===undefined || !safe(retained) || retained===contract ||
+      !Object.hasOwn(files,retained) || targets.includes(retained) || files[retained]!==before[retained]))
+    return hold("CHECK_RETAINED");
   if (contract!==undefined) {
     if (outcomes!==undefined || !safe(contract) || !Object.hasOwn(files,contract) ||
         targets.includes(contract) || files[contract]!==before[contract]) return hold("CHECK_RECEIVERS");
-    try { outcomes = contractOutcomes(JSON.parse(files[contract]),true); } catch { return hold("CHECK_RECEIVERS"); }
+    try {
+      const current=JSON.parse(files[contract]);
+      outcomes=contractOutcomes(current,true);
+      if (retained!==undefined) {
+        const keep=retainedChecks(JSON.parse(files[retained]),current);
+        if (!keep) return hold("CHECK_RETAINED");
+        if (keep.length) focus.keep=keep;
+      }
+    } catch { return hold("CHECK_RECEIVERS"); }
     if (!outcomes?.length || outcomes.some(o=>o.source!==contract || o.edges?.some(e=>e.source.split("#")[0]!==contract)))
       return hold("CHECK_RECEIVERS");
   }
@@ -112,13 +123,14 @@ export function focusWork({request,targets,entry,outcomes,contract,moduleAccess}
 export async function observeFocus(input,base,readCurrent,measure) {
   const gap = {status:"UNVERIFIED",productAccepted:false};
   const spec = structuredClone(input), original = structuredClone(base);
-  if (!spec?.contract || !original?.graph || !original.files || typeof measure!=="function" || typeof readCurrent!=="function" ||
-      !focusWork(spec,original.files,original.graph).focus?.transfers) return gap;
+  if (!spec?.contract || !original?.graph || !original.files || typeof measure!=="function" || typeof readCurrent!=="function") return gap;
+  const initial=focusWork(spec,original.files,original.graph).focus;
+  if (!initial?.transfers) return gap;
   const current = await readCurrent();
   if (current?.graph!==original.graph || !current.files ||
       !focusWork(spec,current.files,current.graph,original.files).focus?.transfers) return gap;
   const pin = hash(current.files);
-  const verdict = await observePublicExamples(JSON.parse(original.files[spec.contract]),measure);
+  const verdict = await observePublicExamples(JSON.parse(original.files[spec.contract]),measure,initial.keep);
   const fresh = await readCurrent();
   return fresh?.graph===original.graph && fresh.files && pin===hash(fresh.files) ? verdict : gap;
 }

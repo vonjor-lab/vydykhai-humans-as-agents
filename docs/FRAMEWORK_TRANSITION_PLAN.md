@@ -1,5 +1,16 @@
 # Framework Efficiency Transition
 
+## 2.3.4 · final comparison candidate
+
+Instrument and application change. Keep 57fe9f8b as the working reference. Earlier trials rejected the same prior state even though both advertised cases passed. The trial adapter started a new host assignment for each attempt and sent a generic retry in the existing model session. File size overstated the repeated input. A shorter live return alone cannot repair a missing example.
+
+- Use the existing contract from the accepted revision. The trusted adapter selects applicable public rows, confirms their source and supplies them on the ordinary or protected path. Unspecified prior behavior is outside the guarantee. No extra permanent store, preparer, model call or role. The managed core is 4,717 bytes versus 4,904 in the pilot patch.
+- With the same deliberately wrong draft and one attempt, A8 Final and the pilot patch passed two current public observations and stopped at independent verification without a public difference. The candidate added four retained observations and identified the wrong refusal before that check. All three withheld acceptance. In the separate repair fixture the new host checked all six again, then required the independent verdict on the repaired draft. This tests diagnosis, not first-pass model performance.
+- On the installed fixture the retained states added 336 bytes to a 1,443-byte focus. The direct fixture remained 45 bytes. The ten historical CLI probes matched A8 Final, the patch, 2.3.2 and 2.3.3. Re-encoding three prior briefs without changing their rules removed 571–896 bytes per first dispatch before adding new examples. No estimate of token savings follows from this.
+- Isolated updates from 2.3.0, 2.3.2 and 2.3.3, repeat updates and offline doctor passed. Explicit rollback to the patch and to 2.3.3 passed. Preserve profile and resource guards. At any approved cutover review active assignments, confirm actual transport and source coverage, reconcile permissions and verify adoption per participant.
+- Node 22.24 on Linux passed validation and the full local run with 1,740 passes, 350 skips and no failures after restoring the exact required role isolation instruction. Check platform-specific skips on macOS. No model trial or product update was performed.
+- Use [the final comparison](../tests/acceptance/FIRST-PASS.md) before considering adoption. Compare on the same adapter and public facts. Stop if the real assignment omits retained examples, the repair cannot be reproduced, or private evidence crosses the boundary.
+
 ## 2.3.3 · independent candidate
 
 Instrument and application change on the existing transfer contract. Keep 57fe9f8b as the control. The reported 2.3.2 trial accepted two of three tasks versus three for the patch and plain control. A single unsuccessful repair does not establish a cause.

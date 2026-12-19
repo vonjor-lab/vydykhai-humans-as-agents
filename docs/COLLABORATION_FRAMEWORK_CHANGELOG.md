@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.4 - Retained outcomes · unreleased
+
+Replay affected public examples from the accepted version alongside current changes. Resolve conflicts before dispatch. Send the task once. A failed private verdict without a public difference returns to the owner for reproduction. Confirm adoption with a real public baseline and a fresh independent consumer.
+
 ## 2.3.3 - Final first pass · unreleased
 
 Local candidate from 57fe9f8b. Keep the pilot profile guard. Pair new outcomes with retained controls before editing. Carry the first public divergence back to the same worker when its context is confirmed. Retain declared module checks, Guard dependencies and resource reconciliation. Test independently before adoption.

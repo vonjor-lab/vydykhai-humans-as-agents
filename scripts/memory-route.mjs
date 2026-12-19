@@ -534,7 +534,7 @@ function recall(content, request, {maxBytes = 65536, scope: explicitScope, curso
       ...(reuse.length ? {reuse} : {}), ...(preserve.length ? {preserve} : {}),
       binding: {request, scope:explicitScope ?? null, graphSha256:identity.graphSha256},
       required: [...new Set([...affected, ...composition, ...mappedModules, ...items.map(n => n.id)])].sort(),
-      check: "Trace public inputs to each receiver. Replay the example and nearest control without optional facts. Reuse the shared rule unless a case disproves it."
+      check: "Trace each receiver. Test the change and a prior state in context. Distinguish reading saved data from acting on it. Reuse shared rules."
     }} : {}),
     roots, anchors: anchors.filter(a => scope.has(a[0]) || provenance.has(a[0])).map(a => ({id:a[0], kind:a[1], name:a[2], scope:a[3], source:a[5]})),
     routes: [...edges].map(r => ({from:r[0], relation:r[1], to:r[2], qualification:r[3], source:r[4]})),
