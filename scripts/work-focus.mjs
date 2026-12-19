@@ -1,5 +1,6 @@
 // Read-only assistance for ordinary work. The original request stays intact.
 // Candidate checks, authority and acceptance belong to the existing owner.
+import {moduleBoundary} from "./module-access.mjs";
 import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
@@ -14,11 +15,12 @@ const source = /\.(?:[cm]?[jt]sx?|json|py)$/i;
 const safe = file=>named(file) && !/[\\:\0]/.test(file) &&
   file.split("/").every(p=>p && p!=="." && p!==".." && p!==".git" && p!=="node_modules");
 
-export async function readScope(scope, directory=process.cwd()) {
+export async function readScope(scope, directory=process.cwd(), boundary) {
   need(unique(scope),"SPECIFY_APPROVED_SOURCE_PATHS");
   const root = await realpath(directory), files = new Map();
   let bytes = 0;
   async function visit(name,explicit) {
+    boundary?.assertRead(name);
     need(safe(name),"INVALID_SCOPE");
     const file = path.join(root,name), stat = await lstat(file);
     need(!stat.isSymbolicLink() && await realpath(file)===file,"REVIEW_INDIRECT_SOURCE");
@@ -37,11 +39,12 @@ export async function readScope(scope, directory=process.cwd()) {
   return Object.fromEntries(files);
 }
 
-export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files) {
+export function focusWork({request,targets,entry,outcomes,contract,moduleAccess}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
-  const impact = inspectChange(before,files,targets);
+  const impact = inspectChange(before,files,targets,moduleAccess);
   const result = {executionAuthorized:false,productAccepted:false,impact};
   const hold = reason=>({...result,status:"HELD",reason});
+  if (impact.violation) return hold(impact.violation.reason);
   if (impact.outside.length) return hold("CHECK_OUTSIDE_CHANGES");
   const focus = {request,targets};
   const consumers = impact.affected.filter(f=>!targets.includes(f));
@@ -118,11 +121,15 @@ export async function observeFocus(input,base,readCurrent,measure) {
 
 // A lower bound on impact, independent of the graph and registry. Include
 // removed edges as well as added ones. Never execute project code here.
-export function inspectChange(before,after,targets) {
+export function inspectChange(before,after,targets,moduleAccess) {
+  const boundary = moduleBoundary(moduleAccess,targets);
+  let violation;
   need(unique(targets) && targets.every(safe),"RESTORE_TARGETS");
   const names = new Set([...Object.keys(before),...Object.keys(after)]);
   const changed = [...names].filter(f=>before[f]!==after[f]).sort();
   const outside = changed.filter(f=>!targets.includes(f));
+  // Reuse relative edges of unchanged files when no path appeared or disappeared.
+  const sameNames = before!==after && changed.every(f=>Object.hasOwn(before,f) && Object.hasOwn(after,f));
   const uses = new Map(), hints = new Map(), unresolved = new Set();
   const link=(map,from,to)=>{
     if (!map.has(from)) map.set(from,new Set());
@@ -134,6 +141,10 @@ export function inspectChange(before,after,targets) {
     const symbols = new Map();
     const code = Object.entries(files).filter(([file,body])=>{
       need(safe(file) && typeof body==="string","INVALID_SOURCE_SNAPSHOT");
+      if (boundary && files===after && !violation) {
+        const reason=boundary.check(file,body);
+        if (reason) violation={reason,file};
+      }
       return /\.(?:[cm]?[jt]sx?|py)$/.test(file);
     });
     const symbol=(file,id)=>(file.endsWith(".py")?"py:":"js:")+id;
@@ -153,6 +164,7 @@ export function inspectChange(before,after,targets) {
         }
         continue;
       }
+      if (sameNames && files===after && before[file]===body) continue;
       if (/\b(?:require|import)\s*\(\s*(?![\s'"])/.test(body)) unresolved.add(file);
       const imports = /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']([^"'\r\n]+)["']/g;
       for (const [,spec] of body.matchAll(imports)) {
@@ -184,6 +196,7 @@ export function inspectChange(before,after,targets) {
   for (const file of possible) for (const index of [uses,hints])
     for (const user of index.get(file) ?? []) possible.add(user);
   const review = [...possible].filter(f=>!touched.has(f)).sort();
-  const candidate = hash([...affected,...review].map(f=>[f,before[f]??null,after[f]??null]));
-  return {changed,outside,affected,unresolved:[...unresolved].sort(),candidate,...(review.length?{review}:{})};
+  const rows = [...affected,...review].map(f=>[f,before[f]??null,after[f]??null]);
+  const candidate = hash(boundary ? [moduleAccess,rows] : rows);
+  return {changed,outside,affected,...(violation?{violation}:{}),unresolved:[...unresolved].sort(),candidate,...(review.length?{review}:{})};
 }

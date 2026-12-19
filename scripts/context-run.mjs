@@ -4,7 +4,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { checkWorkerResponse, canonicalJson, sha256, compileExecutableBrief, checkPreparedContext } from "./memory-brief.mjs";
-import { moduleAccessPolicy, moduleExampleIds } from "./module-access.mjs";
+import { moduleBoundary, moduleAccessPolicy, moduleExampleIds } from "./module-access.mjs";
 import { prepareAlignment } from "./context-alignment.mjs";
 import { checkProductNavigation, productReferenceIds } from "./context-navigation.mjs";
 import { guideTask, evaluateTaskDisposition, evaluateWorkRouting } from "./task-continuity.mjs";
@@ -248,9 +248,13 @@ export async function runContextTransition(request, services = {}) {
     };
     const readArtifactHash = async reference => artifactHash(reference, await bytes(reference.path));
     const task = await pinned(request.task);
-    const candidateIdentity = async () => {
+    const candidateIdentity = async boundary => {
       const files = [];
-      for (const f of [...task.candidateFiles].sort()) files.push({ path: f, sha256: sha256(await bytes(f)) });
+      for (const f of [...task.candidateFiles].sort()) {
+        const data = await bytes(f);
+        if (boundary) requireThat(!boundary.check(f,data.toString()),"MODULE_PATH_ESCAPE");
+        files.push({ path:f, sha256:sha256(data) });
+      }
       return { kind: "declared-files", workspace: root, files, sha256: hash({ workspace: root, files }) };
     };
     // Only the host can supply a live decision. A prepared command, a reply
@@ -718,7 +722,10 @@ export async function runContextTransition(request, services = {}) {
     }
     const oracle = await pinned(module.oracle);
     checkExampleOracle(oracle, requiredExamples, knownAssertions);
-    const before = await candidateIdentity();
+    let boundary;
+    try { boundary=moduleBoundary(module.access,task.candidateFiles); }
+    catch { throw new ContextError("MODULE_SINGLE_ROOT_REQUIRED"); }
+    const before = await candidateIdentity(boundary);
     const checkExecution = async () => {
       if (!once) return;
       let proof;

@@ -1,5 +1,11 @@
 # Framework Efficiency Transition
 
+## 2.3.2 · isolated candidate
+
+Base 57fe9f8b. Implementation and adoption of existing boundaries. Retain the pilot sender guard. Reuse the owner inventory at affected closure and prove packaging separately from behavior. No live adoption. Compare on the [frozen trial](../tests/acceptance/FINAL-MODULES.md) before considering any rollout.
+
+Local evidence on Linux, Node 22.24.0. Validation passed. The complete run reported 1,734 passes, 350 skipped and zero failures under a child reaper with umask 022. All ten historical focus responses matched both 2b495232 and 57fe9f8b. In a disposable copy update from the real patch, repeat, refusal of unapproved downgrade and explicit rollback passed. The clean packaging adapter was exercised for single-file Node releases with Bubblewrap. Native macOS activation, provider inventory, real model profiles and end-to-end economics remain unproven.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction

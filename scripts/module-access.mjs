@@ -58,3 +58,36 @@ export function moduleAccessPolicy(access, target, candidateFiles) {
   candidateFiles.forEach(assertMutation);
   return { assertRead, assertMutation, immutable, contracts, targetIntent: modules.find(m => m.id === target).intent };
 }
+
+// Fast negative check on already approved bytes. A clean scan never certifies packaging.
+export function moduleBoundary(access, targets) {
+  if (access === undefined) return;
+  need(Array.isArray(access?.modules),"MODULE_ACCESS_INVALID");
+  const owner = access.modules.find(m=>m?.intent!=="consume");
+  const policy = moduleAccessPolicy(access,owner?.id,targets);
+  const roots = access.modules.filter(m=>m.intent!=="consume").map(m=>{
+    need(m.privatePaths.length===1,"MODULE_SINGLE_ROOT_REQUIRED");
+    return m.privatePaths[0];
+  });
+  const locate = file=>roots.find(root=>within(file,root));
+  need(targets.every(f=>locate(f) || (policy.contracts.includes(f) && f.endsWith(".md"))), "MODULE_SINGLE_ROOT_REQUIRED");
+  return {assertRead: policy.assertRead, check(file, body) {
+    const root = locate(file);
+    if (!root || !/\.[cm]?[jt]sx?$/i.test(file)) return;
+    // Ignore comments and quoted examples. Computed paths and bare packages
+    // require the real resolver in the isolated build.
+    const literals = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*|new\s+URL\s*\(\s*)(["'`])([^"'\n`]+)\1/g;
+    for (const [,,raw] of body.matchAll(literals)) {
+      if (!raw || raw.includes("${")) continue;
+      const spec=raw.split(/[?#]/,1)[0];
+      if (/^(?:file:|[\\/]|[a-z]:[\\/])/i.test(spec)) return "MODULE_PATH_ESCAPE";
+      if (!spec.startsWith(".")) continue;
+      const to=path.posix.join(path.posix.dirname(file),spec.replaceAll("\\","/"));
+      // A legacy single-file composition may bind an exact, pinned public sibling.
+      // Folder packages always use named dependencies.
+      if (file===root && /^\.\/[^/\\]+$/.test(spec) &&
+          access.modules.some(m=>m.release?.artifact.path===to)) continue;
+      if (!within(to,root)) return "MODULE_PATH_ESCAPE";
+    }
+  }};
+}

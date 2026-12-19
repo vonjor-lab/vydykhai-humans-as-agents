@@ -20,7 +20,7 @@ Example addition to the package (hashes are generated from actual files, not the
         "id": "aggregate",
         "intent": "create",
         "contractFiles": ["docs/aggregate-public.md"],
-        "privatePaths": ["src/aggregate", "tests/aggregate"],
+        "privatePaths": ["src/aggregate"],
         "release": null
       },
       {
@@ -60,7 +60,10 @@ Receipts report `REVIEW_BOUND`, `UNCHANGED_BOUNDARIES_DECLARED` or `LEGACY_UNCHE
 
 - `module.publicBoundary` names a change/create entry owning the task outcome. Integrating existing modules changes/creates consumer wiring, not the consumed module.
 - `retainedExampleIds` preserves historical regression cases. Only the validated target with `intent: create` may have none, and it must supply nonempty `newExampleIds` backed by oracle cases and classified source assertions. Change and legacy packets still require retained cases; an unrelated creation entry does not waive them. The builder checks coverage before planning/confirmation; the runner rechecks it and acceptance requires actual observations. Do not relabel an existing module as new or invent history to satisfy the packet.
-- Each entry selects its intent, public contract files and owned implementation roots/files from the reviewed map. Paths are normalized workspace-relative paths, not glob patterns. Different module ownership roots cannot overlap. A consumed service with no local implementation may have empty privatePaths; do not invent local source paths.
+- Use one normalized workspace-relative implementation root per editable module. Keep public contract references in the existing map. Roots cannot overlap. A consumed service can have empty privatePaths.
+- Pass the same reviewed `moduleAccess` to `work --focus` and the trusted host’s `runChange`. The current snapshot is checked for direct JS/TS path escapes, including removed dependencies when still present in other files. Resolve aliases, generated code, resource reads and opaque references with the actual isolated build. Missing declarations give no boundary proof. Legacy single-file verification can bind a pinned public sibling. Rebrief split implementations before verification.
+- At packaging the owner builds with only owned sources, clean tooling and pinned public dependencies. Run a trusted independent consumer against only the result and those dependencies. Bind both to the actual accepted bytes. Unsupported isolation leaves packaging unproven. Reuse only on identical inputs, toolchain, artifact, consumer and contract.
+- For single-file Node releases on Linux with Bubblewrap use `verifyModulePackage({moduleAccess,files,build,consumer,releases})` from `scripts/module-package.mjs` on an isolated owner host. Supply an approved clean map of workspace paths to bytes, the build script path (emit ESM on stdout), independent check code importing `./release.mjs` (throw on failure), and public ESM bytes keyed by consumed package id. Compare the returned artifact digest with the intended release and verify connection evidence independently. The probe covers exercised behavior only.
 - Every declared Candidate file and implementation file belongs to a change/create entry, either its private paths or its contract files. Consumed code, public contracts, artifacts and connection receipts are immutable for this task.
 - Every selected contract is in `module.contractFiles` and has a task-wide navigation reference. The preparer cannot choose coverage solely from the files it happened to find.
 - Consumption requires a fixed artifact and a pinned independent connection receipt. Both are relevant immutable `dependencies`. The owner reviews their actual applicability, accepted status and scope; nonempty hashes do not prove semantic adequacy.

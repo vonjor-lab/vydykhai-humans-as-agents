@@ -379,3 +379,34 @@ test("accepted public transfer survives a real process restart without a supplie
   assert.equal(wrong.accepted,false);
   assert.equal(wrong.workers,0);
 });
+
+const accessFor = root=>({schema:"context.module-access.v1",modules:[
+  {id:"rule",intent:"change",contractFiles:["rule.md"],privatePaths:[root],release:null}
+]});
+test("focus checks new paths without following them, preserves internal imports and permits repair",()=>{
+  const file="a/src/main.ts", spec={request,targets:[file],moduleAccess:accessFor("a")};
+  const valid={[file]:"// import '../../old'\nexport * from '../ok.js'", "a/ok.ts":"export const ok=true"};
+  for (const code of ["import '../../old'","export * from '../../b/lib'","require('/old')",
+    "import('file:///old')","new URL('../../image',import.meta.url)"]) {
+    const bad={...valid,[file]:code};
+    const result=focusWork(spec,bad,undefined,valid);
+    assert.equal(result.reason,"MODULE_PATH_ESCAPE",code);
+    assert.equal(result.impact.violation.file,file);
+    assert.equal(focusWork(spec,valid,undefined,bad).status,"FOCUS");
+  }
+  spec.moduleAccess.modules[0].privatePaths.push("old");
+  assert.throws(()=>focusWork(spec,valid),/SINGLE_ROOT/);
+});
+test("a draft cannot consume a sibling even when its edit is allowed",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  job.moduleAccess=accessFor("rule.ts");
+  services.worker=async(_,send)=>{
+    await send({op:"edit",file:"rule.ts",before:"old",after:"import './private'"});
+    return usage;
+  };
+  let called=false;
+  services.measure=async()=>{ called=true; };
+  const result=await host.runChange(job,services);
+  assert.equal(result.reason,"MODULE_PATH_ESCAPE");
+  assert.equal(called,false);
+});

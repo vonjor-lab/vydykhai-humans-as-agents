@@ -15,7 +15,7 @@ Create a contract only for a durable module or capability with its own behavior,
 
 Graph anchor / canonical module identity: <ENT id; stable id across environments>
 Serves: <linked capabilities and OUTCOME/JOURNEY anchors>
-Implementation / canonical source: <authoritative code paths/packages/services; no environment-specific algorithm forks>
+Implementation / canonical source: <one root with code, assets, migrations, tests and build recipe>
 Accepted revision: <commit/artifact/schema/version>
 Last verified: <date / revision / conditions / evidence>
 Owner / release responsibility / decision gate: <durable accountable owner or owned gap; owning issue/board, visible entry even in an external project, and linked current assignment; executor is not necessarily owner>

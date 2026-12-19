@@ -24,7 +24,7 @@ const baseFiles = ["vydykhai.json", "LICENSE.md", "NOTICE.md"];
 // unreadable. Selected APIs still validate their schema and required capabilities.
 const bootstrapFiles=[...baseFiles,"scripts/control-runtime.mjs","scripts/control-service.mjs",
   "scripts/control-host.mjs","scripts/control-worker-run.mjs"];
-const allowed = name => baseFiles.includes(name) || /^scripts\/[a-z][a-z0-9-]*\.mjs$/.test(name);
+const allowed = name => baseFiles.includes(name) || /^vendor\/ws\/(?:LICENSE|index\.js|package\.json|wrapper\.mjs|lib\/[a-z-]+\.js)$/.test(name) || /^scripts\/[a-z][a-z0-9-]*\.mjs$/.test(name);
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 async function directoryAt(directory, privateOnly = false) {
   const info = await lstat(directory);
@@ -45,7 +45,13 @@ async function sourceSnapshot(sourceRoot) {
   const root = await directoryAt(sourceRoot);
   const manifest = JSON.parse(await bytesAt(root, "vydykhai.json"));
   need(Array.isArray(manifest.managedPaths) && /^\d+\.\d+\.\d+$/.test(manifest.version), "CONTROL_RUNTIME_SOURCE_INVALID");
-  const paths = [...new Set([...baseFiles, ...additional,
+  const vendor = "vendor/ws";
+  need(manifest.managedPaths.includes(vendor), "CONTROL_RUNTIME_VENDOR_REQUIRED");
+  const lib = path.join(root,vendor,"lib");
+  await directoryAt(lib);
+  const dependency = ["LICENSE","index.js","package.json","wrapper.mjs",
+    ...(await readdir(lib)).map(file=>"lib/"+file)].map(file=>vendor+"/"+file);
+  const paths = [...new Set([...baseFiles, ...additional, ...dependency,
     ...manifest.managedPaths.filter(p => typeof p === "string" && p.startsWith("scripts/"))])].sort();
   const files = {}, contents = new Map();
   for (const name of paths) {
@@ -76,11 +82,14 @@ export async function verifyControlRuntime(packageRoot, expectedDigest) {
   const names = Object.keys(description.files ?? {});
   need(names.length <= 100 && bootstrapFiles.every(name => names.includes(name)) &&
     names.every(name => allowed(name) && digest(description.files[name])), "CONTROL_RUNTIME_CONTENTS_INVALID");
-  const actual = (await readdir(root)).filter(name => name !== "runtime.json" && name !== "scripts").sort();
-  need(canonicalJson(actual) === canonicalJson(baseFiles.slice().sort()), "CONTROL_RUNTIME_UNDECLARED_FILES");
-  const scriptNames = (await readdir(path.join(root, "scripts"))).map(name => `scripts/${name}`).sort();
-  need(canonicalJson(scriptNames) === canonicalJson(names.filter(name => name.startsWith("scripts/")).sort()),
-    "CONTROL_RUNTIME_UNDECLARED_FILES");
+  // Check directories too. Older pinned packages may have no vendor tree.
+  const expected = new Set(["runtime.json", ...names]);
+  for (const name of names)
+    for (let dir=path.dirname(name); dir!=="."; dir=path.dirname(dir)) expected.add(dir);
+  const actual = await readdir(root,{recursive:true,withFileTypes:true});
+  need(actual.length===expected.size && actual.every(entry=>
+    expected.has(path.relative(root,path.join(entry.parentPath,entry.name)))), "CONTROL_RUNTIME_UNDECLARED_FILES");
+  need(!actual.some(entry=>entry.isSymbolicLink()), "CONTROL_RUNTIME_FILE_UNSAFE");
   for (const name of names) {
     need(sha256(await bytesAt(root, name)) === description.files[name], "CONTROL_RUNTIME_FILE_MISMATCH");
   }
@@ -99,7 +108,7 @@ export async function stageControlRuntime({sourceRoot, directory, workspace, exp
   const staging = path.join(destination, `.staging-${randomUUID()}`);
   await mkdir(staging, {mode: 0o700});
   try {
-    await mkdir(path.join(staging, "scripts"), {mode: 0o700});
+    for (const dir of ["scripts","vendor/ws/lib"]) await mkdir(path.join(staging,dir), {recursive:true,mode:0o700});
     for (const [name, bytes] of snapshot.contents) await save(path.join(staging, name), bytes);
     await save(path.join(staging, "runtime.json"), canonicalJson(snapshot.description) + "\n");
     await verifyControlRuntime(staging, expectedDigest);

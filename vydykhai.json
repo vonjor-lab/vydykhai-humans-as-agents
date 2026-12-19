@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "vydykhai",
-  "version": "2.3.0",
+  "version": "2.3.2",
   "distributionStatus": "LOCAL_RELEASE_CANDIDATE",
   "creator": {
     "name": "Alexander Rozhnov",
@@ -571,6 +571,7 @@
     "scripts/context-navigation.mjs",
     "scripts/context-alignment.mjs",
     "scripts/module-access.mjs",
+    "scripts/module-package.mjs",
     "scripts/context-cost.mjs",
     "scripts/adoption-plan.mjs",
     "scripts/adoption-step.mjs",

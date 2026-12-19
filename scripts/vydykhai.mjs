@@ -748,6 +748,46 @@ function countRefs(refs) {
   return counts;
 }
 
+// For an isolated writer at a resource boundary. List other checkouts by
+// identity only. Never open their files or treat cached refs as remote proof.
+export async function observeGitResources(workspace, base) {
+  if (!path.isAbsolute(workspace) || typeof base!=="string" || !shaPattern.test(base))
+    throw failure("INVALID_WORKSPACE");
+  const cwd = await realpath(workspace);
+  const read = async (...args)=>{
+    const {output,errors}=await branchGit(cwd,["-c","core.fsmonitor=false","-c","core.untrackedCache=false",...args]);
+    if (errors || output.includes("\ufffd")) throw failure("INCOMPLETE_GIT_LISTING");
+    return output;
+  };
+  if ((await read("rev-parse","--show-toplevel")).trimEnd()!==cwd) throw failure("INVALID_WORKSPACE");
+  const head = await read("rev-parse","--verify","HEAD");
+  const inventory = Object.create(null);
+  for (const {name,sha} of parseRefs(await read("for-each-ref",refFormat,"refs/heads/")))
+    inventory["local-ref:"+name] = sha;
+  const trees = await read("worktree","list","--porcelain","-z");
+  for (const record of trees.split("\0\0").filter(Boolean)) {
+    const [where,...fields] = record.split("\0");
+    if (!where.startsWith("worktree ")) throw failure("INVALID_GIT_OUTPUT");
+    inventory["worktree:"+where.slice(9)] = fields.find(x=>x.startsWith("branch ")) ??
+      fields.find(x=>x.startsWith("HEAD ")) ?? "bare";
+  }
+
+  const diff = (await read("diff","--raw","--no-abbrev","-z","--no-renames","--no-ext-diff",
+    "--no-textconv",base,head.trim(),"--")).split("\0");
+  if (diff.pop()!=="" || diff.length%2) throw failure("INVALID_GIT_OUTPUT");
+  for (let i=0;i<diff.length;i+=2) inventory["output:git/"+diff[i+1]] = diff[i];
+
+  // Names and status only. A dirty path never proves safe retirement.
+  const status = await read("status","--porcelain=v1","-z","--untracked-files=all","--ignored=matching",
+    "--ignore-submodules=none","--no-renames");
+  for (const row of status.split("\0").filter(Boolean)) {
+    if (!/^[ MTADU?!]{2} .+$/s.test(row)) throw failure("INVALID_GIT_OUTPUT");
+    inventory["temp:git/"+row.slice(3)] = row.slice(0,2).trim();
+  }
+  if (head!==await read("rev-parse","--verify","HEAD")) throw failure("GIT_SOURCE_CHANGED");
+  return inventory;
+}
+
 export async function observeBranchBase(cwd, selector = null) {
   const run = (args, allowed) => branchGit(cwd, args, allowed);
   const result = {
@@ -1889,12 +1929,14 @@ function resourceReturnIssue(current, source, leases, closingWork, commitments, 
       !concreteLine(scope.evidence) || !Array.isArray(scope.rows) || scope.rows.length > 128)
     return "current owner's affected-resource observation required";
   if (markedMerge && scope.phase !== "merge") return "merge requires post-merge observations";
-  if (!Object.hasOwn(checkpoint ?? {}, "resources") && scope.phase === "unaffected" && !scope.rows.length &&
+  if (!Object.hasOwn(checkpoint ?? {}, "resources") && !Object.hasOwn(scope,"inventory") && scope.phase === "unaffected" && !scope.rows.length &&
       concreteLine(scope.priorEvidence)) return null;
   const inventory = compareResourceInventory(checkpoint, scope);
   if (inventory.status === "NOT_COMPARED" || inventory.status === "SCOPE_DIFFERS")
     return "resource observations do not cover the scope enrolled in the original lease";
   if (scope.phase === "unaffected") return null;
+  if ((markedMerge || closingWork.length) && (!plan.baseline || inventory.status !== "MATCHED_IN_SCOPE"))
+    return "reconcile the affected owner's before and after inventories";
   let rows;
   try { rows = JSON.parse(source.fields["Artifact disposition"]); } catch {}
   if (!Array.isArray(rows) || rows.length !== scope.rows.length) return "resource disposition does not cover the observed set";
@@ -3686,11 +3728,13 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     if (rest.length!==1) throw Error("work --focus takes JSON on stdin");
     const {focusWork,readScope} = await import("./work-focus.mjs");
     const input = await dispatchInput();
-    const files = await readScope(input.scope ?? input.targets);
+    const boundary = input.moduleAccess===undefined ? undefined :
+      (await import("./module-access.mjs")).moduleBoundary(input.moduleAccess,input.targets);
+    const files = await readScope(input.scope ?? input.targets,process.cwd(),boundary);
     const graph = input.graph ? (await readMemoryGraph(input.graph)).text : undefined;
     if (graph && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
       throw Error("MEMORY_GRAPH_INVALID");
-    const before = input.base ? await readScope(input.scope ?? input.targets,input.base) : files;
+    const before = input.base ? await readScope(input.scope ?? input.targets,input.base,boundary) : files;
     const result = focusWork(input,files,graph,before);
     console.log(JSON.stringify(result));
     if (result.status==="HELD") process.exitCode = 2;

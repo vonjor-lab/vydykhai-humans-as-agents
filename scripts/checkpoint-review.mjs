@@ -5,13 +5,26 @@ const concrete = value => typeof value === "string" && !!value.trim() && value.t
   !/[\r\n|]/.test(value) && !/<[^>]*>/.test(value) && value.toLowerCase() !== "none";
 const activeStates = new Set(["PREPARED", "STARTED", "WORKING"]);
 const knownStates = new Set([...activeStates, "WAITING", "RETURNED", "CLOSED", "OUTCOME_UNKNOWN"]);
+const resourceId = id => concrete(id) &&
+  /^(?:local-ref|remote-ref|worktree|archive|output|temp|runtime|monitor|context|pr):\S/.test(id);
+
+// Owner listings include unchanged neighbours. Bind the initial listing once,
+// then account for the difference, including names omitted from both reports.
+export function resourceBaseline(listing) {
+  if (!listing || typeof listing !== "object" || Array.isArray(listing)) return;
+  const ids = Object.keys(listing).sort();
+  if (ids.every(id=>resourceId(id) && concrete(listing[id])))
+    return digest(ids.map(id=>[id,listing[id]]));
+}
+
 export function validResourceScope(plan) {
+  if (Object.hasOwn(plan ?? {}, "baseline") &&
+      (typeof plan.baseline !== "string" || !/^[a-f0-9]{64}$/.test(plan.baseline))) return false;
   if (!plan || !Array.isArray(plan.ids) || plan.ids.length > 128 || new Set(plan.ids).size !== plan.ids.length) return false;
   if (plan.phase === "unaffected") return plan.ids.length === 0;
   if (plan.phase === "merge" && !["local-ref:","remote-ref:","worktree:"].every(prefix =>
     plan.ids.some(id => typeof id === "string" && id.startsWith(prefix)))) return false;
-  return ["merge","run","handoff"].includes(plan.phase) && plan.ids.length > 0 && plan.ids.every(id =>
-    concrete(id) && /^(?:local-ref|remote-ref|worktree|archive|output|temp|runtime|monitor|context|pr):\S/.test(id));
+  return ["merge","run","handoff"].includes(plan.phase) && plan.ids.length > 0 && plan.ids.every(resourceId);
 }
 
 // Compare the two existing exports. Matching names do not prove that the owner enumerated every store.
@@ -25,6 +38,16 @@ export function compareResourceInventory(checkpoint, observation) {
   const unexpected = rows.filter(r => !expected.has(r.id)).map(r => r.id);
   const unobserved = plan.ids.filter(id => !observed.has(id));
   const unknown = rows.filter(r => r.state === "unknown").map(r => r.id);
+  if (plan.baseline || Object.hasOwn(observation,"inventory")) {
+    const {before,after} = observation.inventory ?? {};
+    if (!plan.baseline || resourceBaseline(before)!==plan.baseline || !resourceBaseline(after))
+      return {status:"NOT_COMPARED"};
+    for (const id of new Set([...Object.keys(before),...Object.keys(after)])) {
+      if (before[id]!==after[id] && !expected.has(id) && !observed.has(id)) unexpected.push(id);
+    }
+    for (const {id,state} of rows)
+      if (state!=="unknown" && (state==="present")!==Object.hasOwn(after,id)) unknown.push(id);
+  }
   const status = unexpected.length || unobserved.length ? "SCOPE_DIFFERS" : unknown.length ? "UNKNOWN_STATE" : "MATCHED_IN_SCOPE";
   return {status, unexpected, unobserved, unknown};
 }

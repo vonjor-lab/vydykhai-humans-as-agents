@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.2 - Final · unreleased
+
+Local candidate from the patched pilot. Keep its profile guard. Check one implementation root and public dependencies at the existing boundary. Compare affected resource changes against the original owner inventory before closing. Rehearse on an isolated copy only.
+
 ## 2.3.0 - 2026-12-15
 
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.
