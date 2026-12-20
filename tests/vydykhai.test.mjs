@@ -501,9 +501,9 @@ test("current manifest preserves updater compatibility fields", async () => {
   assert.match(core, /EXECUTION_STALLED/);
   assert.match(core, /The boundary is the owned result/);
   assert.match(core, /UNOWNED_PROJECT_WORK/);
-  const agentsCore = await readFile(path.join(root, "docs/AGENTS_CORE.md"), "utf8");
-  assert.match(agentsCore, /active orchestrator's own clean cwd/);
-  assert.match(agentsCore, /ACTUAL_CONTEXT_COHERENCE/);
+  const events = await readFile(path.join(root, "docs/workflows/events.md"), "utf8");
+  assert.match(events, /active orchestrator's own clean cwd/);
+  assert.match(events, /ACTUAL_CONTEXT_COHERENCE/);
   const projectState = await readFile(path.join(root, "docs/workflows/project-state-template.md"), "utf8");
   assert.match(projectState, /Shared Sync:/);
   assert.match(projectState, /Project activation:/);
@@ -656,7 +656,7 @@ test("acceptance contract separates local repair, readiness delivery and approva
 
 test("update and return entrypoints retain the focused worker as execution owner", async () => {
   const workflow = await readFile(path.join(root, "docs/workflows/framework-orchestrator.md"), "utf8");
-  const core = await readFile(path.join(root, "docs/AGENTS_CORE.md"), "utf8");
+  const core = await readFile(path.join(root, "docs/workflows/events.md"), "utf8");
   const readme = await readFile(path.join(root, "README.md"), "utf8");
   const returnStep = workflow.split("\n").find(line => line.startsWith("- Return event:"));
   assert.match(returnStep, /read the owning task's marked Return Sync/);

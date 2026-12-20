@@ -1241,7 +1241,8 @@ test("A7 local work skips recall and holds when its real boundary changes",async
   const p = await run();
   assert.equal(p.status,"PROPOSED",p.reason);
   const brief = briefTask({...task,assignment:p.assignment},p.readback).brief;
-  assert.deepEqual(Object.keys(brief),["purpose","source","deliver","check","local"]);
+  assert.deepEqual(Object.keys(brief),["purpose","source","deliver","check","targets","local"]);
+  assert.deepEqual(brief.targets,["label.mjs"]);
   assert.deepEqual(brief.local,{check:"label",expected:"shown"});
   const {proof,accept} = finishChange(task,p);
   assert.ok(accept());

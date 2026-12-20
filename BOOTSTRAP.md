@@ -27,7 +27,7 @@ For a published release use the verified release asset or trusted release channe
 4. Run the canonical installer and read back `node scripts/vydykhai.mjs doctor` in the actual target. Reuse setup's local measurements; the setup owner fills missing [resource coverage](docs/workflows/framework-activation.md#resource-coverage) through existing authorized environment owners, not a questionnaire for the user.
 5. Do not use `--force` when managed files were changed locally. Reconcile them explicitly or request approval.
 6. Preserve the managed `docs/VYDYKHAI_NOTICE.md`, creator/license metadata, and required notice. They cover the imported framework kit, not the target project's own code, license, or content.
-7. If the environment does not read `AGENTS.md` or `.agents/skills` natively, create one thin project-local adapter in its supported instruction format. Point it to the canonical files; do not copy their rules.
+7. If the environment does not read `AGENTS.md` or `.agents/skills` natively, create one thin project-local adapter in its supported instruction format. Point it to the canonical files. Verify the active workspace actually loads the managed block once and can resolve the event index and skills. Check existing native instructions for shadowing or duplicate imports. Keep unknown coverage explicit. Never copy rules or assume matching hook semantics.
 8. Review the complete diff. Keep project rules outside the managed `AGENTS.md` block and reject secrets, transcripts, customer data, private links, or product internals in universal files.
 9. Commit and open a setup change or PR when repository-host access exists. Follow the target repository's merge policy; do not merge merely because bootstrap was requested.
 

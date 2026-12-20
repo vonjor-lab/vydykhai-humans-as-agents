@@ -32,7 +32,7 @@ test("denial handling retains work and approval without alternate-channel disclo
 
 test("launch, work, acceptance, updates and control share the same return contract", async () => {
   for (const name of [
-    "docs/AGENTS_CORE.md", "docs/FRAMEWORK.md", "docs/FRAMEWORK_RU.md",
+    "docs/workflows/events.md", "docs/FRAMEWORK.md", "docs/FRAMEWORK_RU.md",
     "docs/workflows/project-launch.md", "docs/workflows/start-work.md",
     "docs/workflows/accept-work.md", "docs/workflows/framework-orchestrator.md",
     "docs/workflows/framework-activation.md", "docs/workflows/project-guard.md",

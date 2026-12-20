@@ -2,7 +2,7 @@
 
 These environment-neutral workflows are conditional references for the repo-scoped skills under `.agents/skills`. The managed `AGENTS.md` supplies shared rules. `docs/FRAMEWORK.md` is the human overview and a reference when framework meaning is unresolved; skills route to the relevant event workflow. Optional adapter metadata does not change skill behavior.
 
-Use the core's Event Routes to select only the current procedure. This index is not a startup checklist; current-contract continuation reuses its valid brief and checkpoint.
+Use [events](events.md) to locate a missing procedure. Continue a current contract with its valid brief and checkpoint.
 
 ## Human Interface
 

@@ -8,7 +8,7 @@ test("dispatch release has one qualified delivery or bounded wait contract", () 
   assert.match(workflow, /wait timeout means no terminal event, not worker failure/);
   assert.match(workflow, /reuse existing handles and saved cursors/);
   assert.doesNotMatch(workflow, /Do not keep the manager busy waiting/);
-  for (const p of ["docs/AGENTS_CORE.md", ".agents/skills/framework-orchestrator/SKILL.md"])
+  for (const p of ["docs/workflows/events.md", ".agents/skills/framework-orchestrator/SKILL.md"])
     assert.match(read(p), /terminal-delivery-before-turn-release/);
 });
 test("recovery retains authority, human attention, evidence and honest limits", () => {

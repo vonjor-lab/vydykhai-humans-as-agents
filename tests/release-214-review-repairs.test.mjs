@@ -13,5 +13,5 @@ test("review findings: dispatch and memory integration cannot bypass scoped rout
   assert.ok(text.includes("After the launch receipt, apply production-continuation.md#terminal-delivery-before-turn-release"));
   assert.ok(!text.includes("For existing-project adoption or a proven miss,"));
   assert.ok(text.includes("Local misses instead use memory-recall.md#memory-understanding-escalation"));
-  assert.ok(read("docs/AGENTS_CORE.md").includes("Actual migration/rotation retains human-confirmed cutover"));
+  assert.ok(read("docs/workflows/events.md").includes("Actual migration/rotation retains human-confirmed cutover"));
 });

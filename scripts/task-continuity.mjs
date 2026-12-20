@@ -982,6 +982,8 @@ export function briefTask(task, readback, route) {
   const {operation,purpose,source,deliver,basis,obligation,check,correction,difference,impact} = s;
   const brief = {operation, purpose, source, obligation, ...(basis !== source ? {basis} : {}),
     deliver, ...(difference ? {difference} : {check}), ...(correction ? {correction} : {})};
+  // The bounded tools have no directory listing. Use the same verified paths they accept.
+  if (task.assignment.surface) brief.targets = [...readback.surface.files];
   if (task.assignment.surface && !impact && operation === "implement" &&
       basis === source && !correction && !difference) {
     delete brief.operation;

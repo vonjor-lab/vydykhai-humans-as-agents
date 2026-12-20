@@ -81,6 +81,39 @@ async function fixture(t) {
   return {host,job,services,usage};
 }
 
+test("a fresh worker finds its file solely from the authorized message",async t=>{
+  const {host,job,services,usage}=await fixture(t);
+  const target="src/choice-"+process.pid+".ts";
+  job.sources={[target]:"old","unrelated.ts":"private"};
+  job.observation.registry.files=[target];
+  services.worker=async(brief,send)=>{
+    const message=workerMessage(brief,request);
+    assert.ok(!message.includes("unrelated.ts"));
+    const {targets:[file]}=JSON.parse(message.slice(request.length+1));
+    const {text:before}=await send({op:"read",file});
+    await send({op:"edit",file,before,after:"right"});
+    return usage;
+  };
+  services.measure=async(q,{files})=>({actual:files[target],evidence:"fresh"});
+  const result=await host.runChange(job,services);
+  assert.ok(result.productAccepted,result.reason);
+  assert.deepEqual(result.files,{[target]:"right"});
+  assert.equal(result.task.attempts.length,1);
+});
+
+test("protected targets count towards the existing cap and never arrive in part",async t=>{
+  const {host,job,services}=await fixture(t);
+  const files=Array.from({length:32},(_,i)=>i+"-"+"x".repeat(128)+".ts");
+  job.sources=Object.fromEntries(files.map(f=>[f,"old"]));
+  job.observation.registry.files=files;
+  let launched=false;
+  services.worker=async()=>{launched=true;};
+  const result=await host.runChange(job,services);
+  assert.equal(launched,false);
+  assert.equal(result.status,"HELD");
+  assert.equal(result.next,"SELECT_OBLIGATION");
+});
+
 test("A8 one host call repairs a fresh draft after a public failure and charges both turns",async t=>{
   const {host,job,services} = await fixture(t);
   const result = await host.runChange(job,services);
@@ -616,6 +649,7 @@ test("A single request carries prior checks, repairs the actual failure and requ
   assert.equal(first.split(request).length,2);
   assert.throws(()=>workerMessage({purpose:request},"other"),/CHECK_WORKER_REQUEST/);
   const packet=JSON.parse(first.slice(request.length+1));
+  assert.deepEqual(packet.targets,["rule.ts"]);
   assert.equal(packet.keep.length,4);
   assert.equal(JSON.parse(again.difference.check).signal,"reopen");
   assert.equal(again.difference.expected,"readable");

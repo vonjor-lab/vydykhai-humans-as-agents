@@ -84,7 +84,7 @@ test("dispatch selection reaches entrypoint, call parameters and current evidenc
   assert.match(entry, /At every dispatch or material resume/);
   assert.match(entry, /derive the call parameters from that choice/);
   assert.match(entry, /focused Discovery and Lab/);
-  for (const path of ["docs/AGENTS_CORE.md", "docs/workflows/start-work.md",
+  for (const path of ["docs/workflows/events.md", "docs/workflows/start-work.md",
     "docs/workflows/task-context-handoff-template.md"])
     assert.match(await source(path), /context-routing.md#execution-context-at-a-safe-boundary/);
   const route = (await source("docs/workflows/context-routing.md"))
@@ -104,7 +104,7 @@ test("dispatch selection reaches entrypoint, call parameters and current evidenc
 });
 
 test("controlled policy is reachable through ordinary managed events, not only maintainer design", async () => {
-  for (const file of ["docs/AGENTS_CORE.md", "docs/workflows/framework-orchestrator.md",
+  for (const file of ["docs/AGENTS_CORE.md", "docs/workflows/events.md", "docs/workflows/framework-orchestrator.md",
     "docs/workflows/start-work.md", "docs/workflows/accept-work.md", "docs/workflows/framework-activation.md"])
     assert.match(await source(file), /independent-control\.md/);
   const policy = await source("docs/workflows/independent-control.md");
@@ -122,7 +122,7 @@ test("controlled policy is reachable through ordinary managed events, not only m
 });
 
 test("structural route: authorized continuation omits global reread and repeated approval", async () => {
-  const core = await source("docs/AGENTS_CORE.md");
+  const core = await source("docs/workflows/events.md");
   const entry = await source(".agents/skills/framework-orchestrator/SKILL.md");
   const shaping = await source("docs/workflows/start-work.md");
   assert.match(core, /Read managed rules once in `AGENTS\.md`, not again in `docs\/AGENTS_CORE\.md`/);
@@ -266,7 +266,7 @@ test("weekly review retains budget, renewal and continuation without another ser
     "Guard remains liveness-only", "not closed-module source", "A clean result stays quiet",
     "replace the same obligation", "no extra timer", "human's choice"]) assert.ok(cycle.includes(phrase), phrase);
   assert.match(await source("docs/workflows/project-state-template.md"), /Work hygiene:.*quota\/window identity/);
-  for (const file of ["docs/AGENTS_CORE.md", "docs/workflows/framework-orchestrator.md", "docs/workflows/project-state-template.md"]) {
+  for (const file of ["docs/workflows/events.md", "docs/workflows/framework-orchestrator.md", "docs/workflows/project-state-template.md"]) {
     assert.match(await source(file), /start-work\.md#weekly-architecture-review/);
   }
 });

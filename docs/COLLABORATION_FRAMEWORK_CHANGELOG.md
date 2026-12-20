@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.5 - Native execution · unreleased
+
+Keep authority, module boundaries, verification and the profile guard in one portable entry. Route event details on demand. Include verified file targets in bounded worker assignments. At adoption verify actual instruction loading, ordinary continuation, protected tools, Return and participant readback. Keep prior controls until an independent comparison.
+
 ## 2.3.4 - Retained outcomes · unreleased
 
 Replay affected public examples from the accepted version alongside current changes. Resolve conflicts before dispatch. Send the task once. A failed private verdict without a public difference returns to the owner for reproduction. Confirm adoption with a real public baseline and a fresh independent consumer.

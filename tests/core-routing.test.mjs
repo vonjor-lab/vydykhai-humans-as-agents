@@ -7,20 +7,33 @@ const core = await source("docs/AGENTS_CORE.md");
 const manifest = JSON.parse(await source("vydykhai.json"));
 const managed = file => manifest.managedPaths.some(root => file === root || file.startsWith(root + "/"));
 
-// Structural regression only: these checks cannot prove that a model follows a route.
-test("always-loaded core has a reviewed size budget and a conditional event router", () => {
-  assert.ok(core.trim().split(/\s+/u).length <= 1800, "review meaning and event ownership before growing the core");
-  for (const heading of ["Purpose And Authority", "Context And Module Boundaries",
-    "Ownership And Continuation", "Proof And Retention", "Event Routes"]) {
-    assert.ok(core.includes("### " + heading), heading);
+const routes = await source("docs/workflows/events.md");
+
+// Bound both discovery and a fallback host reading the full event index.
+test("one installed entry reaches the event rules without forcing a second read", async () => {
+  assert.ok(managed("docs/workflows/events.md"));
+  assert.match(core, /Only for the matching event use `docs\/workflows\/events.md`/);
+  assert.ok(Buffer.byteLength(core) <= 2048);
+  const skills = ["project-launch","start-work","framework-orchestrator","accept-work","daily-alignment"];
+  let bytes = Buffer.byteLength(core);
+  for (const name of skills) {
+    const skill = await source(".agents/skills/"+name+"/SKILL.md");
+    const description = skill.match(/^description: (.+)$/m)[1];
+    bytes += Buffer.byteLength(description);
+    assert.ok((core+routes).includes("$"+name));
   }
-  assert.match(core, /router, not a checklist/);
-  assert.match(core, /not a routine prerequisite/);
-  assert.match(core, /ordinary continuation reuses current evidence/);
+  assert.ok(bytes <= 2700);
+  assert.ok(bytes + Buffer.byteLength(routes) < 6000);
+  for (const event of ["Dispatch or material resume","Return","Delivery","Failure","Gap or cleanup","Review","Rotation","Update","Renewal"]) {
+    assert.ok(routes.includes("**"+event+"**"));
+    assert.ok(core.toLowerCase().includes(event.split(" ")[0].toLowerCase()),event);
+  }
+  assert.match(routes, /not a routine prerequisite/);
+  assert.match(routes, /ordinary continuation reuses current evidence/);
 });
 
 test("core procedures and anchors resolve inside the installed kit", async () => {
-  const references = [...new Set([...core.matchAll(/`(docs\/[^\s`]+\.md(?:#[a-z-]+)?)`/g)].map(match => match[1]))];
+  const references = [...new Set([...(core+"\n"+routes).matchAll(/`(docs\/[^\s`]+\.md(?:#[a-z-]+)?)`/g)].map(match => match[1]))];
   assert.ok(references.length > 0, "core must route to installed procedures");
   for (const reference of references) {
     const [file, anchor] = reference.split("#");
@@ -36,35 +49,36 @@ test("core procedures and anchors resolve inside the installed kit", async () =>
 
 test("smaller core retains authority, accepted work, module isolation and honest proof", () => {
   for (const rule of [
-    /source precedence within host permissions/,
-    /Direct human control persists until returned/,
-    /explicit pause stays paused/,
-    /owner and return condition/,
-    /Accepted Baseline, Candidate and next action/,
-    /Consume fixed accepted releases through public contracts and obligations, including cheap preparation/,
-    /Agree new\/changed boundaries with the human/,
-    /finite tests do not prove all inputs/,
-    /transition cost from repeated use/,
+    /Within host permissions follow the latest explicit human decision, approved brief\/DOD, verified project evidence, plan, then inference/,
+    /Human control persists until returned/, /Pauses, denials, secrets and approval limits stand/,
+    /Ask only for an unresolved decision/, /Accepted Baseline, Candidate and next action/,
+    /One root per module/, /Agree new or changed boundaries with the human/, /only fixed public releases/,
+    /trace changed and removed links both ways/, /prior success under its original conditions and refusals/,
+    /Check the exact result and registrations independently/, /Preserve unknown or shared work/,
+    /Respect manual model and effort/, /Restore both after one temporary turn/, /--prepare-send/,
+    /Keep independent review and protected gates/,
   ]) assert.match(core, rule);
-  assert.match(core, /do not claim arbitrary native reads\/edits are sandboxed/);
-  assert.match(core, /Ask one scoped question only when that decision is unresolved/);
+  for (const rule of [/finite tests do not prove all inputs/, /owner and return condition/,
+    /transition cost from repeated use/, /Native tools need separate confinement/, /public boundaries during preparation/])
+    assert.match(routes, rule);
 });
 
-test("continuation and Return keep ownership without inviting repeated global preparation", () => {
+test("continuation and Return preserve ownership", () => {
+  assert.match(core,/Continue approved work directly/);
+  assert.match(core,/Repeat plans, retrieval, approval or State updates only on material change/);
+  assert.match(core,/Never replay uncertain effects/);
   for (const rule of [
-    /Do not repeat global retrieval, preparation, readiness checks, approval or State publication without a material change/,
-    /first safe action after approval and continue/,
     /failed internal test or acknowledgment is not completion/,
-    /one single accepted notification owner, never parallel Guard delivery/,
+    /single accepted notification owner, never parallel Guard delivery/,
     /does not rewrite producer evidence/,
     /uncertain external outcome is `OUTCOME_UNKNOWN`/,
     /reconcile exact durable\/provider evidence before replay/,
     /unchanged waits create no model call or user message/,
-  ]) assert.match(core, rule);
+  ]) assert.match(routes, rule);
 });
 
 test("cold events retain due maintenance, actual adoption and quiet limited-observation handling", () => {
-  const routes = core.split("### Event Routes")[1];
+  assert.match(core,/first active use after 24 hours/);
   for (const rule of [
     /every unfinished worker at safe boundaries/,
     /paused work without resuming it/,
@@ -72,7 +86,6 @@ test("cold events retain due maintenance, actual adoption and quiet limited-obse
     /All code mapped and modular architecture confirmed are separate YES\/NO decisions/,
     /Each NO retains an owned proposal\/plan and concrete safe checkpoint/,
     /Partial mapping is not full coverage/,
-    /first active use after 24 hours/,
     /after confirmed allowance renewal within the agreed budget/,
     /checkpoint-review-without-runtime-observation/,
     /Compaction alone is not automatic rotation/,

@@ -1,6 +1,6 @@
 ---
 name: framework-orchestrator
-description: Operate the organization-only control context for shaping, routing, dispatch, material coordination changes, supervision, parent acceptance, health, or rotation. Do not use for task-local implementation, debugging, routine progress, or an ordinary continue inside a current active contract.
+description: Coordinate project scope, dispatch, health and parent acceptance. Do not use for task-local implementation or routine continuation.
 ---
 
 # Framework Orchestrator

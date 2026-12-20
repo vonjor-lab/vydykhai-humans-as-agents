@@ -50,7 +50,7 @@ test("substantive failure routes to causal reframe before correction, not every 
     "not a changed approach", "not another analysis round"])
     assert.ok(section.includes(phrase), phrase);
   for (const file of ["docs/workflows/framework-orchestrator.md", "docs/workflows/module-delivery.md",
-    "docs/AGENTS_CORE.md"])
+    "docs/workflows/events.md"])
     assert.match(await read(file), /reframe-after-failure/);
 });
 
