@@ -6,6 +6,7 @@ import {resolve,relative,sep} from "node:path";
 import {section,tableRows} from "./artifact-markdown.mjs";
 import {adoptionDigest,roleReference} from "./adoption-plan.mjs";
 import {focusWork} from "./work-focus.mjs";
+import {memoryHealth,reviewPage} from "./memory-review.mjs";
 import {auditMemory,deriveMemoryRoute} from "./memory-route.mjs";
 
 const hash=x=>createHash("sha256").update(typeof x==="string"?x:JSON.stringify(x)).digest("hex");
@@ -340,7 +341,12 @@ export function assessTransition(plan, input, receipt, {graph, audit, integrity,
   if (lease) return next(lease.status==="PREPARED" ? "START_OWNER" : "REUSE_OWNER",keys);
   if (r.status!=="ACCEPTED" || r.dependentDispatch!=="READY") return next(r.action==="REUSE_ACCEPTED" ?
     "REVIEW_LIMITS" : r.action,keys);
+  const health=memoryHealth(graph);
+  if (health.status!=="PROBES_MATCH") return repair("REVIEW_MEMORY_BRANCH",{...keys,findings:health.findings});
   if (!reviewed) return next("INDEPENDENT_REVIEW",keys);
+  if (proof.inventory?.rows!==reviewPage(graph).total || !ref(proof.inventory.evidence))
+    return next("REVIEW_MEMORY_INVENTORY",keys);
+  keys.inventoryReviewed=true;
   const use = t.use;
   if (use?.key!==reviewKey || use.kind!=="REAL" || !refs(use,["work","application","verification","continuation"]) ||
       new Set([use.application,use.verification,use.continuation]).size!==3 || !Number.isSafeInteger(use.elapsedMs) || use.elapsedMs<=0 ||
@@ -368,15 +374,15 @@ export async function verifyAdoptionUse(decision, transition, readEvent) {
   if (decision?.status!=="DECLARED_COMPLETE" || !/^[a-f0-9]{64}$/.test(decision.binding) ||
       typeof readEvent!=="function") return wait;
   const {review:r,use:u}=transition||{};
-  if(!r || !u || r.author===r.reader || adoptionDigest({proof:r,use:u})!==decision.claims)return wait;
+  if(!r?.inventory?.evidence || !u || r.author===r.reader || adoptionDigest({proof:r,use:u})!==decision.claims)return wait;
   const observed=new Set();
-  const refs=[r.forward,r.reverse,r.neighbour,u.application,u.verification,u.continuation];
+  const refs=[r.forward,r.reverse,r.neighbour,u.application,u.verification,u.continuation,r.inventory.evidence];
   if(new Set(refs).size!==refs.length)return wait;
   let attempt;
-  for (const [i,kind] of ["forward","reverse","neighbour","application","verification","continuation"].entries()) {
+  for (const [i,kind] of ["forward","reverse","neighbour","application","verification","continuation","inventory"].entries()) {
     let event;
     try{event=await readEvent(refs[i],decision.binding);}catch{return wait;}
-    if(!event || event.id!==refs[i] || event.kind!==kind || event.binding!==decision.binding ||
+    if(!event || (kind==="inventory" && event.rows!==r.inventory.rows) || event.id!==refs[i] || event.kind!==kind || event.binding!==decision.binding ||
        event.work!==u.work || !roleReference(event.attempt) || (attempt && attempt!==event.attempt) ||
        event.actor!==(i===3?r.author:i===5?event.owner:r.reader) || !roleReference(event.actor) ||
        event.source!=="LIVE" || !roleReference(event.readback) || observed.has(event.readback) ||

@@ -108,13 +108,15 @@ function obligationPage(packet, request, scope, cursor, limit) {
   }
 }
 
-// One parse per audit. The snapshot never leaves this call or survives a write.
-function parseSnapshot(content) {
+// One parse per review. Keep this local to a single immutable revision.
+export function parseSnapshot(content) {
   const anchors = rows(content, headings[0], /^ID$/i);
   const routes = rows(content, headings[1], /^From$/i);
   const nodes = parseNodes(content);
   const pending = rows(content, headings[4], /^Event$/i);
-  return {anchors,routes,nodes,pending};
+  const snapshot={anchors,routes,nodes,pending};
+  snapshot.impact=request=>recall(content,request,{impact:true},snapshot);
+  return snapshot;
 }
 
 export function deriveMemoryRoute(content, request, options = {}) {
@@ -222,6 +224,19 @@ function recall(content, request, {maxBytes = 65536, scope: explicitScope, curso
     [...termsOf(inferred[0][2])].filter(w => terms.has(w)).length) ? candidate.anchor : null;
   if (described && isolated) matched.length = 0;
   if (described && !matched.includes(described)) matched.push(described);
+  // An author's explicit symptom can locate a rule when entity search fails.
+  // Demand a whole phrase. A shared phrase is a question, never a union of tasks.
+  if (!explicitRoots && !matched.length) {
+    const rules=active.filter(n=>n.status==="ACTIVE" && ["DECISION","INVARIANT","REQUIREMENT"].includes(n.type) &&
+      (n.fields.get("Recall when")??"").split(";").some(raw=>{
+        const phrase=normalize(raw);
+        return termsOf(phrase).size>=2 && matches(query,phrase);
+      }));
+    const ids=[...new Set(rules.flatMap(n=>n.about))];
+    if (ids.length>1) return {...base,...identity,status:"NEEDS_DISCOVERY",reason:"AMBIGUOUS_RULE_TRIGGER",
+      roots:[],gaps:["Confirm the affected public boundary."]};
+    if (ids.length===1 && anchorById.has(ids[0])) matched.push(anchorById.get(ids[0]));
+  }
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
     // Rank navigation only. Shared words never authorize a guessed boundary.

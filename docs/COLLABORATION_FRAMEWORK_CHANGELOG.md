@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.7 - Memory · unreleased
+
+Independent candidate from Final Patch 57fe9f8b. Recover applicable rules from ordinary phrases, replay live retrieval probes, inspect every record at first adoption and refine a failed branch in a private draft. Keep the existing graph, explicit publication authority and local path. No product migration or release.
+
 ## 2.3.0 - 2026-12-15
 
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.

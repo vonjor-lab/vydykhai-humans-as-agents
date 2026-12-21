@@ -81,6 +81,8 @@ Every material task return, meeting decision, correction, detour, recall request
 
 Coverage is current only when fresh actors can reconstruct executable meaning from ordinary language and carry it through a task. Start a Candidate with cheap unhinted real-task probes before any broad evaluation; a miss blocks promotion and becomes the targeted regression. Keep exactly one current active-work probe, one immediate-next probe, one cross-domain consumer probe, and the latest proven miss. Replace them as work changes and retain older receipts as linked evidence.
 
+For [memory review](memory-recall.md#memory-review) write an independent executable expectation in column three, e.g. `check MEM-RATE !ENT-OTHER`. Require a MEM id, prefix a forbidden neighbour with ! and include every expected transfer as `ENT-QUOTE>ENT-DATA>ENT-DOWNSTREAM` for CROSS_DOMAIN. Include the pointer MEM id when a protected stop is expected. Access remains separately gated. Keep behavior and evidence in the following columns. Legacy prose needs binding. In Recall when use short literal user phrases separated by semicolons. A unique active rule can supply a missing anchor. Ambiguity requires discovery.
+
 | Slot | Raw trigger | Expected route and executable action or gate | Observed brief / application evidence | Result / checked | Regression source |
 | --- | --- | --- | --- | --- | --- |
 | CURRENT | <ordinary language for current work> | <vertical route plus Apply / Avoid / Verify or BLOCKED> | <brief and task evidence> | <PASS / MISS / date> | <source> |

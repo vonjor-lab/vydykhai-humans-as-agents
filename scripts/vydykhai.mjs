@@ -67,7 +67,7 @@ function usage() {
 
 Usage:
   node scripts/vydykhai.mjs install <target-repo> [--force] [--approve-transition <from-version>:<to-version>] [--receipt <transition-export.json>]
-  node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--accepted-base <commit-id|refs/...>] [--receipt <transition-export.json>] [--input <resource-exports.json>] [--json]
+  node scripts/vydykhai.mjs doctor [target-repo] [--offline] [--graph <graph> [--mode review [--cursor <next>]]] [--accepted-base <commit-id|refs/...>] [--receipt <transition-export.json>] [--input <resource-exports.json>] [--json]
   node scripts/vydykhai.mjs action-receipt --input <resume-receipt.json>
   node scripts/vydykhai.mjs action-receipt --worker-spawn [--receipt <accepted-launch.json>] [--activity <host-evidence.json>]   (format: --worker-spawn --help)
   node scripts/vydykhai.mjs action-receipt --visible-chat-args   (format authorized visible chat call from stdin; --help)
@@ -95,8 +95,8 @@ Usage:
   node scripts/vydykhai.mjs memory-storage plan --input <current-graph> --candidate <next-graph> --limit <number|unknown> --unit <utf8-bytes|unicode-points|utf16-units>
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
   node scripts/vydykhai.mjs action-receipt --input <task-disposition.json> [--brief] [--graph <current-graph>] [--receipt <independent-evidence.json>]
-  node scripts/vydykhai.mjs memory-recall --audit --graph <graph-or-storage-manifest>  # JSON checks on stdin
-  node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
+  node scripts/vydykhai.mjs memory-recall --audit --graph <graph-or-storage-manifest> [--candidate <new-private-file>]  # JSON checks on stdin
+  node scripts/vydykhai.mjs memory-recall [--map] [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-step [--stdin | --begin STATE WORK GRAPH SOURCE...]
@@ -180,11 +180,12 @@ function parseArgs(argv) {
       i += 1;
       if (!flags.from) throw new Error("--from requires a framework repository path");
     } else if (
-      ["--state", "--graph", "--outbox", "--activity", "--accepted-incident", "--woken-incident", "--repair-incident", "--repair-attempts", "--expect-state-sha", "--expect-graph-sha", "--input", "--host", "--candidate", "--envelope", "--receipt", "--worker", "--mode", "--uncertain-incident", "--notice-at"].includes(
+      ["--cursor", "--state", "--graph", "--outbox", "--activity", "--accepted-incident", "--woken-incident", "--repair-incident", "--repair-attempts", "--expect-state-sha", "--expect-graph-sha", "--input", "--host", "--candidate", "--envelope", "--receipt", "--worker", "--mode", "--uncertain-incident", "--notice-at"].includes(
         value,
       )
     ) {
       const key = {
+        "--cursor": "cursor",
         "--state": "state",
         "--graph": "graph",
         "--outbox": "outbox",
@@ -696,6 +697,7 @@ function printAdoption(plan, details = false) {
   if (details) for (const requirement of plan.requirements) console.log(`- ${requirement.id}: ${requirement.action}`);
   else console.log(`Adoption requirements (retained): ${plan.requirements.map(r => r.id).join(", ")}`);
   console.log(plan.next);
+  console.log("First use or unreviewed upgrade: reconcile the complete memory inventory with the owner at the safe checkpoint (memory-recall.md#memory-review).");
   console.log("For route preparation in the installed root run node scripts/vydykhai.mjs adoption-step now. Continue with the same authorised owner and attempt. Full evidence only: adoption-plan --json. Installation is not activation.");
 }
 
@@ -966,6 +968,8 @@ function printDoctor(result, asJson) {
     console.log(JSON.stringify(result, null, 2));
     return;
   }
+  if (result.memoryHealth) console.log("Memory (separate from kit integrity): "+JSON.stringify(result.memoryHealth));
+  if (result.memoryReview) console.log(JSON.stringify(result.memoryReview));
   console.log(`Vydykhai ${result.installedVersion} (${result.mode})`);
   const acceptance = result.updateAcceptance.status;
   const next = acceptance === "INCOMPLETE" && result.ok ? "; on update, resume the existing adoption-plan: active owner reads guard-foreground for its current work and pending Return" : "";
@@ -3256,7 +3260,7 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
 async function controlCheck(
   statePath,
   graphPath,
-  { outboxPath = null, expectStateSha = null, expectGraphSha = null, stateContent = null } = {},
+  { outboxPath = null, expectStateSha = null, expectGraphSha = null, stateContent = null, mode } = {},
 ) {
   const manifest = await loadManifest(SCRIPT_ROOT);
   const state = stateContent ?? await readFile(statePath, "utf8");
@@ -3302,6 +3306,7 @@ async function controlCheck(
     memoryGraphTargetVersion: manifest.memoryPolicy.graphVersion,
     memoryMigrationRequired: actualMemoryGraphVersion !== manifest.memoryPolicy.graphVersion,
     memoryValidationScope: "structure-and-references-only",
+    ...(mode==="checkpoints" && !graphIssues.length ? {memoryHealth:(await import("./memory-review.mjs")).memoryHealth(graph)}:{}),
     memoryStorage: { ...storedGraph.storage, index: undefined },
     statePath,
     graphPath,
@@ -3435,6 +3440,7 @@ function printGuardCheck(result, asJson) {
     console.log(JSON.stringify(result, null, 2));
     return;
   }
+  if (result.memoryHealth) console.log("Memory checkpoint: "+JSON.stringify(result.memoryHealth));
   console.log(`Project Guard action: ${result.action}`);
   if (result.checkpointReview) {
     console.log(`Checkpoint coverage: ${result.checkpointReview.coverage}; not runtime activity, permission or task completion`);
@@ -3736,14 +3742,33 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   }
   if (command === "memory-recall") {
     const { memoryRecallCommand, auditMemory } = await import("./memory-route.mjs");
+    if (rest[0]==="--map") {
+      const {around}=await import("./memory-review.mjs");
+      const route=await memoryRecallCommand(["--impact",...rest.slice(1)],{
+        validateGraph:validateMemoryGraph,manifest:await loadManifest(SCRIPT_ROOT)});
+      const view=around(route);
+      console.log(JSON.stringify(view));
+      process.exitCode=view.status==="BLOCKED"?1:view.status==="NEEDS_DISCOVERY"?2:0;
+      return;
+    }
     if (rest[0]==="--audit") {
       let result={status:"BLOCKED",code:"INVALID_AUDIT_INPUT",admission:"NOT_GRANTED"};
       try {
-        if (rest.length===3 && rest[1]==="--graph") {
+        const draft=rest.length===5 && rest[3]==="--candidate" && rest[4];
+        if ((rest.length===3 || draft) && rest[1]==="--graph") {
           const content=(await readMemoryGraph(rest[2])).text;
-          const issues=validateMemoryGraph(content,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true});
-          if (issues.length) result.code="MEMORY_GRAPH_INVALID";
-          else result=auditMemory(content,await dispatchInput());
+          const manifest=await loadManifest(SCRIPT_ROOT);
+          const validate=text=>validateMemoryGraph(text,manifest,{inspectionOnly:true});
+          if (validate(content).length) result.code="MEMORY_GRAPH_INVALID";
+          else if (draft) {
+            const {refineMemory}=await import("./memory-review.mjs");
+            const {candidate,...report}=refineMemory(content,await dispatchInput(),validate);
+            if (candidate) {
+              if (content!==(await readMemoryGraph(rest[2])).text) throw Error("STALE_GRAPH");
+              await writeFile(path.resolve(draft),candidate,{flag:"wx",mode:0o600});
+            }
+            result=report;
+          } else result=auditMemory(content,await dispatchInput());
         }
       } catch { /* Do not echo malformed JSON or private source paths. */ }
       console.log(JSON.stringify(result));
@@ -3791,6 +3816,9 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   }
 
   const { positionals, flags } = parseArgs(rest);
+  if (flags.cursor && (command!=="doctor" || flags.mode!=="review") ||
+      command==="doctor" && flags.mode && (!flags.graph || flags.mode!=="review"))
+    throw Error("Review requires doctor --graph <graph> --mode review [--cursor <next>]");
   if (flags.brief && (command !== "action-receipt" || !flags.input)) throw Error("--brief requires action-receipt --input");
   if(command==='guard-foreground'){
     if(positionals.length>1 || rest.some(s=>s.startsWith('--') && !['--state','--expect-work','--receipt'].includes(s)))throw Error('invalid guard-foreground option');
@@ -3810,7 +3838,7 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   if (flags.worker && command !== "adoption-plan") throw new Error("--worker is only supported by adoption-plan");
   if (flags.acceptedBase !== null && command !== "doctor" && !(command === "adoption-plan" && flags.worker))
     throw new Error("--accepted-base requires doctor or adoption-plan --worker");
-  if ((flags.mode || flags.uncertainIncident || flags.noticeAt) && command !== "guard-check") throw new Error("checkpoint options are only supported by guard-check");
+  if (((flags.mode && command !== "doctor") || flags.uncertainIncident || flags.noticeAt) && command !== "guard-check") throw new Error("checkpoint options are only supported by guard-check");
 
   if (command === "install") {
     if (!positionals[0]) throw new Error(`install requires a target repository\n\n${usage()}`);
@@ -3830,6 +3858,14 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   if (command === "doctor") {
     const target = path.resolve(positionals[0] || process.cwd());
     const result = await checkInstalledWorkspace(target, flags, await workspaceEvidence(flags, false));
+    if (flags.graph) {
+      const {memoryHealth,reviewPage}=await import("./memory-review.mjs");
+      const graph=(await readMemoryGraph(path.resolve(flags.graph))).text;
+      const issues=validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true});
+      result.memoryHealth=issues.length ? {status:"RECONCILE_GRAPH",issues:issues.length} : memoryHealth(graph);
+      if (flags.mode==="review" && !issues.length) result.memoryReview=reviewPage(graph,flags.cursor);
+      if (result.memoryHealth.status!=="PROBES_MATCH" && !process.exitCode) process.exitCode=2;
+    }
     printDoctor(result, flags.json);
     return;
   }
@@ -3944,6 +3980,9 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
       graph = (await readMemoryGraph(path.resolve(flags.graph))).text;
       if (flags.expectGraphSha && flags.expectGraphSha!==sha256(graph)) throw Error("Transition graph changed");
       if (validateMemoryGraph(graph, manifest, {inspectionOnly:true}).length) throw Error("Invalid transition graph");
+      const {memoryHealth,reviewPage}=await import("./memory-review.mjs");
+      const {total,flagged}=reviewPage(graph);
+      plan.memoryReview={...memoryHealth(graph),total,flagged,action:"RECONCILE_UNREVIEWED_ROWS"};
     }
     if (flags.state) {
       const state = await readFile(path.resolve(flags.state),"utf8");
@@ -3974,6 +4013,11 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const {auditMemory} = await import("./memory-route.mjs");
     const {assessTransition,preparationStatus}=await import("./adoption-step.mjs");
     plan.transition = assessTransition(plan,input,receipt,{graph,integrity,stateSha256,audit:auditMemory});
+    if (plan.memoryReview) {
+      const m=plan.memoryReview;
+      if (m.status!=="PROBES_MATCH") m.action=m.status==="REVIEW_BRANCH"?"REVIEW_MEMORY_BRANCH":"BIND_EXPECTATIONS";
+      else if (plan.transition.inventoryReviewed) m.action="REVIEW_RECORDED";
+    }
     if (stateSha256) plan.transition.stateSha256=stateSha256;
     if (["READ_PROJECT_STATE","INVENTORY_ROUTES"].includes(plan.transition.action) ||
         plan.transition.reason==="REPAIR_ROUTES"){

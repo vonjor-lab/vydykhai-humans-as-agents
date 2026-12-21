@@ -1,5 +1,16 @@
 # Framework Efficiency Transition
 
+## Memory 2.3.7 · independent candidate from Final Patch
+
+The objective is that each completed task makes the project easier to understand for the next participant. Keep one v4 graph. Follow purpose vertically and public handoffs across branches. Correct the smallest shared rule justified by evidence. Keep the four rolling checks and use existing owners, Guard and adoption. Routine local work owes no extra command. See [the trial and finite comparison](../tests/acceptance/MEMORY.md).
+
+- This is a retrieval and repair experiment. The installation, authority, custody, model selection and explicit cutover contracts remain in effect. The installed doctor separates kit integrity from graph diagnostics. The owner supplies independent evidence of the first reconciliation and the trusted host verifies its inventory event. A native chat has no universal failure hook. An uncontrolled failure or an unscheduled review still requires the owner to apply the workflow.
+- In the disposable CLI example the original wording missed. The revised rule retained its ID, passed four probes, reached a fresh work focus and exposed a deliberately broken receiver in a separate snapshot. A saved result did not mask the fault. Pagination rejects changed snapshots. A structurally invalid graph needs repair before normal review. Reconciliation of meaning, inaccessible sources and observed behavior remains human or independently supervised work.
+- Local checks on Linux with Node 22.24.0 included validation, installation from Final Patch, reapplication, rejected unapproved downgrade, confirmed rollback, and all ten legacy focus responses byte-identical to A8 Final and Final Patch. The managed core and the measured text of local Codex debug prompt input each grew by 23 UTF-8 bytes over Final Patch. No model invocation, quota measurement or speed claim. These results qualify an isolated experiment only.
+- Adding 1, 10, 100 and 1,000 unrelated synthetic decisions kept the same quotation map at 495 JSON bytes. The parser still reads the graph. When the thousand decisions belonged to the queried branch, the live probe requested narrower discovery rather than dropping constraints. Reconsider an index only with measured real costs.
+- Final local run of `node --test tests/*.test.mjs` passed 1,734 checks, with 350 environment-dependent skips and zero failures. The demonstration and installed upgrade/rollback checks were run separately.
+- HOLD rollout. Compare ordinary Codex, Final Patch and this exact commit under the same limits. Require a new actor to use the repaired fact on a hidden paraphrase and preserve every accepted control. Account for the first inventory separately. Keep Final Patch if the result is inconclusive.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction
