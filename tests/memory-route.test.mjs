@@ -1198,7 +1198,7 @@ test("unrelated memory growth does not enlarge the linked worker brief",async()=
 import {prepareChange} from "../scripts/vydykhai.mjs";
 import {briefTask, evaluateTaskDisposition} from "../scripts/task-continuity.mjs";
 
-function change(n=1) {
+function change(n=1,extraNodes=[]) {
   const task = dispositionFixture();
   const {work,revision,candidate,authority,owner} = task;
   const identity = {work,revision,candidate,authority};
@@ -1215,7 +1215,7 @@ function change(n=1) {
   const contract = {producer:"ENT-QUOTE",input:"ENT-DATA",signal:"amount",source:"contract",given:"zero",
     control:"absent",condition:"Show every numeric value, including zero",expected:table(":0"),absent:table(":-")};
   const more = ids.slice(1);
-  const g = graph().replace("Declared anchors: 5","Declared anchors: "+(5+more.length))
+  const g = graph(extraNodes).replace("Declared anchors: 5","Declared anchors: "+(5+more.length))
     .replace("Declared routes: 4","Declared routes: "+(4+more.length))
     .replace("## Entity Routes",more.map(id=>"| "+id+" | MODULE | panel "+id+" | public | contract: public/panel.md; implementation: private/panel/ | checked |\n").join("")+"## Entity Routes")
     .replace("## Current Memory Nodes",more.map(id=>"| "+id+" | consumes | ENT-DATA | downstream | contract / revision-1 |\n").join("")+"## Current Memory Nodes")
@@ -1328,15 +1328,22 @@ test("A7 reuses accepted preparation across workers, refreshes only the changed 
 import {observeChange} from "../scripts/task-continuity.mjs";
 
 test("A7 finds a public counterexample, preserves the failed attempt and verifies repair at every receiver",async()=>{
-  const {task,contract,prepare,g} = change(3);
+  const rule=node("MEM-NULL","DECISION","ENT-DATA","Reject null at the receiver",{
+    Verify:"case:null after reading","Source / checked":"public.json#null"});
+  const {task,contract,prepare,g} = change(3,[rule]);
   task.budget.bounds = Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:1000,spent:10,next:100}]));
-  contract.edges = ["string-zero","null"].map(given=>({given,expected:contract.absent}));
+  contract.edges = [{given:"string-zero",expected:contract.absent},
+    {given:"null",expected:contract.absent,caseRef:"public.json#null"}];
   const p = await prepare();
   task.assignment = p.assignment;
   const measure = bad=>async({consumer,given})=>({actual:consumer+(given==="zero" || bad && given!=="absent" ? ":0" : ":-"),evidence:"public fixture"});
   const mismatch = await observeChange(task,p.readback,measure(true));
   assert.equal(mismatch.status,"DIFFERENCE");
   assert.match(mismatch.checks[0].check,/null/);
+  const hidden=await observeChange(task,p.readback,async({consumer,given})=>({
+    actual:consumer+(["zero","string-zero"].includes(given)?":0":":-"),evidence:"owner probe"}));
+  assert.equal(hidden.status,"UNVERIFIED");
+  assert.doesNotMatch(JSON.stringify(hidden),/owner probe|string-zero/);
   task.attempts.push({id:"one",outcome:"failed",hypothesis:"loose",evidence:"fixture",escalated:false,checks:mismatch.checks});
   task.next.check = mismatch.checks[0].check;
   const b = briefTask(task,p.readback,p.route);

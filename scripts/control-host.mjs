@@ -1186,9 +1186,9 @@ async function runChange(host,input,services,state,update) {
   if (!p.route && baseline.affected.some(f=>!targets.includes(f)))
     return stop("LOCAL_SCOPE_HAS_CONSUMERS",{impact:baseline});
   if (!targets.every(f=>typeof files[f]==="string")) return stop("MISSING_SOURCE");
-  let enrolled = false;
+  let enrolled = false, candidate=baseline.candidate;
   for (;;) {
-    if (await authorize(structuredClone(task),baseline.candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
+    if (await authorize(structuredClone(task),candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
     if (!enrolled) {
       await host.enrollAllowance(task,true);
       enrolled = true;
@@ -1281,6 +1281,7 @@ async function runChange(host,input,services,state,update) {
       }
       return {...verdict,task,files,impact,proof,reused:p.reused,published:false};
     }
+    candidate=impact.candidate;
     const diff = checks[0];
     if (task.review.required || task.attempts.length>=task.maxAttempts ||
         task.attempts.slice(0,-1).some(a=>a.checks?.some(c=>c.check===diff.check &&

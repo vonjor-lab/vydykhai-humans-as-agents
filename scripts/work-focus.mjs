@@ -3,7 +3,7 @@
 import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
-import {workerConstraint,checkTransfers,caseRules,contractOutcomes,observePublicExamples} from "./task-continuity.mjs";
+import {workerConstraint,checkTransfers,caseRules,contractOutcomes,retainedChecks,retainedSignals,observePublicExamples} from "./task-continuity.mjs";
 import {deriveMemoryRoute,onlyAccessGaps} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
@@ -37,7 +37,7 @@ export async function readScope(scope, directory=process.cwd()) {
   return Object.fromEntries(files);
 }
 
-export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files) {
+export function focusWork({request,targets,entry,outcomes,contract,retained}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
   const result = {executionAuthorized:false,productAccepted:false,impact};
@@ -48,11 +48,23 @@ export function focusWork({request,targets,entry,outcomes,contract}, files, grap
   if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"owner"} : consumers;
   if (outcomes!==undefined && (!Array.isArray(outcomes) || outcomes.some(o=>o?.edges!==undefined)))
     return hold("CHECK_RECEIVERS");
+  if (retained!==undefined && (contract===undefined || !safe(retained) || retained===contract ||
+      !Object.hasOwn(files,retained) || targets.includes(retained) || files[retained]!==before[retained]))
+    return hold("CHECK_RETAINED");
   if (contract!==undefined) {
     if (outcomes!==undefined || !safe(contract) || !Object.hasOwn(files,contract) ||
         targets.includes(contract) || files[contract]!==before[contract]) return hold("CHECK_RECEIVERS");
-    try { outcomes = contractOutcomes(JSON.parse(files[contract])); } catch { return hold("CHECK_RECEIVERS"); }
-    if (!outcomes?.some(o=>o.edges) || outcomes.some(o=>o.edges?.some(e=>e.source.split("#")[0]!==contract)))
+    try {
+      const current=JSON.parse(files[contract]);
+      outcomes=contractOutcomes(current);
+      if (retained!==undefined) {
+        const keep=retainedChecks(JSON.parse(files[retained]),current);
+        if (!keep) return hold("CHECK_RETAINED");
+        if (keep.length) focus.keepSignals=retainedSignals(keep);
+      }
+    } catch { return hold("CHECK_RECEIVERS"); }
+    if (!outcomes?.length || (retained===undefined && !outcomes.some(o=>o.edges)) ||
+        outcomes.some(o=>(retained!==undefined && o.source!==contract) || o.edges?.some(e=>e.source.split("#")[0]!==contract)))
       return hold("CHECK_RECEIVERS");
   }
   if (graph===undefined && (entry!==undefined || outcomes!==undefined)) return hold("RESTORE_GRAPH");
@@ -90,6 +102,7 @@ export function focusWork({request,targets,entry,outcomes,contract}, files, grap
       }
       if (route.items.some(item=>!named(item.scope))) return hold("RESTORE_CONDITION");
       focus.decisions = route.items.map(item=>({...workerConstraint(item),because:item.because}));
+      if (retained!==undefined) focus.transfers=outcomes.map(({edges,...pair})=>pair);
       if (contract!==undefined)
         focus.verifyAtReceiver = outcomes.flatMap(({producer,input,consumer,signal,edges})=>
           (edges??[]).map(({source,given,expected})=>({producer,input,consumer,signal,source,given,expected})));
@@ -111,7 +124,8 @@ export async function observeFocus(input,base,readCurrent,measure) {
   if (current?.graph!==original.graph || !current.files ||
       !focusWork(spec,current.files,current.graph,original.files).focus?.verifyAtReceiver) return gap;
   const pin = hash(current.files);
-  const verdict = await observePublicExamples(JSON.parse(original.files[spec.contract]),measure);
+  const verdict = await observePublicExamples(JSON.parse(original.files[spec.contract]),measure,
+    spec.retained===undefined ? undefined : JSON.parse(original.files[spec.retained]));
   const fresh = await readCurrent();
   return fresh?.graph===original.graph && fresh.files && pin===hash(fresh.files) ? verdict : gap;
 }

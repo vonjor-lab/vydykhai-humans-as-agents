@@ -42,6 +42,7 @@ function validExamples(c,consumers) {
 export function changeBinding(task, proof) {
   if (!validSurface(task,proof)) return;
   const {surface,contract} = proof;
+  if (surface.retained!==undefined && (!surface.groups.length || !retainedChecks(surface.retained,contract))) return;
   if (!surface.groups.length) {
     if (contract !== undefined || proof.request !== undefined || !text(surface.check) || !text(surface.expected)) return;
     return stamp(surface);
@@ -470,6 +471,40 @@ export function contractOutcomes(cases) {
   return rows;
 }
 
+// Both snapshots come from the owner. The given value includes the complete
+// setup. Conflicting promises or a vanished receiver require an owner decision.
+export function retainedChecks(previous,current) {
+  const prior=contractOutcomes(previous), now=contractOutcomes(current);
+  if (!prior || !now) return;
+  const routes=new Set(now.map(transferKey)), seen=new Map(), keep=[];
+  for (const cases of [current,previous]) for (const c of cases) {
+    const {producer,input,signal,source,given,control,rule}=c;
+    for (const [consumer,expected] of Object.entries(c.expected)) {
+      if (!routes.has(transferKey({producer,input,consumer})) ||
+          ![producer,input,consumer,signal,source,given,control,expected,c.absent[consumer]].every(text) ||
+          given===control || expected===c.absent[consumer]) return;
+      const examples=[{given,value:expected},{given:control,value:c.absent[consumer]},
+        ...(c.edges??[]).map(e=>({given:e.given,value:e.expected[consumer],ownerOnly:true}))];
+      if (rule) examples.push({given,substitute:rule,value:c.probe[consumer]});
+      for (const e of examples) {
+        const query={producer,input,consumer,signal,given:e.given,...(e.substitute ? {substitute:e.substitute} : {})};
+        const key=JSON.stringify(query);
+        if (seen.has(key)) {
+          if (seen.get(key)!==e.value) return;
+          continue;
+        }
+        seen.set(key,e.value);
+        if (cases===previous && previous!==current) keep.push({query,expected:e.value,ownerOnly:e.ownerOnly});
+      }
+    }
+  }
+  return keep;
+}
+
+export function retainedSignals(keep) {
+  return [...new Set(keep.map(r=>r.query.signal))];
+}
+
 export function caseRules(route) {
   return route.items.filter(n=>n.status==="ACTIVE" && ["DECISION","REQUIREMENT","INVARIANT"].includes(n.type) &&
     /^case:/i.test(n.verify));
@@ -622,6 +657,13 @@ export function evaluateTaskDisposition(v, reviewReadback, route) {
             rows[i].actual !== expected[consumer] || !text(rows[i].evidence)))
             return gap("replay public boundary cases at every receiver",[{producer,input,consumer}]);
         }
+      }
+      if (proof.surface?.retained) {
+        const keep=retainedChecks(proof.surface.retained,proof.contract);
+        if (!keep || !Array.isArray(proof.kept) || proof.kept.length!==keep.length ||
+            keep.some(({query,expected},i)=>proof.kept[i]?.check!==JSON.stringify(query) ||
+              proof.kept[i].expected!==expected || proof.kept[i].actual!==expected || !text(proof.kept[i].evidence)))
+          return gap("replay retained outcomes on the current draft");
       }
       const unverified = cases.filter(o=>{
         const row = seen.get(transferKey(o));
@@ -954,7 +996,13 @@ export function briefTask(task, readback, route) {
       constraints:items.map(workerConstraint),
       links:handoffs.map(({from,relation,to,qualification,source})=>[from,relation,to,qualification,source])});
   }
-  if (impact && task.assignment.surface) projectGroups(brief,readback);
+  if (impact && task.assignment.surface) {
+    projectGroups(brief,readback);
+    if (readback.surface.retained) {
+      const signals=retainedSignals(retainedChecks(readback.surface.retained,readback.contract));
+      if (signals.length) brief.keepSignals=signals;
+    }
+  }
   if (Buffer.byteLength(JSON.stringify(brief)) > 4096)
     return {status:"HELD", reason:"split this obligation without dropping a receiver or constraint",
       ownerNext:"SELECT_OBLIGATION", replayAuthorized:false, productAccepted:false};
@@ -1002,16 +1050,34 @@ export async function observeChange(task, readback, measure) {
   const results = [];
   if (!proof.surface.groups.length) {
     const {check,expected} = proof.surface;
-    const observed = await measure({check});
-    proof.local = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
+    proof.local = await observation({check},expected,measure);
     results.push(proof.local);
   } else {
     proof.outcomes = await measureTransfers(proof.contract,proof.surface.groups,measure,results);
+    if (proof.surface.retained)
+      proof.kept=await replayRetained(retainedChecks(proof.surface.retained,proof.contract),measure,results);
   }
   const verdict = compareObservations(results);
   if (verdict.status==="UNVERIFIED") return gap("restore missing public observations");
   if (verdict.status==="DIFFERENCE") return {...verdict,owner:t.owner};
   return {status:"OBSERVED",proof,productAccepted:false};
+}
+
+async function observation(query,expected,measure) {
+  const reading=await measure({...query});
+  const unknown=reading?.status==="UNVERIFIED" || /^not measured$/i.test(reading?.actual);
+  return {check:query.check??JSON.stringify(query),expected,
+    actual:unknown ? undefined : reading?.actual,evidence:reading?.evidence};
+}
+
+async function replayRetained(keep,measure,results) {
+  const start=results.length;
+  for (const {query,expected,ownerOnly} of keep) {
+    const result=await observation(query,expected,measure);
+    if (ownerOnly) result.ownerOnly=true;
+    results.push(result);
+  }
+  return results.slice(start);
 }
 
 async function measureTransfers(contract,groups,measure,results) {
@@ -1022,9 +1088,7 @@ async function measureTransfers(contract,groups,measure,results) {
       const row = {producer,input,consumer,signal,source,given,control};
       const read = async (value,expected,substitute=false)=>{
         const args = {producer,input,consumer,signal,given:value,...(substitute ? {substitute:rule} : {})};
-        const observed = await measure({...args});
-        const check = JSON.stringify(args);
-        const result = {check,expected,actual:observed?.actual,evidence:observed?.evidence};
+        const result=await observation(args,expected,measure);
         results.push(result);
         return result;
       };
@@ -1039,7 +1103,11 @@ async function measureTransfers(contract,groups,measure,results) {
       }
       if (c.edges) {
         row.edges = [];
-        for (const edge of c.edges) row.edges.push(await read(edge.given,edge.expected[consumer]));
+        for (const edge of c.edges) {
+          const result=await read(edge.given,edge.expected[consumer]);
+          if (edge.caseRef===undefined) result.ownerOnly=true;
+          row.edges.push(result);
+        }
       }
       outcomes.push(row);
     }
@@ -1050,16 +1118,19 @@ async function measureTransfers(contract,groups,measure,results) {
 function compareObservations(results) {
   if (!results.length || results.some(r=>![r.check,r.expected,r.actual,r.evidence].every(text)))
     return {status:"UNVERIFIED"};
-  const mismatch = results.filter(r=>r.actual!==r.expected)
-    .sort((a,b)=>Buffer.byteLength(a.check)-Buffer.byteLength(b.check))[0];
+  const mismatch=results.find(r=>!r.ownerOnly && r.actual!==r.expected);
   if (mismatch) return {status:"DIFFERENCE",checks:[mismatch]};
+  if (results.some(r=>r.actual!==r.expected)) return {status:"UNVERIFIED"};
   return {status:"OBSERVED"};
 }
 
 // Only for a trusted host with a fresh public contract. No acceptance or execution grant.
-export async function observePublicExamples(contract,measure) {
+export async function observePublicExamples(contract,measure,previous) {
   const results = [];
   const groups = contract.map(c=>({consumers:Object.keys(c.expected)}));
+  const keep=previous===undefined ? [] : retainedChecks(previous,contract);
+  if (!keep) return {status:"UNVERIFIED",productAccepted:false};
   await measureTransfers(contract,groups,measure,results);
+  if (keep.length) await replayRetained(keep,measure,results);
   return {...compareObservations(results),checksRun:results.length,productAccepted:false};
 }

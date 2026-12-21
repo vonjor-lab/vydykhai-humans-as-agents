@@ -379,3 +379,119 @@ test("accepted public transfer survives a real process restart without a supplie
   assert.equal(wrong.accepted,false);
   assert.equal(wrong.workers,0);
 });
+
+import {acceptChange} from "../scripts/vydykhai.mjs";
+import {retainedChecks} from "../scripts/task-continuity.mjs";
+function priorState() {
+  const {row,spec}=publicCase();
+  delete row.edges;
+  const table=value=>({"ENT-DOWNSTREAM":value});
+  const old={...row,source:"accepted.json",signal:"reopen",given:'{"id":7}',
+    expected:table("readable"),control:'{"id":0}',absent:table("invalid")};
+  const action={...old,signal:"apply",expected:table("ask")};
+  const retained=[old,action];
+  const files={"rule.ts":"old","public.json":JSON.stringify([row]),"accepted.json":JSON.stringify(retained)};
+  return {row,spec:{...spec,retained:"accepted.json",scope:Object.keys(files)},retained,files};
+}
+
+function receiver({signal,given,expected},mode) {
+  assert.equal(expected,undefined);
+  const reopened=JSON.parse(JSON.stringify(JSON.parse(given)));
+  const actual=signal==="scale" ? typeof reopened.scale==="number" ? String(reopened.scale) : "invalid"
+    : !reopened.id ? "invalid" : signal==="apply" ? "ask" : mode==="reject" ? "blocked" : "readable";
+  return {actual,evidence:"observed after reopening"};
+}
+
+async function retainedFixture(t) {
+  const ctx=await fixture(t),{job,services}=ctx;
+  const {row,retained,files}=priorState();
+  job.sources=files;
+  job.graph=graph();
+  const registry=job.observation.registry;
+  delete registry.check;
+  delete registry.expected;
+  registry.retained=retained;
+  registry.modules=[{id:row.producer,outputs:[{input:row.input,consumers:["ENT-DOWNSTREAM"],sources:[row.source]}]},
+    {id:"ENT-DOWNSTREAM",outputs:[]}];
+  Object.assign(job.observation,{request:"quotation",roots:[row.producer]});
+  services.discover=async()=>row;
+  services.measure=async(q,{files})=>receiver(q,files["rule.ts"]);
+  services.verify=async({impact})=>({registry,graph:job.graph,passed:true,checked:impact.affected,
+    candidate:impact.candidate,evidence:"current independent proof"});
+  return {...ctx,registry,row};
+}
+
+test("Direct D3 prior signals stay visible, earlier data and private probes stay on the host",async()=>{
+  const {spec,files,row,retained}=priorState(),memory=graph();
+  retained[0].edges=[{given:"owner probe",expected:{"ENT-DOWNSTREAM":"private"}}];
+  files[spec.retained]=JSON.stringify(retained);
+  const base={files,graph:memory}, current=structuredClone(base);
+  const {focus}=focusWork(spec,files,memory);
+  assert.deepEqual(focus.keepSignals,["reopen","apply"]);
+  assert.doesNotMatch(JSON.stringify(focus),/private|owner probe|readable/);
+  const read=()=>current;
+  const replay=mode=>observeFocus(spec,base,read,q=>q.given==="owner probe" ?
+    {actual:mode==="private"?"bad":"private",evidence:"check"}:receiver(q,mode));
+  assert.equal((await replay("reject")).checks[0].actual,"blocked");
+  assert.deepEqual(await replay("ok"),{status:"OBSERVED",checksRun:7,productAccepted:false});
+  assert.equal((await replay("private")).status,"UNVERIFIED");
+  current.files[spec.retained]+=" ";
+  assert.equal((await replay("ok")).status,"UNVERIFIED");
+  assert.deepEqual(retainedChecks([row],[row]),[]);
+  for (const retained of ["not-there",spec.contract,"../other","rule.ts"])
+    assert.equal(focusWork({...spec,retained},files,memory).status,"HELD");
+});
+
+test("Direct D3 verify the same candidate and require exact earlier observations on acceptance",async t=>{
+  const {host,job,services,usage}=await retainedFixture(t);
+  const candidates=[];
+  services.authorize=async(_,candidate,{stage})=>{
+    if (stage==="worker") candidates.push(candidate);
+    return true;
+  };
+  services.worker=async(brief,send)=>{
+    assert.deepEqual(brief.keepSignals,["reopen","apply"]);
+    if (brief.difference) assert.equal(JSON.parse(brief.difference.check).signal,"reopen");
+    await send({op:"edit",file:"rule.ts",before:brief.difference?"reject":"old",after:brief.difference?"ok":"reject"});
+    return usage;
+  };
+  const out=await host.runChange(job,services);
+  assert.ok(out.productAccepted,out.reason);
+  assert.equal(new Set(candidates).size,2);
+  assert.equal(out.proof.kept.length,4);
+  for (const change of [p=>p.kept.pop(),p=>p.kept.reverse(),p=>p.kept[0].actual="bad",
+    p=>p.kept[0].expected="bad",p=>delete p.surface.retained,p=>delete p.kept]) {
+    const proof=structuredClone(out.proof);
+    change(proof);
+    assert.equal(acceptChange(out.task,job.graph,proof).productAccepted,false);
+  }
+});
+
+test("Direct D3 unknown measurements, drift and conflicting promises hold without blind repairs",async t=>{
+  for (const which of ["changed","missing","stale","unknown","typed"]) {
+    const {host,job,services,usage,registry,row}=await retainedFixture(t);
+    if (which==="changed") registry.retained=[{...row,expected:{"ENT-DOWNSTREAM":"different"}}];
+    if (which==="missing") registry.retained[0].producer="ENT-OTHER";
+    let starts=0;
+    services.worker=async(brief,send)=>{
+      starts++;
+      await send({op:"edit",file:"rule.ts",before:"old",after:"preserve"});
+      return usage;
+    };
+    if (which==="typed") {
+      const read=services.measure;
+      services.measure=async(...args)=>({...await read(...args),status:"UNVERIFIED"});
+    }
+    if (which==="unknown") services.measure=()=>({actual:"not measured",evidence:"no measurement"});
+    const verify=services.verify;
+    services.verify=async args=>{
+      const v=structuredClone(await verify(args));
+      if (which==="stale") delete v.registry.retained;
+      return v;
+    };
+    const result=await host.runChange(job,services);
+    assert.equal(result.productAccepted,false,which);
+    assert.equal(starts,["changed","missing"].includes(which)?0:1,which);
+    if (which==="stale") assert.equal(result.reason,"RECHECK_REGISTRATIONS");
+  }
+});
