@@ -1635,3 +1635,39 @@ test("accepted preparation tied only to a registry filename must be rediscovered
   assert.notEqual((await run()).status,"PROPOSED");
   assert.equal((await run(()=>contract)).reused,0);
 });
+
+test("Direct D2 CLI keeps the whole impact index or explicitly holds, including at scale",async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"impact-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,"graph.md");
+  const read=(query="quotation",flags=["--impact","--summary"],exit=0)=>{
+    const run=spawnSync(process.execPath,["scripts/vydykhai.mjs","memory-recall",...flags,"--graph",file,"--request",query]);
+    assert.equal(run.status,exit,String(run.stdout)+String(run.stderr));
+    if (flags.includes("--summary")) assert.ok(run.stdout.length<=2048);
+    return JSON.parse(run.stdout);
+  };
+  let reference;
+  for (const count of [1,10,100]) {
+    const noise=Array.from({length:count},(_,i)=>node("MEM-N"+i,"DECISION","ENT-OTHER","irrelevant "+i));
+    await writeFile(file,graph(noise));
+    const {graphSha256,...summary}=read();
+    assert.match(graphSha256,/^[a-f0-9]{64}$/);
+    assert.deepEqual(summary,reference??=summary);
+    assert.ok(summary.links.some(([from,rel])=>rel==="consumes" && from==="ENT-DOWNSTREAM"));
+    assert.ok(summary.obligations.includes("MEM-DOWNSTREAM"));
+    assert.equal(summary.admission,"NOT_GRANTED");
+    assert.doesNotMatch(JSON.stringify(summary),/irrelevant|private\//);
+  }
+  await writeFile(file,addRoutes(graph(),[["ENT-OTHER","consumes","ENT-DATA"]]));
+  assert.ok(read().links.some(([from,rel])=>from==="ENT-OTHER" && rel==="consumes"));
+  assert.equal(read("unmatched",undefined,2).reason,"NO_ANCHOR_MATCH");
+  assert.equal(read("quotation",["--summary"],1).status,"BLOCKED");
+  assert.equal(read("quotation",["--impact","--summary","--cursor","bad"],1).status,"BLOCKED");
+  await writeFile(file,graph(Array.from({length:120},(_,i)=>node("MEM-BIG"+i,"INVARIANT","ENT-QUOTE","condition "+i))));
+  const big=read("quotation",undefined,2);
+  assert.equal(big.overflow,true);
+  assert.ok(big.counts.obligations>=120);
+  assert.equal(big.obligations,undefined);
+  await writeFile(file,"invalid");
+  assert.equal(read("quotation",undefined,1).status,"BLOCKED");
+});

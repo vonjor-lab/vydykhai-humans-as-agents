@@ -618,10 +618,37 @@ export function auditMemory(content, input) {
     ...(pointerOnly.length ? {pointerOnly} : {})};
 }
 
-export async function memoryRecallCommand(args, {validateGraph, manifest}) {
-  const mode = args.findIndex((value,i) => i % 2 === 0 && value === "--impact");
-  const impact = mode >= 0;
-  if (impact) args = args.toSpliced(mode,1);
+// Project the entire route or none of it. Counts survive an oversized graph.
+// No locator, source text or executable proof travels in this owner view.
+function impactSummary(result) {
+  const {status,reason,code,graphSha256,roots=[],routes=[],items=[],gaps=[],impact}=result;
+  const header={...base,status,reason,code,graphSha256,navigationOnly:true,
+    counts:{roots:roots.length,links:routes.length,obligations:items.length,gaps:gaps.length,issues:result.issues?.length??0}};
+  const view={...header,roots,links:routes.map(({from,relation,to})=>[from,relation,to]),
+    obligations:items.map(n=>n.id),required:impact?.required,reuse:impact?.reuse?.map(n=>n.id),
+    preserveCount:impact?.preserve?.length??0,
+    gaps:gaps.map(gap=>gap.startsWith("Source coverage ") ? gap.match(/L#\d+/)?.[0]??"CHECK_COVERAGE" : gap)};
+  if (Buffer.byteLength(JSON.stringify(view))<2048) return view;
+  return {...header,status:status==="BLOCKED"?status:"NEEDS_DISCOVERY",originalStatus:status,
+    overflow:true,next:"Review the complete route and gaps without --summary"};
+}
+
+export async function memoryRecallCommand(args, services) {
+  // Consume switches only in flag positions. A literal request may itself be "--summary".
+  const pairs=[];
+  let impact=false, summary=false;
+  for (let i=0;i<args.length;i++) {
+    if (args[i]==="--impact" && !impact) impact=true;
+    else if (args[i]==="--summary" && !summary) summary=true;
+    else pairs.push(args[i],args[++i]);
+  }
+  if (summary && (!impact || pairs.some((s,i)=>i%2===0 && s==="--cursor")))
+    return {...base,status:"BLOCKED",code:"MEMORY_RECALL_ARGUMENTS_INVALID"};
+  const result=await readRoute(pairs,services,impact,summary);
+  return summary ? impactSummary(result) : result;
+}
+
+async function readRoute(args, {validateGraph, manifest}, impact, summary) {
   const opts = new Map();
   if (![4, 6, 8].includes(args.length)) return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
   for (let i = 0; i < args.length; i += 2) {
@@ -641,7 +668,7 @@ export async function memoryRecallCommand(args, {validateGraph, manifest}) {
     const issues = validateGraph(graph.text, manifest, {inspectionOnly:true});
     if (issues.length) return {...base, status: "BLOCKED", code: "MEMORY_GRAPH_INVALID", issues};
     const cursor = opts.get("--cursor") ?? "";
-    const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor,impact});
+    const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor,impact,maxBytes:summary ? Number.MAX_SAFE_INTEGER : undefined});
     if (cursor && !result.page) return {...base, status:"BLOCKED", code:"MEMORY_RECALL_CURSOR_INVALID"};
     return result;
   } catch {

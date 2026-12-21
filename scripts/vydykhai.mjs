@@ -96,7 +96,7 @@ Usage:
   node scripts/vydykhai.mjs memory-storage pack --input <graph> --output <new-directory> --part-bytes <number>
   node scripts/vydykhai.mjs action-receipt --input <task-disposition.json> [--brief] [--graph <current-graph>] [--receipt <independent-evidence.json>]
   node scripts/vydykhai.mjs memory-recall --audit --graph <graph-or-storage-manifest>  # JSON checks on stdin
-  node scripts/vydykhai.mjs memory-recall [--impact] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
+  node scripts/vydykhai.mjs memory-recall [--impact [--summary]] --graph <graph-or-storage-manifest> --request <ordinary-request> [--scope <ids>] [--cursor <page.next>]
   node scripts/vydykhai.mjs context-run --input <context-request.json>
   node scripts/vydykhai.mjs context-run --wait-for <expected-return-id> [--dispatch]
   node scripts/vydykhai.mjs adoption-step [--stdin | --begin STATE WORK GRAPH SOURCE...]
