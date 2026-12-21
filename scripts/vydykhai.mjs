@@ -2831,6 +2831,7 @@ export function traceChange(task, registry, roots) {
   }
   const {work,revision,candidate,authority,complete,source,files,check,expected} = registry;
   return structuredClone({work,revision,candidate,authority,complete,source,files,roots,groups,
+    ...(registry.handoff===undefined ? {} : {handoff:registry.handoff}),
     ...(registry.retained===undefined ? {} : {retained:registry.retained}),
     ...(groups.length ? {} : {check,expected})});
 }

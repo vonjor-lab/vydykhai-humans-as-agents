@@ -1,5 +1,13 @@
 # Framework Efficiency Transition
 
+## 2.3.6 · Direct, independent candidate
+
+Final Patch `57fe9f8bb10fccbbe484867b94a393a1c302ce3f` remains the reference. This experiment changes application and instruments under the existing constitution. Local authority requires no extra routing. Advisory UX discussion stays within visible evidence. At a real boundary, use the existing graph, accepted public cases and live checkout lease. No new role, persistent index, default model or background process.
+
+Node 22.24.0 on Linux, final suite 1733 passed, 350 skipped, none failed. Ten legacy focus responses and exit codes matched A8 Final and Final Patch. Isolated update twice, offline doctor and explicit rollback passed. The old A7 check exposed an unnamed example. Bind its public null case to a rule and keep the unnamed probe private. CLI prompt inspection without inference measured 43,647 text bytes for Final Patch and 43,153 for Direct at the fixture root. Plain Codex measured 37,044. The optional navigation view used 639 bytes with 1, 10 and 100 unrelated records. This bounds output, not parsing time, completeness, tokens or actual delivery cost.
+
+Use the [independent decision protocol](../tests/acceptance/DIRECT.md) before considering a pilot. Verify real activation of retained checks and handoff readback. A missing adapter, unrecorded prior example, unknown consumer or unmeasured model outcome remains a limitation. No product switch or release.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction

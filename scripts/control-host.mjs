@@ -124,6 +124,7 @@ function workerAllowance(update,state) {
       // A claim covers actual writes and shared transfer identities only.
       // An unknown effect keeps the claim even after a worker disappears.
       const claims = t.assignment.surface ? [
+        ...(readback.surface.handoff ? [hash(["workspace",readback.surface.handoff.workspace])] : []),
         ...readback.surface.files.map(f=>hash(["file",f.normalize("NFC").toLowerCase()])),
         ...readback.surface.groups.map(g=>hash(["transfer",g.producer,g.input]))
       ] : [];
@@ -1146,12 +1147,26 @@ async function preparationIndex(registry,sources,state) {
 // One protected entry for a fresh assignment. The launcher owns isolated
 // transport and actual measurements. No worker-supplied command is evaluated.
 async function runChange(host,input,services,state,update) {
-  const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
+  const {prepareChange,acceptChange,traceChange,checkWorkerAdoption} = await import("./vydykhai.mjs");
   const {task,observation,graph,sources} = structuredClone(input);
   const {authorize,discover,worker,measure,verify} = services;
   const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
   if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
       task.attempts?.length || !observation.registry) return stop("FRESH_AUTHORIZED_RUN_REQUIRED");
+  // Only for a checkout handoff. The trusted adapter reads the live owner
+  // lease independently of the worker and the installed kit.
+  const lease=observation.registry.handoff;
+  const currentHandoff=async()=>{
+    if (lease===undefined) return services.readHandoff===undefined;
+    try {
+      if (!lease || !["work","revision","authority","owner"].every(k=>lease[k]===task[k]) ||
+          ![lease.targetRoot,lease.workspace,lease.acceptedBase,lease.head,lease.branch].every(filled) ||
+          !digest(lease.bundleSha256) || hash(await services.readHandoff())!==hash(lease)) return false;
+      const kit=await checkWorkerAdoption(lease.targetRoot,lease.workspace,lease.acceptedBase);
+      return kit.status==="KIT_MATCH" && kit.target.bundleSha256===lease.bundleSha256 &&
+        ["workspace","head","branch"].every(k=>kit.checkout[k]===lease[k]);
+    } catch { return false; }
+  };
   const {memory,bindings} = await preparationIndex(observation.registry,sources,state);
   // Check the actual callback before giving it control, even on a later
   // example in the same attempt. Transport confinement remains host-owned.
@@ -1188,6 +1203,7 @@ async function runChange(host,input,services,state,update) {
   if (!targets.every(f=>typeof files[f]==="string")) return stop("MISSING_SOURCE");
   let enrolled = false, candidate=baseline.candidate;
   for (;;) {
+    if (!await currentHandoff()) return stop("RECHECK_HANDOFF",{files});
     if (await authorize(structuredClone(task),candidate,{stage:"worker"})!==true) return stop("CURRENT_AUTHORITY_REQUIRED");
     if (!enrolled) {
       await host.enrollAllowance(task,true);
@@ -1255,6 +1271,7 @@ async function runChange(host,input,services,state,update) {
       }
       if ((await host.snapshot()).paused || await authorize(structuredClone(task),impact.candidate,{stage:"accept"})!==true)
         return stop("CURRENT_AUTHORITY_REQUIRED",{files,impact});
+      if (!await currentHandoff()) return stop("RECHECK_HANDOFF",{files,impact});
       const proof={...verified.reviewReadback,...result.proof,changed:impact.changed};
       const verdict=acceptChange(task,graph,proof,memory);
       if (verdict.productAccepted) {

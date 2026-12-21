@@ -380,7 +380,7 @@ test("accepted public transfer survives a real process restart without a supplie
   assert.equal(wrong.workers,0);
 });
 
-import {acceptChange} from "../scripts/vydykhai.mjs";
+import {acceptChange,checkWorkerAdoption} from "../scripts/vydykhai.mjs";
 import {retainedChecks} from "../scripts/task-continuity.mjs";
 function priorState() {
   const {row,spec}=publicCase();
@@ -493,5 +493,54 @@ test("Direct D3 unknown measurements, drift and conflicting promises hold withou
     assert.equal(result.productAccepted,false,which);
     assert.equal(starts,["changed","missing"].includes(which)?0:1,which);
     if (which==="stale") assert.equal(result.reason,"RECHECK_REGISTRATIONS");
+  }
+});
+
+test("Direct D4 protected checkout handoff binds live ownership, worker HEAD and kit across return",async t=>{
+  const root=await realpath(await mkdtemp(path.join(tmpdir(),"direct-")));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const cli=fileURLToPath(new URL("../scripts/vydykhai.mjs",import.meta.url));
+  const git=(...args)=>{
+    const p=spawnSync("git",args,{cwd:root,encoding:"utf8"});
+    assert.equal(p.status,0,p.stderr);return p.stdout.trim();
+  };
+  assert.equal(spawnSync(process.execPath,[cli,"install",root]).status,0);
+  git("init","-q");git("add",".");
+  const commit=()=>git("-c","user.name=Fixture","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","fixture");
+  commit();
+  const head=git("rev-parse","HEAD");
+  const {checkout,target}=await checkWorkerAdoption(root,root,head);
+  for (const mode of ["success","owner","base","kit","late","missing","head"]) {
+    const {host,job,services,usage}=await fixture(t);
+    const {work,revision,owner,authority}=job.task;
+    const lease={work,revision,owner,authority,...checkout,targetRoot:root,acceptedBase:head,bundleSha256:target.bundleSha256};
+    if (mode==="kit") lease.bundleSha256="a".repeat(64);
+    if (mode==="base") lease.acceptedBase="b".repeat(40);
+    job.observation.registry.handoff=lease;
+    let starts=0;
+    if (mode!=="missing") services.readHandoff=()=>mode==="owner" || (mode==="late" && starts) ? {...lease,owner:"other"}:lease;
+    services.worker=async(brief,send)=>{
+      starts++;
+      assert.doesNotMatch(JSON.stringify(brief),/bundleSha256|targetRoot/);
+      await send({op:"edit",file:"rule.ts",before:"old",after:"right"});
+      if (mode==="head") commit();
+      return usage;
+    };
+    if (mode==="success") {
+      const first=services.worker;
+      services.worker=async(...args)=>{
+        const x=structuredClone(job), a=x.task.assignment, registry=x.observation.registry;
+        x.task.work=a.work=a.directions[0].work=x.task.routing.work=x.observation.work=registry.work=registry.handoff.work="other";
+        registry.files=["other.ts"];
+        x.sources={"other.ts":"old"};
+        const conflict=await host.runChange(x,{...services,readHandoff:()=>registry.handoff,worker:assert.fail});
+        assert.equal(conflict.reason,"WORK_OVERLAP");
+        return first(...args);
+      };
+    }
+    const r=await host.runChange(job,services);
+    assert.equal(starts,["success","late","head"].includes(mode)?1:0,mode);
+    assert.equal(r.productAccepted,mode==="success",mode+" "+r.reason);
+    if (mode!=="success") assert.equal(r.reason,"RECHECK_HANDOFF");
   }
 });
