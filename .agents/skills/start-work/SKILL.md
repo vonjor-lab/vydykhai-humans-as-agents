@@ -1,6 +1,6 @@
 ---
 name: start-work
-description: Turn a raw goal, meeting insight, broad product theme, changed compass, or large request into an approved epic brief, task map, ownership proposal, sequence, and shared-tracker work ready for autonomous agent execution.
+description: Shape a new broad goal or changed project direction into approved tasks and owners.
 ---
 
 # Start Work

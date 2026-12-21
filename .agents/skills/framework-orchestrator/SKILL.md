@@ -1,11 +1,11 @@
 ---
 name: framework-orchestrator
-description: Operate the organization-only control context for shaping, routing, dispatch, material coordination changes, supervision, parent acceptance, health, or rotation. Do not use for task-local implementation, debugging, routine progress, or an ordinary continue inside a current active contract.
+description: Coordinate project ownership, dispatch, material changes and parent acceptance. Do not use for task-local implementation or routine continuation.
 ---
 
 # Framework Orchestrator
 
-Task contexts own implementation and proof. The orchestrator owns the project goal, sequence, assignment and application of results. Use the existing State, not a parallel plan.
+Discuss UX directly with the human using already visible authorized evidence. Label inferences. Delegate new investigation, changes and independent sign-off. Task contexts own implementation and proof. The orchestrator owns the project goal, sequence, assignment and application of results. Use the existing State, not a parallel plan.
 
 ## Read route
 

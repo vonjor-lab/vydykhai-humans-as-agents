@@ -1,6 +1,6 @@
 ---
 name: daily-alignment
-description: Use only in an orchestrator context to reconcile a meaningful meeting or external coordination event that materially changes another participant's safe next action. Do not use for task-local failures, routine progress, urgency, a Return Sync with no cross-person impact, or ordinary resume/continue.
+description: Orchestrator only when an external event changes another participant's next action. Do not use for task-local failures or routine resume.
 ---
 
 # Daily Alignment

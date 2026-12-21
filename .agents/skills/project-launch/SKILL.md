@@ -1,6 +1,6 @@
 ---
 name: project-launch
-description: Turn one Vydykhai installation or reconnect request into an evidence-backed ready project with shared sync, participant onboarding, first-DOD access, compass, and an active personal Framework Orchestrator.
+description: Install or reconnect Vydykhai, verify readiness and onboard the project owner.
 ---
 
 # Project Launch

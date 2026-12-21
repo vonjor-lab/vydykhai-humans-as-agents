@@ -109,3 +109,13 @@ test("local fact inspection is execution; a real supplement keeps owner and acce
   assert.match(handoff, /never expand packet access, explore consumed producer internals or manage the preparer yourself/);
   assert.match(cycle, /An information gap that these sources cannot resolve/);
 });
+
+test("Direct D1 keeps local proof and visible UX advice inside existing authority", async()=>{
+  assert.match(core,/authorized local work with known scope and proof, act and verify directly/);
+  assert.match(core,/No extra skill, plan, worker or report/);
+  for (const f of [".agents/skills/framework-orchestrator/SKILL.md","docs/workflows/framework-orchestrator.md"]) {
+    const body=await source(f);
+    assert.match(body,/already visible authorized evidence/);
+    assert.match(body,/Delegate new investigation, changes and independent sign-off/);
+  }
+});

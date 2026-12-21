@@ -1,6 +1,6 @@
 ---
 name: accept-work
-description: Run the final acceptance of a task, PR, lab/maintenance result, or product increment in its owning execution context. Verify the delivered contract and exact current artifact; do not perform project-wide orchestration, alignment, parent sequencing, or implementation from another context.
+description: Verify final delivery against the current artifact and contract in its owning context and do not perform project-wide orchestration.
 ---
 
 # Accept Work

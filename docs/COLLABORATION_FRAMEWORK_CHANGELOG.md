@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.6 - Direct · unreleased
+
+Candidate from Final Patch 57fe9f8b. Use native execution within current local authority. Bound impact navigation, replay retained signals on the host and verify a changed checkout at handoff. No new required command on ordinary work. Preserve manual model and effort settings. Independent acceptance pending.
+
 ## 2.3.0 - 2026-12-15
 
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.

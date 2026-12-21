@@ -12,7 +12,7 @@ Vydykhai helps a solo builder working across several AI sessions and becomes esp
 
 Created and originally published by [Alexander Rozhnov / Александр Рожнов](https://github.com/vonjor-lab).
 
-Current version: `2.3.0` (local final candidate, pending independent acceptance)
+Current version: `2.3.6` (Direct, local candidate pending independent acceptance)
 
 **[Амбиция Vydykhai](docs/CONSTITUTION.md#амбиция-vydykhai) · [A8 Integration](docs/design/a8-integration.md) · локальный кандидат, не стабильный выпуск.** Основа: `8871516f7606e888c95ef4b549e0726ad2b0eef0`. Сначала проверьте обновление и откат на копии. Пилот требует отдельного решения. [Пример поручения](docs/workflows/context-preparation.md#one-ordinary-path).
 

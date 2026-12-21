@@ -8,7 +8,7 @@ Apply source precedence within host permissions. Latest explicit human decision 
 
 ### Context And Module Boundaries
 
-Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do not repeat global retrieval, preparation, readiness checks, approval or State publication without a material change.
+For authorized local work with known scope and proof, act and verify directly. No extra skill, plan, worker or report. Reopen only affected obligations on change. Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do not repeat global retrieval, preparation, readiness checks, approval or State publication without a material change.
 
 Scale through reusable contract-bound modules. Agree new/changed boundaries with the human. Consume fixed accepted releases through public contracts and obligations, including cheap preparation. Respect declared paths and do not claim arbitrary native reads/edits are sandboxed.
 
@@ -16,7 +16,7 @@ Across modules reuse current owner focus. Run `memory-recall --impact` for gaps 
 
 ### Ownership And Continuation
 
-Orchestrators coordinate. Reuse one executor. At dispatch/resume verify authority, context, model and Return per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`. Before `codex_app.send_message_to_thread` use `action-receipt --visible-chat-args --prepare-send` per `docs/workflows/context-routing.md#visible-chat-reuse`. Send its args once with model and thinking. Respect manual choices. Restore both after one temporary turn. Never probe or replay.
+Orchestrators coordinate and may discuss visible UX directly. Reuse one executor. At dispatch/resume verify authority, context, model and Return per `docs/workflows/context-routing.md#execution-context-at-a-safe-boundary`. Before `codex_app.send_message_to_thread` use `action-receipt --visible-chat-args --prepare-send` per `docs/workflows/context-routing.md#visible-chat-reuse`. Send its args once with model and thinking. Respect manual choices. Restore both after one temporary turn. Never probe or replay.
 
 For DELIVERED work reply once via `node scripts/vydykhai.mjs` with next.args. At READY edit within scope and return. Only the host launches. Never edit service files. Take the first safe action after approval and continue within budget. A failed internal test or acknowledgment is not completion. Keep passing work. Target the first public mismatch within caps. Repeats need new evidence. An uncertain external outcome is `OUTCOME_UNKNOWN`. Always reconcile exact durable/provider evidence before replay.
 
