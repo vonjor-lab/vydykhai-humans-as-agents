@@ -1,5 +1,15 @@
 # Framework Efficiency Transition
 
+## 2.3.8 • Next — isolated experiment
+
+Retain Final Patch `57fe9f8bb10fccbbe484867b94a393a1c302ce3f`. This is a workflow and instrument change under the existing constitution. A solved task should make the project easier for the next participant. Compare at the consumer before replacing any working baseline.
+
+- N1 starts local work directly and assigns dependency delivery to the aggregate. N2 brings back a proactive first inventory from Memory, compares evidence in both directions and keeps earlier experiment findings. N3 checks ordinary runner observations against registered public cases and prioritises upstream discrepancies. No new daemon, worker, model policy or graph format.
+- [Framework experiment graph](evidence/next-history.md) is a maintainer-only reconstruction from 37 Git revisions and an independent trial summary. It is not part of the installed kit. No original filled framework graph was available on the baseline. The [frozen inventory](../tests/acceptance/next-review.mjs) checked 79 entries on four pages. Removing the Direct source passed four live queries but failed full review, including when missing from both copies. Findings are linked to their original revisions. A rejected experiment can contribute evidence without activating its policy. The cost hypothesis stays dormant.
+- Installation and rollback were exercised only in isolated copies. Ten historical focus responses matched A8 Final and Final Patch byte for byte. The measured core and debug prompt text each shrank by 48 UTF-8 bytes versus Final Patch. This does not measure model usage. A source archive without a Git revision correctly left the transition pending. Use an identified Git checkout for the acceptance test.
+- The ordinary CLI can check a project runner's public report, but cannot authenticate user-supplied observations or intercept arbitrary native work. Verify the registration inventory independently. The trusted reader must recompute the comparison key on both frozen graphs and the source inventory, verify actual coverage, resolve semantic gaps and observe application before closing adoption. No live project review or cutover was performed.
+- Local Linux verification on Node 22.24.0 — 1,738 passed, 350 skipped, zero failures. Isolated N1, N2 and N3 checks passed 51, 11 and 18 tests respectively. Run [independent acceptance](../tests/acceptance/NEXT.md) under a separately approved budget. No model superiority, real-world completeness or rollout approval is implied.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction
