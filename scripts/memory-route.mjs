@@ -633,7 +633,7 @@ export function auditMemory(content, input) {
     ...(pointerOnly.length ? {pointerOnly} : {})};
 }
 
-export async function memoryRecallCommand(args, {validateGraph, manifest, mapOwner}) {
+export async function memoryRecallCommand(args, {validateGraph, manifest, mapOwner, onSnapshot}) {
   const mode = args.findIndex((value,i) => i % 2 === 0 && value === "--impact");
   const impact = mode >= 0;
   if (impact) args = args.toSpliced(mode,1);
@@ -655,6 +655,7 @@ export async function memoryRecallCommand(args, {validateGraph, manifest, mapOwn
     const graph = await readMemoryGraph(opts.get("--graph"));
     const issues = validateGraph(graph.text, manifest, {inspectionOnly:true});
     if (issues.length) return {...base, status: "BLOCKED", code: "MEMORY_GRAPH_INVALID", issues};
+    onSnapshot?.(graph.text);
     const cursor = opts.get("--cursor") ?? "";
     const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor,impact});
     if (opts.has("--target")) {

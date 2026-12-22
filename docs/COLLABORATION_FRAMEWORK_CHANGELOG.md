@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.10 - Reuse · unreleased
+
+Experiment on Continuity 5773195. Reuse an independently accepted rule while its meaning, owner and public evidence still match. Inspect changed evidence only. Recheck registrations and behavior on every affected receiver. A private draft can run its comparison in the same call. Keep Final Patch active pending independent trials.
+
 ## 2.3.9 - Continuity · unreleased
 
 Isolated candidate from Final Patch 57fe9f8b. Start local work directly. A composite owns reproducible delivery through its declared public dependencies. Retain prior examples at each receiver. Review all graph rows before first adoption. Compare independent sources including declined experiments and the original graph against a private revision. Reuse an unambiguous mapped target or single registered producer on a name miss. Project the applicable facts and checks together. Compile reviewed public changes and missing probes into a separate draft, preserving prior source ranges. Compare independent expectations before adoption. No activation or release.

@@ -2,7 +2,7 @@
 // dispatch, value inference, automatic cutover or alternative memory store.
 import {section,tableRows} from "./artifact-markdown.mjs";
 import {parseSnapshot,deriveMemoryRoute,auditMemory,onlyAccessGaps} from "./memory-route.mjs";
-import {sha256} from "./memory-brief.mjs";
+import {sha256,canonicalJson} from "./memory-brief.mjs";
 
 const limits={admission:"NOT_GRANTED",semanticTruth:"NOT_VERIFIED",executionAuthorized:false};
 const slots=["CURRENT","NEXT","CROSS_DOMAIN","PRIOR_MISS"];
@@ -75,16 +75,101 @@ export function around(route) {
   return {...header,status:status==="BLOCKED"?status:"NEEDS_DISCOVERY",overflow:true,next:"REVIEW_FULL_ROUTE"};
 }
 
+// Pin a reviewed decision and its owning boundary, never a receiver verdict.
+// The independent owner supplies the exact public paths and publishes the
+// reviewed comparison. Nothing in graph text can select a file to read.
+const digest=x=>sha256(canonicalJson(x));
+function meaning(snapshot,node) {
+  return digest([node.id,[...node.fields],node.about.map(id=>snapshot.anchors.find(a=>a[0]===id))]);
+}
+const publicFiles=xs=>Array.isArray(xs) && xs.length>0 && xs.length<=32 &&
+  new Set(xs).size===xs.length && xs.every(x=>typeof x==="string" && x.length<=512 &&
+    x.split("/").every(p=>p && !p.startsWith(".") && !/[\\:\x00-\x1f]/.test(p)));
+export async function reviewInventory(before,after,input,read) {
+  const report=compareInventory(before,after,input);
+  if (report.status!=="READY_FOR_REVIEW" || input.basis===undefined) return report;
+  const snapshot=parseSnapshot(after), pins=[];
+  const fail=()=>({...limits,status:"BLOCKED",code:"CHECK_PUBLIC_BASIS"});
+  try {
+    if (!Array.isArray(input.basis) || !input.basis.length || input.basis.length>128) return fail();
+    for (const [index,paths] of input.basis) {
+      if (!Number.isInteger(index) || !publicFiles(paths)) return fail();
+      const [request,owner,apply,verify]=input.expectations[index];
+      const hit=snapshot.impact(request).items.find(n=>n.about.includes(owner) && n.apply===apply && n.verify===verify);
+      const n=snapshot.nodes.find(n=>n.id===hit.id);
+      if (!["REQUIREMENT","DECISION","INVARIANT"].includes(n.type) || n.status!=="ACTIVE" ||
+          n.fields.get("Owner gate")!=="none" || n.relations.some(r=>r.kind!=="about") ||
+          pins.some(p=>p.id===n.id)) return fail();
+      const files=await read(paths);
+      pins.push({id:n.id,about:n.about,meaning:meaning(snapshot,n),sources:paths.map(p=>[p,sha256(files[p])])});
+    }
+  } catch {return fail();}
+  return {...report,pins,inventoryKey:digest([report.inventoryKey,pins])};
+}
+
+// An owner-provided review is a scoped input, never a permission or proof of
+// adoption. Ignore unrelated files. Re-read only the selected public inputs.
+export async function recheck(route,graph,accepted,read) {
+  if (!accepted || !graph || !route.items || route.status==="BLOCKED") return {};
+  const changed=[],sources=new Set(),reuse=[],cache=new Map();
+  try {
+    const {status,inventoryKey,pins,previousSha256,graphSha256,rangesSha256,expectationsSha256,rows}=JSON.parse(accepted);
+    const original=sha256(JSON.stringify({previousSha256,graphSha256,rangesSha256,expectationsSha256,rows}));
+    if (status!=="READY_FOR_REVIEW" || !Array.isArray(pins) || !pins.length || pins.length>128 ||
+        inventoryKey!==digest([original,pins])) throw Error();
+    const snapshot=parseSnapshot(graph);
+    for (const pin of pins) {
+      const n=snapshot.nodes.find(n=>n.id===pin.id);
+      if (!route.items.some(x=>x.id===pin.id)) {
+        if (pin.about.some(id=>route.anchors?.some(a=>a.id===id)) &&
+            (!n || meaning(snapshot,n)!==pin.meaning)) changed.push(pin.id);
+        continue;
+      }
+      if (!n || meaning(snapshot,n)!==pin.meaning) {changed.push(pin.id);continue;}
+      if (!publicFiles(pin.sources.map(([p])=>p))) throw Error();
+      for (const [p] of pin.sources) if (!cache.has(p)) {
+        try {cache.set(p,sha256((await read([p]))[p]));} catch {cache.set(p,null);}
+      }
+      const drift=pin.sources.filter(([p,h])=>!cache.get(p) || cache.get(p)!==h);
+      if (!drift.length) reuse.push(pin.id);
+      else {
+        changed.push(pin.id);
+        for (const [path] of drift) sources.add(path);
+      }
+    }
+  } catch {return {invalidReview:true};}
+  return {...(reuse.length?{reuseFacts:reuse}:{}),...(changed.length?{changed}:{}),
+    ...(sources.size?{changedSources:[...sources]}:{})};
+}
+
 // Short owner view. Do not send a worker a subset of a large or unresolved branch.
-export function knowledge(route) {
+export function knowledge(route,checked={}) {
   const view=around(route);
-  if (view.status!=="RECALL_CANDIDATE" || view.overflow)
-    return {...view,next:view.next??"CONFIRM_SCOPE_OR_SOURCE"};
+  if (view.status==="BLOCKED" || view.overflow) return {...view,next:view.next??"CONFIRM_SCOPE_OR_SOURCE"};
+  if (checked.invalidReview) return {...view,status:"NEEDS_DISCOVERY",next:"RESTORE_ACCEPTED_REVIEW"};
+  if (view.status!=="RECALL_CANDIDATE" || checked.changed) {
+    // Surface the actual obstacle. Keep the affected action held, including
+    // pending decisions, protected pointers, conflicts and ambiguous routes.
+    const hints=(route.suggestions??[]).slice(0,3).map(a=>a.id);
+    const hold={...view,status:"NEEDS_DISCOVERY",next:checked.changed?"REVIEW_CHANGED_FACT":
+      hints.length?"CONFIRM_ENTRY":view.next??"CONFIRM_SCOPE_OR_SOURCE",
+      ...(hints.length?{hints}:{}),...(route.gaps?.length?{gap:route.gaps[0].slice(0,200)}:{})};
+    if (checked.changed) hold.changed=checked.changed;
+    if (checked.changedSources) hold.changedSources=checked.changedSources;
+    if (route.navigationCandidates?.length) hold.resolve=route.navigationCandidates.map(n=>n.id);
+    if (checked.reuseFacts?.length && (route.status==="RECALL_CANDIDATE" ||
+        (route.navigationCandidates?.length && route.gaps?.length===1))) {
+      const retained=route.items.filter(n=>checked.reuseFacts.includes(n.id)).map(({id,scope,apply,verify,source})=>
+        ({id,scope,apply,verify,source}));
+      if (Buffer.byteLength(JSON.stringify({...hold,retained}))<=4096) hold.retained=retained;
+    }
+    return Buffer.byteLength(JSON.stringify(hold))<=4096?hold:{...view,status:"NEEDS_DISCOVERY",next:"REVIEW_FULL_ROUTE"};
+  }
   const decisions=route.items.map(({id,about,recallWhen,scope,apply,because,avoid,verify,source,ownerGate,returnWhen})=>({
     id,about,when:recallWhen,scope,apply,because,avoid,verify,source,
     ...(ownerGate!=="none"?{ownerGate}:{}),...(returnWhen!=="NOT_REQUIRED"?{returnWhen}:{})
   }));
-  const packet={...view,decisions,...(route.impact?.preserve?{preserve:route.impact.preserve}:{}),
+  const packet={...view,...checked,decisions,...(route.impact?.preserve?{preserve:route.impact.preserve}:{}),
     ...(route.impact?.reuse?{reuse:route.impact.reuse}:{})};
   if (route.navigationCandidates?.length || route.items.some(n=>n.protectedPointer) ||
       Buffer.byteLength(JSON.stringify(packet))>4096)

@@ -3701,7 +3701,24 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     if (graph && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
       throw Error("MEMORY_GRAPH_INVALID");
     const before = input.base ? await readScope(input.scope ?? input.targets,input.base) : files;
-    const result = focusWork(input,files,graph,before);
+    let route;
+    const result = focusWork(input,files,graph,before,r=>{route=r;});
+    if (graph && result.focus && process.env.VYDYKHAI_ACCEPTED_REVIEW) {
+      const {recheck}=await import("./memory-review.mjs");
+      const checked=await recheck(route,graph,
+        process.env.VYDYKHAI_ACCEPTED_REVIEW,paths=>readScope(paths,process.cwd(),true));
+      if (checked.invalidReview || checked.changed || result.impact.gap) {
+        result.status="HELD";
+        result.reason=checked.invalidReview?"RESTORE_ACCEPTED_REVIEW":checked.changed?"REVIEW_CHANGED_FACT":"RESOLVE_MEMORY";
+        if (checked.changed) result.impact.changedFacts=checked.changed;
+        delete result.focus;
+      } else if (checked.reuseFacts) {
+        result.focus.reuseFacts=checked.reuseFacts;
+        if (Buffer.byteLength(JSON.stringify(result.focus))>4096) {
+          result.status="HELD";result.reason="SPLIT_WITHOUT_DROPPING_CONSTRAINTS";delete result.focus;
+        }
+      }
+    }
     console.log(JSON.stringify(result));
     if (result.status==="HELD") process.exitCode = 2;
     return;
@@ -3746,12 +3763,14 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
   }
   if (command === "memory-recall") {
     const { memoryRecallCommand, auditMemory } = await import("./memory-route.mjs");
+    const readPublic=async paths=>(await import("./work-focus.mjs")).readScope(paths,process.cwd(),true);
     if (rest[0]==="--map") {
-      const {knowledge}=await import("./memory-review.mjs");
+      const {knowledge,recheck}=await import("./memory-review.mjs");
       const {mapOwner}=await import("./work-focus.mjs");
-      const route=await memoryRecallCommand(["--impact",...rest.slice(1)],{mapOwner,
+      let graph;
+      const route=await memoryRecallCommand(["--impact",...rest.slice(1)],{mapOwner,onSnapshot:g=>{graph=g;},
         validateGraph:validateMemoryGraph,manifest:await loadManifest(SCRIPT_ROOT)});
-      const view=knowledge(route);
+      const view=knowledge(route,await recheck(route,graph,process.env.VYDYKHAI_ACCEPTED_REVIEW,readPublic));
       console.log(JSON.stringify(view));
       process.exitCode=view.status==="BLOCKED"?1:view.status==="NEEDS_DISCOVERY"?2:0;
       return;
@@ -3767,15 +3786,19 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
           const validate=text=>validateMemoryGraph(text,manifest,{inspectionOnly:true});
           if (validate(content).length) result.code="MEMORY_GRAPH_INVALID";
           else if (against) {
-            const {compareInventory}=await import("./memory-review.mjs");
+            const {reviewInventory}=await import("./memory-review.mjs");
             const copy=(await readMemoryGraph(against)).text;
             if (validate(copy).length) result.code="MEMORY_GRAPH_INVALID";
-            else result=compareInventory(content,copy,await dispatchInput());
+            else result=await reviewInventory(content,copy,await dispatchInput(),readPublic);
           } else if (draft) {
             const {refineMemory}=await import("./memory-review.mjs");
-            const input=await dispatchInput();
+            const {review,...input}=await dispatchInput();
             const compile=(Object.hasOwn(input,"changes") || Object.hasOwn(input,"probes"))?(await import("./memory-change.mjs")).draftChanges:refineMemory;
             const {candidate,...report}=compile(content,input,validate);
+            if (review!==undefined && (candidate || report.status==="NO_CHANGE")) {
+              const {reviewInventory}=await import("./memory-review.mjs");
+              report.review=await reviewInventory(content,candidate??content,review,readPublic);
+            }
             if (candidate) {
               if (content!==(await readMemoryGraph(rest[2])).text) throw Error("STALE_GRAPH");
               await writeFile(path.resolve(draft),candidate,{flag:"wx",mode:0o600});
@@ -3785,7 +3808,8 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
         }
       } catch { /* Do not echo malformed JSON or private source paths. */ }
       console.log(JSON.stringify(result));
-      process.exitCode=result.status==="BLOCKED"?1:result.status==="NEEDS_DISCOVERY"?2:0;
+      process.exitCode=result.status==="BLOCKED"?1:result.status==="NEEDS_DISCOVERY" ||
+        (result.review && result.review.status!=="READY_FOR_REVIEW")?2:0;
       return;
     }
     const result = await memoryRecallCommand(rest, {validateGraph: validateMemoryGraph,

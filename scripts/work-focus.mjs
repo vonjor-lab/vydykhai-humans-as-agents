@@ -14,7 +14,7 @@ const source = /\.(?:[cm]?[jt]sx?|json|py)$/i;
 const safe = file=>named(file) && !/[\\:\0]/.test(file) &&
   file.split("/").every(p=>p && p!=="." && p!==".." && p!==".git" && p!=="node_modules");
 
-export async function readScope(scope, directory=process.cwd()) {
+export async function readScope(scope, directory=process.cwd(), filesOnly=false) {
   need(unique(scope),"SPECIFY_APPROVED_SOURCE_PATHS");
   const root = await realpath(directory), files = new Map();
   let bytes = 0;
@@ -23,6 +23,7 @@ export async function readScope(scope, directory=process.cwd()) {
     const file = path.join(root,name), stat = await lstat(file);
     need(!stat.isSymbolicLink() && await realpath(file)===file,"REVIEW_INDIRECT_SOURCE");
     if (stat.isDirectory()) {
+      need(!filesOnly,"PUBLIC_FILES_ONLY");
       for (const child of (await readdir(file)).sort()) {
         if (child===".git" || child==="node_modules") continue;
         await visit(name+"/"+child,false);
@@ -30,7 +31,8 @@ export async function readScope(scope, directory=process.cwd()) {
     } else if (explicit || source.test(name)) {
       if (files.has(name)) return;
       need(stat.isFile() && (bytes+=stat.size)<=64*1024*1024 && files.size<10000,"SPLIT_SOURCE_SCOPE");
-      files.set(name,new TextDecoder("utf8",{fatal:true}).decode(await readFile(file)));
+      const data=await readFile(file);
+      files.set(name,filesOnly?data:new TextDecoder("utf8",{fatal:true}).decode(data));
     }
   }
   for (const name of scope) await visit(name,true);
@@ -56,7 +58,7 @@ export function mapOwner(graph,targets) {
   return owners.size>1?false:[...owners][0];
 }
 
-export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files) {
+export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files, onRoute) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
   const result = {executionAuthorized:false,productAccepted:false,impact};
@@ -88,6 +90,7 @@ export function focusWork({request,targets,entry,outcomes,contract}, files, grap
     // A confirmed entry can resolve a miss. Never narrow another match.
     if (entry!==undefined && route.reason==="NO_ANCHOR_MATCH")
       route = deriveMemoryRoute(graph,request,{impact:true,scope:[entry]});
+    onRoute?.(route);
     if (route.status!=="RECALL_CANDIDATE") {
       impact.gap = route.reason ?? route.gaps?.[0] ?? route.code ?? "CHECK_GRAPH";
       // A protected operation stays HELD. An authorised graph reader may
