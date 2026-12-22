@@ -1149,7 +1149,18 @@ async function runChange(host,input,services,state,update) {
   const {prepareChange,acceptChange,traceChange} = await import("./vydykhai.mjs");
   const {task,observation,graph,sources} = structuredClone(input);
   const {authorize,discover,worker,measure,verify} = services;
-  const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,...extra});
+  // Inspect the branch only after a substantive miss. Keep one diagnostic
+  // with the owner, even if a later bounded correction succeeds.
+  let memoryReview;
+  const reviewFailure=async()=>{
+    if (memoryReview || !graph || !observation?.request) return;
+    try {
+      const {reviewIncident}=await import("./memory-review.mjs");
+      memoryReview=reviewIncident(graph,observation.request,traceChange(task,observation.registry,observation.roots));
+    } catch { memoryReview={action:"RECOVER_SOURCE",executionAuthorized:false}; }
+  };
+  const stop = (reason,extra={})=>({status:"HELD",owner:task.owner,reason,task,productAccepted:false,
+    ...(memoryReview?{memoryReview}:{}),...extra});
   if (!["authorize","worker","measure","verify"].every(k=>typeof services[k]==="function") ||
       task.attempts?.length || !observation.registry) return stop("FRESH_AUTHORIZED_RUN_REQUIRED");
   const {memory,bindings} = await preparationIndex(observation.registry,sources,state);
@@ -1171,7 +1182,11 @@ async function runChange(host,input,services,state,update) {
     if (error === refused) return stop(refused.message);
     throw error;
   }
-  if (!p.assignment) return stop(p.reason,{next:p.ownerNext});
+  if (!p.assignment) {
+    if (task.pause==="CLEARED" && task.effects==="RECONCILED" && p.reason!==refused.message)
+      await reviewFailure();
+    return stop(p.reason,{next:p.ownerNext});
+  }
   const selected=[];
   for (const [i,group] of p.readback.surface.groups.entries()) {
     const key=canonicalJson([group.producer,group.input,...(group.decision?[group.decision]:[])]);
@@ -1243,6 +1258,7 @@ async function runChange(host,input,services,state,update) {
     task.attempts.push(attempt);
     task.budget.spent += usage.tokens;
     for (const k of ["tokens","readBytes","commands","ms"]) task.budget.bounds[k].spent += usage[k];
+    if (!ok && reason!==refused.message) await reviewFailure();
     if (reason) return stop(reason,{files,impact});
     if (ok) {
       task.action="accept";
@@ -1279,7 +1295,9 @@ async function runChange(host,input,services,state,update) {
         if (services.memory) for (const key of selected) services.memory.set(key,memory.get(key));
         verdict.learned=changes.length;
       }
-      return {...verdict,task,files,impact,proof,reused:p.reused,published:false};
+      if (!verdict.productAccepted) await reviewFailure();
+      return {...verdict,task,files,impact,proof,reused:p.reused,published:false,
+        ...(memoryReview?{memoryReview}:{})};
     }
     const diff = checks[0];
     if (task.review.required || task.attempts.length>=task.maxAttempts ||

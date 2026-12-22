@@ -4,7 +4,7 @@ import path from "node:path";
 import {lstat,readFile,readdir,realpath} from "node:fs/promises";
 import {canonicalJson,sha256} from "./memory-brief.mjs";
 import {workerConstraint,checkTransfers,caseRules,contractOutcomes,observePublicExamples} from "./task-continuity.mjs";
-import {deriveMemoryRoute,onlyAccessGaps} from "./memory-route.mjs";
+import {deriveMemoryRoute,onlyAccessGaps,parseSnapshot} from "./memory-route.mjs";
 
 const named = x=>typeof x==="string" && x.trim().length>0;
 const unique = xs=>Array.isArray(xs) && xs.length && xs.every(named) && new Set(xs).size===xs.length;
@@ -37,6 +37,25 @@ export async function readScope(scope, directory=process.cwd()) {
   return Object.fromEntries(files);
 }
 
+// Only compare references with already approved paths. Never open a path
+// obtained from memory. Ambiguous owners need a public boundary decision.
+export function mapOwner(graph,targets) {
+  const {anchors}=parseSnapshot(graph);
+  const owners=new Set();
+  for (const target of targets) {
+    if (!safe(target)) return null;
+    const matches=anchors.filter(([,kind,,,docs])=>{
+      if (!["MODULE","CAPABILITY"].includes(kind)) return false;
+      const refs=docs.match(/^contract:\s*(.+?)\s*;\s*implementation:\s*(.+)$/i);
+      return refs && (target===refs[1] || refs[2].split(/\s*,\s*/).some(p=>
+        safe(p.replace(/\/$/,"")) && (p.endsWith("/")?target.startsWith(p):target===p)));
+    });
+    for (const [id] of matches) owners.add(id);
+    if (!matches.length) owners.add(null);
+  }
+  return owners.size>1?false:[...owners][0];
+}
+
 export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
   const impact = inspectChange(before,files,targets);
@@ -58,6 +77,14 @@ export function focusWork({request,targets,entry,outcomes,contract}, files, grap
   if (graph===undefined && (entry!==undefined || outcomes!==undefined)) return hold("RESTORE_GRAPH");
   if (graph!==undefined) {
     let route = deriveMemoryRoute(graph,request,{impact:true});
+    if (entry===undefined && route.reason==="NO_ANCHOR_MATCH") {
+      const owner=mapOwner(graph,targets);
+      if (owner===false) return hold("CHECK_ENTRY");
+      if (owner) {
+        route=deriveMemoryRoute(graph,request,{impact:true,scope:[owner]});
+        impact.mappedEntry=owner;
+      }
+    }
     // A confirmed entry can resolve a miss. Never narrow another match.
     if (entry!==undefined && route.reason==="NO_ANCHOR_MATCH")
       route = deriveMemoryRoute(graph,request,{impact:true,scope:[entry]});

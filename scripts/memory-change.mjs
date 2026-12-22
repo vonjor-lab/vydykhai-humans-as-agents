@@ -1,0 +1,165 @@
+// Compile reviewed public facts into a separate v4 draft. No filesystem access.
+// Stable identity is the owner and condition, never a guess from similar text.
+import {sha256} from "./memory-brief.mjs";
+import {parseSnapshot} from "./memory-route.mjs";
+import {memoryHealth} from "./memory-review.mjs";
+import {section,tableRows} from "./artifact-markdown.mjs";
+
+const limits={admission:"NOT_GRANTED",semanticTruth:"NOT_VERIFIED",executionAuthorized:false};
+const norm=x=>x.normalize("NFKC").toLowerCase().replace(/\s+/gu," ").trim();
+const safe=x=>typeof x==="string" && x.trim()===x && x.length && x.length<=512 &&
+  !/[\x00-\x1f\x7f<>|\\`]|## |-----BEGIN|\bBearer\s|:\/\/[^/\s]*@|(?:password|passwd|secret|token|signature|api[_-]?key)\s*=/i.test(x);
+const exact=(x,keys)=>x && typeof x==="object" && Object.keys(x).every(k=>keys.includes(k));
+const stop=(code,ids=[])=>({...limits,status:"BLOCKED",code,ids:ids.slice(0,8),next:"REVIEW_SOURCE_WITH_OWNER"});
+const phrases=n=>n.fields.get("Recall when").split(";").map(norm);
+const evidenceConflict=(n,pair)=>norm(n.fields.get("Source / checked"))===norm(pair.join(" / "));
+const row=values=>"| "+values.join(" | ")+" |";
+
+export function draftChanges(graph,input,validate) {
+  if (input?.graphSha256!==sha256(graph)) return stop("STALE_GRAPH");
+  const {changes=[],probes=[]}=input;
+  if (!exact(input,["graphSha256","changes","probes"]) || !Array.isArray(changes) || changes.length>32 ||
+      !Array.isArray(probes) || probes.length>4 || !(changes.length+probes.length) ||
+      !graph.includes("<!-- vydykhai:project-memory-graph v4 -->") || validate(graph).length)
+    return stop("CHECK_GRAPH_AND_CHANGES");
+  const {anchors,nodes,routes}=parseSnapshot(graph);
+  const ledger=tableRows(section(graph,"## Source Coverage Ledger",["## Pending Memory Events"]),/^Source \/ participant$/i);
+  const resolve=name=>anchors.filter(a=>a[0]===name || a[2].split(/\s+\/\s+/).some(s=>norm(s)===norm(name)));
+  const eol=graph.includes("\r\n")?"\r\n":"\n";
+  const lines=graph.split(/\r?\n/);
+  const insert=(before,content)=>{
+    let at=lines.indexOf("## "+before);
+    if (at<0) throw Error("missing section");
+    while (at && !lines[at-1].trim()) at--;
+    lines.splice(at,0,...content);
+  };
+  const ids=new Set(), added=[], links=[], sources=[], replay=[], pending=[];
+  for (const change of changes) {
+    if (!exact(change,["about","when","apply","because","verify","source","previous","links","avoid","scope"]))
+      return stop("CHECK_FIELDS");
+    const {about,when,apply,because,verify,source,previous,links:edges=[]}=change;
+    if (![about,when,apply,because,verify].every(safe) || when.includes(";") ||
+        !Array.isArray(source) || source.length!==2 || !source.every(safe) ||
+        !Array.isArray(edges) || edges.length>32 ||
+        [previous,change.avoid,change.scope].some(x=>x!==undefined && !safe(x))) return stop("PUBLIC_FACT_REQUIRED");
+    const owners=resolve(about);
+    if (owners.length!==1) return stop("CONFIRM_OWNER",owners.map(a=>a[0]));
+    const owner=owners[0][0], key=norm(when);
+    const matches=nodes.filter(n=>n.about.includes(owner) && phrases(n).includes(key));
+    if (matches.length>1) return stop("AMBIGUOUS_RULE",matches.map(n=>n.id));
+    const prior=matches[0];
+    const id=prior?.id ?? "MEM-"+sha256(JSON.stringify([owner,key])).slice(0,16);
+    if (ids.has(id)) return stop("RECONCILE_INPUTS",[id]);
+    ids.add(id);
+    if (!prior && (previous!==undefined || nodes.some(n=>n.id===id))) return stop("CHECK_IDENTITY",[id]);
+    if (prior && (prior.status!=="ACTIVE" || prior.about.length!==1 ||
+        !["DECISION","INVARIANT","REQUIREMENT"].includes(prior.type))) return stop("PROTECTED_RULE",[id]);
+    const old=k=>prior?.fields.get(k);
+    const scope=change.scope ?? old("Applies / exceptions") ?? when;
+    const avoid=change.avoid ?? old("Avoid") ?? "Do not extend beyond this condition";
+    const fields=[["Apply",apply],["Because",because],["Verify",verify],["Avoid",avoid],["Applies / exceptions",scope]];
+    const changed=fields.some(([k,v])=>old(k)!==v);
+    if (prior && changed && (previous!==old("Apply") || evidenceConflict(prior,source) ||
+        old("Verify").startsWith("case:") && verify!==old("Verify")))
+      return stop("CONFIRM_REVISION",[id]);
+    const duplicate=pending.find(n=>n.owner===owner &&
+      (n.apply===norm(apply) || n.scope===norm(scope)));
+    if (duplicate) return stop("RECONCILE_INPUTS",[duplicate.id,id]);
+    pending.push({id,owner,apply:norm(apply),scope:norm(scope)});
+    if (!prior || changed) {
+      const overlaps=nodes.filter(n=>n.id!==id && n.about.includes(owner) &&
+        ((apply!==old("Apply") && norm(n.fields.get("Apply"))===norm(apply)) ||
+         (scope!==old("Applies / exceptions") && norm(n.fields.get("Applies / exceptions"))===norm(scope))));
+      if (overlaps.length) return stop("CHECK_EXISTING_RULE",overlaps.map(n=>n.id));
+    }
+    const evidence=source.join(" / ");
+    const linksBefore=links.length;
+    const touched=new Set([owner]);
+    for (const edge of edges) {
+      if (!Array.isArray(edge) || edge.length!==4 || !edge.every(safe)) return stop("CHECK_LINK");
+      const [from,relation,to,condition]=edge, a=resolve(from), b=resolve(to);
+      if (a.length!==1 || b.length!==1) return stop("CONFIRM_ENDPOINT");
+      const left=a[0][0], right=b[0][0];
+      if (left!==owner && right!==owner) return stop("CHECK_LINK_SCOPE");
+      touched.add(left); touched.add(right);
+      const known=[...routes,...links].find(r=>r[0]===left && r[1]===relation && r[2]===right);
+      if (known && known[3]!==condition) return stop("CONFIRM_LINK",[left,right]);
+      if (!known) links.push([left,relation,right,condition,evidence]);
+    }
+    const covered=ledger.find(r=>r[0]===source[0] && r[1]===source[1]);
+    if (covered) {
+      if (changed || links.length!==linksBefore || covered[4]!=="COVERED" || !covered[3].split(/\s*[,;]\s*/).includes(id) ||
+          [...touched].some(a=>!covered[2].split(/\s*[,;]\s*/).includes(a)))
+        return stop("CHECK_SOURCE_REVISION",[id]);
+    } else {
+      let record=sources.find(s=>s[0]===source[0] && s[1]===source[1]);
+      if (!record) sources.push(record=[...source,new Set(),[]]);
+      for (const anchor of touched) record[2].add(anchor);
+      record[3].push(id);
+    }
+    replay.push([when,id]);
+    if (!changed) continue;
+    fields.push(["Source / checked",evidence]);
+    if (prior) {
+      const start=lines.findIndex(x=>x.startsWith("### "+id+" "));
+      if (start<0) return stop("REVIEW_FORMAT",[id]);
+      for (const [k,v] of fields) {
+        const pos=lines.indexOf("- "+k+": "+old(k),start);
+        if (pos<0 || lines.slice(start+1,pos).some(x=>x.startsWith("##"))) return stop("REVIEW_FORMAT",[id]);
+        lines[pos]="- "+k+": "+v;
+      }
+    } else {
+      added.push(id);
+      insert("Source Coverage Ledger",["### "+id+" - "+when,"- Type / status: DECISION / ACTIVE",
+        "- About: "+owner,"- Recall when: "+when,...fields.map(([k,v])=>"- "+k+": "+v),
+        "- Owner gate: none","- Return / close when: NOT_REQUIRED","- Relations: about -> "+owner]);
+    }
+  }
+  if (links.length) insert("Current Memory Nodes",links.map(row));
+  if (sources.length) insert("Pending Memory Events",sources.map(([s,r,a,n])=>
+    row([s,r,[...a].join(", "),n.join(", "),"COVERED","Review decision and behaviour",s+" / "+r])));
+  // Bind missing baselines only. Existing executable probes cannot be weakened.
+  const seen=new Set();
+  let bound=0;
+  for (const probe of probes) {
+    if (!exact(probe,["slot","request","required","exclude","transfers","source"])) return stop("CHECK_PROBE");
+    const {slot,request,required,exclude=[],transfers=[],source}=probe;
+    const valid=id=>typeof id==="string" && /^(?:MEM|ENT)-[\w-]+$/.test(id);
+    if (!["CURRENT","NEXT","CROSS_DOMAIN","PRIOR_MISS"].includes(slot) || seen.has(slot) ||
+        !safe(request) || !safe(source) || !Array.isArray(required) || !required.every(valid) ||
+        !required.some(id=>id.startsWith("MEM-")) || !Array.isArray(exclude) || !exclude.every(valid) ||
+        !Array.isArray(transfers) || !transfers.every(t=>Array.isArray(t) && t.length===3 &&
+          t.every(id=>valid(id) && id.startsWith("ENT-"))) || slot==="CROSS_DOMAIN" && !transfers.length)
+      return stop("CHECK_PROBE");
+    seen.add(slot);
+    const pos=lines.findIndex((line,i)=>i>lines.indexOf("## Live Retrieval Probes") &&
+      line.startsWith("|") && line.split("|")[1].trim()===slot);
+    if (pos<0) return stop("REVIEW_FORMAT");
+    const check=["check",...required,...exclude.map(x=>"!"+x),...transfers.map(t=>t.join(">"))].join(" ");
+    const cells=lines[pos].split("|").map(x=>x.trim());
+    if (cells[3].startsWith("check ")) {
+      if (cells[2]!==request || cells[3]!==check || cells[6]!==source) return stop("RETAIN_PROBE");
+      continue;
+    }
+    lines[pos]=row([slot,request,check,"Local retrieval replay","PASS / retrieval only",source]);
+    bound++;
+  }
+  if (!bound && !sources.length && !links.length) return {...limits,status:"NO_CHANGE",ids:[...ids]};
+  for (const [name,count] of [["nodes",nodes.length+added.length],["routes",routes.length+links.length]]) {
+    const pos=lines.findIndex(x=>x.startsWith("Declared "+name+":"));
+    if (pos<0) return stop("REVIEW_FORMAT");
+    lines[pos]="Declared "+name+": "+count;
+  }
+  const candidate=lines.join(eol);
+  if (validate(candidate).length) return stop("INVALID_DRAFT");
+  const after=parseSnapshot(candidate);
+  for (const [request,id] of replay) {
+    const route=after.impact(request);
+    if (route.status!=="RECALL_CANDIDATE" || !route.items.some(n=>n.id===id)) return stop("REPLAY_FAILED",[id]);
+  }
+  const health=memoryHealth(candidate);
+  if (health.status==="REVIEW_BRANCH" || health.findings.some(f=>seen.has(f.slot))) return stop("REPLAY_FAILED");
+  return {...limits,status:"DRAFT_ONLY",ids:[...ids],bound,added:added.length,links:links.length,
+    graphSha256:input.graphSha256,candidateSha256:sha256(candidate),health:health.status,
+    next:"INDEPENDENT_REVIEW",candidate};
+}

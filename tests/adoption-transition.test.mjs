@@ -5,9 +5,11 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync,realpathSync} from "node:f
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
+import {fixtureRanges} from "./adoption-fixture.mjs";
 import {graph,node,healthyState} from "./adoption-fixture.mjs";
 import {verifyAdoptionUse, assessTransition} from "../scripts/adoption-step.mjs";
 import {assessCapabilityReadiness, assessUpdateAcceptance, resourceCoverageBinding} from "../scripts/adoption-plan.mjs";
+import {compareInventory} from "../scripts/memory-review.mjs";
 import {auditMemory} from "../scripts/memory-route.mjs";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
@@ -16,7 +18,7 @@ const options={requireTeamSync:true,requireScenarioProof:true,requireSharedGraph
 const scope="quotes", area="billing", transfer=["ENT-QUOTE","ENT-DATA","ENT-DOWNSTREAM"];
 const pointer=node("MEM-READ","POINTER","ENT-QUOTE","Ask owner",{
   "Protected pointer (POINTER only)":"owner | vault:fake-reader | staging read | check role | receipt:demo | recheck on return"});
-const protectedGraph=graph([pointer]);
+
 const missingEdge=graph().replace("ENT-DOWNSTREAM | consumes | ENT-DATA","ENT-DOWNSTREAM | serves | ENT-GOAL");
 function sample(){
   const ids=["code-map","module-map","module-contracts","graph-routes","verification"];
@@ -40,7 +42,15 @@ function sample(){
       "semanticIntegration","nextRetrieval"].map(k=>[k,"proof:"+k]))};
   return d;
 }
-function assess(d,g=graph()){
+const reviewedGraph=(extra=[])=>graph(extra)
+  .replace("CURRENT | fixture | declared route","CURRENT | quotation | check MEM-RATE !ENT-OTHER")
+  .replace("NEXT | fixture | declared route","NEXT | inventory | check MEM-GOAL !MEM-RATE")
+  .replace("CROSS_DOMAIN | fixture | declared route","CROSS_DOMAIN | supplier offer | check ENT-QUOTE>ENT-DATA>ENT-DOWNSTREAM MEM-DOWNSTREAM")
+  .replace("PRIOR_MISS | fixture | declared route","PRIOR_MISS | adjust quotation | check MEM-RATE");
+const inventory=compareInventory(reviewedGraph(),reviewedGraph(),{ranges:fixtureRanges});
+const protectedGraph=reviewedGraph([pointer]).replaceAll("check MEM-RATE","check MEM-READ MEM-RATE")
+  .replace(">ENT-DOWNSTREAM MEM-DOWNSTREAM",">ENT-DOWNSTREAM MEM-DOWNSTREAM MEM-READ");
+function assess(d,g=reviewedGraph()){
   return assessTransition({requirements:manifest.adoptionRequirements,capabilityReadiness:assessCapabilityReadiness(d,options)},
     d,undefined,{graph:g,audit:auditMemory,integrity:true});
 }
@@ -68,6 +78,7 @@ test("a missing receiver, forgotten condition or missing access cannot hide in a
   assert.ok(!JSON.stringify(check).includes("fake-reader"));
   d.transition.access=[{key:check.reviewKey,anchor:"ENT-QUOTE",status:"RECHECKED",owner:"administrator",evidence:"receipt:8"}];
   assert.equal(assess(d,protectedGraph).action,"INDEPENDENT_REVIEW");
+  assert.equal(assess(d,protectedGraph.replace("MEM-READ MEM-RATE","MEM-RATE")).action,"VERIFY_ACCESS");
   assert.equal(assess(d,protectedGraph.replace("revision-2","revision-3")).action,"VERIFY_ACCESS");
   const mixed=assess(d,protectedGraph.replace("ENT-DOWNSTREAM | consumes | ENT-DATA","ENT-DOWNSTREAM | serves | ENT-GOAL"));
   assert.equal(mixed.action,"ASSIGN_MAINTENANCE");
@@ -75,6 +86,7 @@ test("a missing receiver, forgotten condition or missing access cannot hide in a
 });
 test("cannot omit an inventory area or use stale review, a self-review or a synthetic observation",()=>{
   const d=sample(), t=d.transition;
+  assert.equal(assess(d,graph()).reason,"REVIEW_MEMORY_BRANCH");
   const [p]=t.probes;
   p.area="unknown";assert.equal(assess(d).action,"INVENTORY_ROUTES");p.area=area;
   delete p.noAccess;assert.equal(assess(d).action,"INVENTORY_ROUTES");p.noAccess="local:1";
@@ -86,6 +98,8 @@ test("cannot omit an inventory area or use stale review, a self-review or a synt
   t.review={key,author:"reviewer",reader:"reviewer",forward:"case:1",reverse:"case:2",neighbour:"case:3"};
   assert.equal(assess(d).action,"INDEPENDENT_REVIEW");
   t.review.author="writer";
+  assert.equal(assess(d).action,"REVIEW_MEMORY_INVENTORY");
+  t.review.inventory={key:inventory.inventoryKey,rows:23,evidence:"independent:1"};
   t.use={key,work:"task:8",kind:"LAB",application:"result:8",verification:"check:8",continuation:"next:9",result:"PASS",tokens:56,elapsedMs:300};
   assert.equal(assess(d).action,"OBSERVE_NEXT_USE");
   t.use.kind="REAL";t.use.result="FAIL";
@@ -130,9 +144,14 @@ test("installed adoption-plan resumes after restart and binds closure to current
   run(root,["update",dir,"--from",root]);
   assert.equal(inspect(args).transition.action,"WAIT_OWNER");
   delete d.owner;
-  put("readiness.json",d);put("graph.md",graph());
-  const key=inspect(args).transition.reviewKey;
+  put("readiness.json",d);put("graph.md",reviewedGraph());
+  const checked=inspect(args);
+  assert.equal(checked.memoryReview.status,"PROBES_MATCH");
+  const key=checked.transition.reviewKey;
   d.transition.review={key,author:"writer",reader:"reviewer",forward:"case:1",reverse:"case:2",neighbour:"case:3"};
+  put("readiness.json",d);
+  assert.equal(inspect(args).transition.action,"REVIEW_MEMORY_INVENTORY");
+  d.transition.review.inventory={key:inventory.inventoryKey,rows:checked.memoryReview.total,evidence:"independent:1"};
   d.transition.use={key,kind:"REAL",work:"task:9",application:"result:9",verification:"check:9",continuation:"next:10",
     result:"PASS",elapsedMs:80,tokens:null,unmetered:"provider:limited"};
   const state=healthyState.replace("## Control Snapshot", "## Control Snapshot\nFramework: "+manifest.version+"\nCapability adoption: "+
@@ -148,7 +167,7 @@ test("installed adoption-plan resumes after restart and binds closure to current
   assert.equal(declared.status,"DECLARED_COMPLETE");
   assert.equal(declared.action,"VERIFY_HOST_APPLICATION");
   assert.deepEqual(inspect(final).transition,declared);
-  const event=(id,binding)=>({binding,id,kind:({"case:1":"forward","case:2":"reverse","case:3":"neighbour",
+  const event=(id,binding)=>({binding,id,inventoryKey:inventory.inventoryKey,rows:checked.memoryReview.total,kind:({"independent:1":"inventory","case:1":"forward","case:2":"reverse","case:3":"neighbour",
     "result:9":"application","check:9":"verification","next:10":"continuation"})[id],work:"task:9",
     attempt:"attempt:1",actor:id==="result:9"?"writer":id==="next:10"?"manager":"reviewer",owner:"manager",
     source:"LIVE",result:id==="next:10"?"WAIT":"PASS",readback:"verified:"+id});
@@ -160,6 +179,8 @@ test("installed adoption-plan resumes after restart and binds closure to current
   assert.equal((await verify(()=>{throw Error("offline")})).status,"PENDING");
   assert.equal((await verifyAdoptionUse(declared,{...d.transition,use:{...d.transition.use,work:"task:10"}},event)).status,"PENDING");
   assert.equal((await verify((id,key)=>({...event(id,key),readback:"same"}))).status,"PENDING");
+  assert.equal((await verify((id,key)=>({...event(id,key),rows:0}))).status,"PENDING");
+  assert.equal((await verify((id,key)=>({...event(id,key),inventoryKey:"old"}))).status,"PENDING");
   const closed={transition:await verify(event)};
   assert.equal(closed.transition.status,"ACCEPTED");
   assert.equal(closed.transition.executionAuthorized,false);

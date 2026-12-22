@@ -35,7 +35,7 @@ Public entry: <export/API/command and supported protocol/schema versions>
 - Accepted public boundary: <entry/input/output and revision; distinguish internal passes and independently accepted capability from unfinished parent>
 - Applicability: <supported input families and conditions, excluded cases, defined refusal behavior; an example is not a reusable capability>
 - Excludes: <nearby responsibilities it does not own>
-- Resolved composition: <parent/child ids and exact releases/dependency lock; aggregate revision, combined proof and upgrade/rollback route; no private imports or direct access to another module's owned data>
+- Resolved composition: <owner, supported delivery mode, public child contracts and exact releases, runtime source and dependency lock, clean entry point, combined proof at aggregate revision, data-safe upgrade and rollback. No private imports or undeclared access to another owner’s state.>
 - Project architecture: <applicable shared data/identity, interface/versioning, security and dependency rules; references to accepted decisions, not copied policy>
 
 ## Inputs And Authority

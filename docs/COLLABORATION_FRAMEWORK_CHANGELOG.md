@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.9 - Continuity · unreleased
+
+Isolated candidate from Final Patch 57fe9f8b. Start local work directly. A composite owns reproducible delivery through its declared public dependencies. Retain prior examples at each receiver. Review all graph rows before first adoption. Compare independent sources including declined experiments and the original graph against a private revision. Reuse an unambiguous mapped target or single registered producer on a name miss. Project the applicable facts and checks together. Compile reviewed public changes and missing probes into a separate draft, preserving prior source ranges. Compare independent expectations before adoption. No activation or release.
+
 ## 2.3.0 - 2026-12-15
 
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.
