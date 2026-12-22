@@ -214,3 +214,34 @@ export function inspectChange(before,after,targets) {
   const candidate = hash([...affected,...review].map(f=>[f,before[f]??null,after[f]??null]));
   return {changed,outside,affected,unresolved:[...unresolved].sort(),candidate,...(review.length?{review}:{})};
 }
+
+// A normal test runner supplies observations, never commands. This report
+// locates a public discrepancy. It cannot prove who measured the values.
+export async function checkPublicRun(input) {
+  const limits={executionAuthorized:false,productAccepted:false};
+  const gap=reason=>({...limits,status:"UNVERIFIED",reason});
+  const {revision,contract,receivers,observations}=input??{};
+  const rows=contractOutcomes(contract);
+  const fields=["producer","input","consumer","signal","given"];
+  const valid=s=>named(s) && s.trim()===s && s.length<=4096 && !/[\n\r\0]/.test(s);
+  if (!valid(revision) || !rows?.length || !Array.isArray(receivers) || !Array.isArray(observations) ||
+      !rows.every(r=>[...fields,"control","expected","absent","source"].every(k=>valid(r[k])) &&
+        r.given!==r.control && r.expected!==r.absent)) return gap("RESTORE_PUBLIC_CASES");
+  const expected=new Set(rows.map(r=>JSON.stringify([r.producer,r.input,r.consumer])));
+  if (receivers.length!==expected.size || !receivers.every(t=>expected.delete(JSON.stringify(t))))
+    return gap("CHECK_RECEIVERS");
+  const key=o=>JSON.stringify([...fields.map(k=>o[k]),o.substitute??null]);
+  const seen=new Map();
+  for (const o of observations) {
+    if (o?.revision!==revision || ![...fields,"actual","evidence"].every(k=>valid(o[k])) ||
+        (o.substitute!==undefined && !valid(o.substitute)) || seen.has(key(o))) return gap("CHECK_OBSERVATIONS");
+    seen.set(key(o),o);
+  }
+  const report=await observePublicExamples(contract,args=>{
+    const row=seen.get(key(args));
+    seen.delete(key(args));
+    return row;
+  });
+  if (seen.size || report.status==="UNVERIFIED") return gap("RECONCILE_OBSERVATIONS");
+  return Buffer.byteLength(JSON.stringify(report))<=4096 ? {...limits,...report} : gap("SPLIT_PUBLIC_REPORT");
+}

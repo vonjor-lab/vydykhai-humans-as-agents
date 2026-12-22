@@ -1008,7 +1008,7 @@ export async function observeChange(task, readback, measure) {
   } else {
     proof.outcomes = await measureTransfers(proof.contract,proof.surface.groups,measure,results);
   }
-  const verdict = compareObservations(results);
+  const verdict = compareObservations(results,proof.contract);
   if (verdict.status==="UNVERIFIED") return gap("restore missing public observations");
   if (verdict.status==="DIFFERENCE") return {...verdict,owner:t.owner};
   return {status:"OBSERVED",proof,productAccepted:false};
@@ -1047,12 +1047,28 @@ async function measureTransfers(contract,groups,measure,results) {
   return outcomes;
 }
 
-function compareObservations(results) {
+function compareObservations(results,contract) {
   if (!results.length || results.some(r=>![r.check,r.expected,r.actual,r.evidence].every(text)))
     return {status:"UNVERIFIED"};
-  const mismatch = results.filter(r=>r.actual!==r.expected)
-    .sort((a,b)=>Buffer.byteLength(a.check)-Buffer.byteLength(b.check))[0];
-  if (mismatch) return {status:"DIFFERENCE",checks:[mismatch]};
+  const failures=results.filter(r=>r.actual!==r.expected);
+  if (failures.length) {
+    // Prefer a failing input boundary over its downstream symptoms. Only
+    // use size to break ties. Never manufacture an order in a failing loop.
+    let first=failures;
+    if (contract?.length && failures.length>1) {
+      const downstream=new Set(failures.map(r=>JSON.parse(r.check).consumer));
+      const outputs=new Map();
+      for (const row of contract) {
+        if (!outputs.has(row.producer)) outputs.set(row.producer,new Set());
+        for (const consumer of Object.keys(row.expected)) outputs.get(row.producer).add(consumer);
+      }
+      for (const id of downstream) for (const next of outputs.get(id)??[]) downstream.add(next);
+      first=failures.filter(r=>!downstream.has(JSON.parse(r.check).producer));
+      if (!first.length) return {status:"UNVERIFIED"};
+    }
+    const mismatch=first.sort((a,b)=>Buffer.byteLength(a.check)-Buffer.byteLength(b.check))[0];
+    return {status:"DIFFERENCE",checks:[mismatch]};
+  }
   return {status:"OBSERVED"};
 }
 
@@ -1061,5 +1077,5 @@ export async function observePublicExamples(contract,measure) {
   const results = [];
   const groups = contract.map(c=>({consumers:Object.keys(c.expected)}));
   await measureTransfers(contract,groups,measure,results);
-  return {...compareObservations(results),checksRun:results.length,productAccepted:false};
+  return {...compareObservations(results,contract),checksRun:results.length,productAccepted:false};
 }
