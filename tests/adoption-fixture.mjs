@@ -102,4 +102,5 @@ ${["CURRENT", "NEXT", "CROSS_DOMAIN", "PRIOR_MISS"].map(x=>`| ${x} | fixture | d
 `;
 }
 
+export const fixtureRanges=[0,1,2,3].map(i=>["decision-"+i,"revision-2"]).concat([["artifact","revision-2"],["inventory","revision-1"]]);
 export {healthyState,node,graph};

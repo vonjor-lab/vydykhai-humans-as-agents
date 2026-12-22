@@ -2,7 +2,7 @@
 
 ## 2.3.8 - Next · unreleased
 
-Isolated candidate from Final Patch 57fe9f8b. Start local work directly. A composite owns reproducible delivery through its declared public dependencies. Retain prior examples at each receiver. No activation or release.
+Isolated candidate from Final Patch 57fe9f8b. Start local work directly. A composite owns reproducible delivery through its declared public dependencies. Retain prior examples at each receiver. Review all graph rows before first adoption. Compare independent sources including declined experiments and the original graph against a private revision. Reuse an unambiguous mapped target on a name miss. No activation or release.
 
 ## 2.3.0 - 2026-12-15
 

@@ -1635,3 +1635,27 @@ test("accepted preparation tied only to a registry filename must be rediscovered
   assert.notEqual((await run()).status,"PROPOSED");
   assert.equal((await run(()=>contract)).reused,0);
 });
+
+test("Memory M3 host detects the missing receiver before dispatch",async t=>{
+  const {openControlHost} = await import("../scripts/control-host.mjs");
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(),"linked-")));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const host = await openControlHost(dir,{workspace:"lab",owner:"manager",executor:"owner",reviewer:"reviewer",policy:"1".repeat(64),allowanceJournal:"delta-v1"},{});
+  await host.initialize();
+  const {task,contract,observation,g} = change();
+  task.budget.bounds = Object.fromEntries(["tokens","ms","commands","readBytes"].map(k=>[k,{limit:1000,spent:10,next:k==="tokens"?100:900}]));
+  const {groups,...registry}=observation.surface;
+  const {producer,input,consumers}=groups[0];
+  registry.modules=[{id:producer,outputs:[{input,consumers,shared:true,sources:["spec"],decision:"label"}]},
+    ...consumers.map(id=>({id,outputs:[]}))];
+  delete observation.surface;
+  Object.assign(observation,{registry,roots:[producer]});
+  const broken=g.replace("ENT-DOWNSTREAM | consumes | ENT-DATA","ENT-DOWNSTREAM | serves | ENT-GOAL");
+  let starts=0;
+  const r=await host.runChange({task,graph:broken,observation,sources:{"label.mjs":"copy"}},{
+    authorize:async()=>true,discover:async()=>contract,
+    worker:async()=>{starts++;throw Error()},measure:assert.fail,verify:assert.fail});
+  assert.equal(starts,0);
+  assert.equal(r.memoryReview.action,"RECONCILE_RECEIVERS");
+  assert.equal(r.memoryReview.broken,1);
+});
