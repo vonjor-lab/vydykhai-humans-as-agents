@@ -47,7 +47,9 @@ const ranges= [
   ["Standalone pilot", "ace30a28d93c7b841e74bf332326467dc6fab8ad"],
   ["MEM237","S1-S4"],
   ["Next","c067141e5725a2a979c3a680c4fd987dca2aab7e"],
-  ["NEXT238","S1-S4"]
+  ["NEXT238","S1-S4"],
+  ["Continuity","5773195eca3b73a0b5fbbf0e92c9275bc5741c1b"],
+  ["CONT239","27-sessions"]
 ];
 const validate=g=>validateMemoryGraph(g,manifest,{inspectionOnly:true});
 assert.deepEqual(validate(graph),[]);
@@ -62,8 +64,11 @@ do {
   if (!cursor) assert.equal(entries.length,page.total);
 } while(cursor);
 const expectations=[["запись нового решения","ENT-RECALL",
-  "Владелец передаёт условие, решение, основание, проверку и источник. Программа оформляет черновик. Проверяющий сверяет его с оригиналом.",
-  "Повторить запись без дублирования. Сменить исполнителя и проверить применение на новом входе."]];
+  "Владелец передаёт условие, решение, основание, проверку и источник. Программа оформляет черновик. Независимый проверяющий сверяет его с оригиналом и указывает, от каких источников зависит решение.",
+  "Повторить запись без дублирования. Сменить исполнителя и проверить применение на новом входе."],
+  ["почему забыли договорённость","ENT-RECALL",
+  "При промахе проверить публичный вход по карте. Использовать принятое правило в проверенных границах. Исследовать изменившееся основание и проверять каждого текущего получателя.",
+  "Сопоставить чтение до первой правки, поведение при неизменных данных и реакцию на замену источника."]];
 const summary=compareInventory(graph,graph,{ranges,expectations});
 const misleading=graph.replace("Программа оформляет черновик.","Программа сразу публикует решение.");
 assert.equal(memoryHealth(misleading).status,"PROBES_MATCH");
@@ -89,6 +94,24 @@ assert.equal(report.status,"NEEDS_DISCOVERY");
 assert.deepEqual(report.issues.map(i=>i.reason),["MISSING_SOURCE","LOST_HISTORY"]);
 const omitted=compareInventory(loss,loss,{ranges});
 assert.deepEqual(omitted.issues.map(i=>i.reason),["MISSING_SOURCE"]);
-console.log({revisionSources:ranges.length-2,trialSummaries:2,rows:entries.length,nodes:snapshot.nodes.length,
+console.log({revisionSources:ranges.length-3,trialSummaries:3,rows:entries.length,nodes:snapshot.nodes.length,
   probes:memoryHealth(graph).checked,removedHistory:report.issues.map(i=>i.reason),
   initiallyMissing:omitted.issues[0].reason,original:summary.status,semanticTruth:summary.semanticTruth});
+
+// Rehearse approval in memory on a synthetic owner input. The reviewer must
+// establish actual authority independently when running the model experiment.
+const {reviewInventory,recheck,knowledge}=await import("../../scripts/memory-review.mjs");
+const basis=[[0,["scripts/memory-change.mjs","docs/workflows/memory-recall.md"]],
+  [1,["scripts/memory-review.mjs","docs/workflows/memory-recall.md"]]];
+const inputs=async paths=>Object.fromEntries(paths.map(p=>[p,read(p)]));
+const verifiedSnapshot=await reviewInventory(graph,graph,{ranges,expectations,basis},inputs);
+const route=snapshot.impact(expectations[1][0]);
+const show=async read=>knowledge(route,await recheck(route,graph,JSON.stringify(verifiedSnapshot),read));
+const ready=await show(inputs);
+assert.equal(ready.reuseFacts.length,2);
+assert.equal(ready.executionAuthorized,false);
+const stale=await show(async paths=>({...await inputs(paths),"scripts/memory-review.mjs":"replacement"}));
+assert.deepEqual(stale.changed,["MEM-LOOKUP"]);
+assert.equal(stale.retained.length,1);
+assert.equal(stale.status,"NEEDS_DISCOVERY");
+console.log({stable:ready.reuseFacts,stale:stale.changed,retained:stale.retained.map(n=>n.id)});

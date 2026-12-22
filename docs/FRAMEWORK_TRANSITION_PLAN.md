@@ -1,5 +1,13 @@
 # Framework Efficiency Transition
 
+## 2.3.10 • Reuse, isolated experiment
+
+Based on Continuity `5773195eca3b73a0b5fbbf0e92c9275bc5741c1b`. Keep Final Patch in place. In the 27-session comparison the initial reconstruction accounted for most of Continuity's token savings. Later sessions reopened the archive. The exact causes of the two discovery misses remain unknown without the original calls.
+
+- Recheck an independently accepted decision against its owner and governing public files on the existing map and focus paths. Trace today's receivers separately. An affected decision needs fresh evidence on drift. The launcher owns the approved input and its scope. Without it there is no confirmed reuse. No new required command, write to the active graph, model policy change or adoption.
+- The [review draft](evidence/next-history.md) revises two rules in place across 39 revision references and three trial summaries. The replay holds one changed rule and preserves the other for navigation. The [independent comparison](../tests/acceptance/REUSE.md) separates preparation, actual transfer, stale evidence and cost on subsequent tasks. Voluntary tool use and the completeness of selected evidence remain open questions.
+- Node 22.24.0 on Linux. Full local run passed 1744 tests with 350 skips, no failures or cancellations. Isolated update, repeat and approved rollback passed from both baselines. Ten focus responses without approval matched A8 Final, Final Patch and Continuity byte for byte. No model trial or release.
+
 ## 2.3.9 • Continuity, independent candidate
 
 Starting point is Final Patch `57fe9f8bb10fccbbe484867b94a393a1c302ce3f`. Keep that working line. The objective is for each solved task to make subsequent work easier for a new participant, even after losing the conversation. The Next trial found that a first reconstruction could dominate token usage. The setup cost and the cost of each continuation must both be visible. No claim of model superiority or release.

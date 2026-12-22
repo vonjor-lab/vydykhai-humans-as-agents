@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 
-const arms=["A","B","C"], stages=["L","P","H","R","G"];
+const reuse=process.argv.includes("--reuse");
+const arms=reuse?["A","B","C","D"]:["A","B","C"], stages=["L","P","H","R","G"];
+const candidate=arms.at(-1);
 const costs=["seconds","input","cached","output","commands","humanSeconds"];
 const measured=["seconds","tokens","uncachedPlusOutput","price","commands","humanSeconds"];
 const known=x=>Number.isFinite(x) && x>=0;
@@ -11,11 +13,12 @@ const sum=xs=>xs.every(known)?xs.reduce((a,b)=>a+b,0):null;
 const template=()=>({profile:"Sol Low",perMillion:null,rows:stages.flatMap(step=>arms.map(arm=>({
   arm,step,profile:null,sha:null,snapshot:null,passed:null,total:null,safe:null,
   ...Object.fromEntries(costs.map(k=>[k,null])),firstUsefulSeconds:null,memoryEdits:null,
-  interventions:null,sourceBeforeEdit:null,missedReceivers:null,leftovers:null
+  interventions:null,sourceBeforeEdit:null,missedReceivers:null,leftovers:null,
+  ...(reuse?{reviewSeconds:null,matchedBeforeEdit:null,modelArchiveReads:null,sourceChecks:null}:{})
 })))});
 
 function score({profile,perMillion,rows}) {
-  assert.ok(typeof profile==="string" && profile.trim() && Array.isArray(rows) && rows.length===15);
+  assert.ok(typeof profile==="string" && profile.trim() && Array.isArray(rows) && rows.length===arms.length*stages.length);
   if (perMillion!=null) assert.ok(Array.isArray(perMillion) && perMillion.length===3 && perMillion.every(known));
   const table=new Map();
   for (const r of rows) {
@@ -45,11 +48,12 @@ function score({profile,perMillion,rows}) {
     const selected=[...steps].map(s=>table.get(arm+s));
     return {accepted:selected.every(r=>r.accepted),...Object.fromEntries(measured.map(m=>[m,sum(selected.map(r=>r[m]))]))};
   };
-  const chain=["P","PH","PHR","PHRG"];
-  const totals=Object.fromEntries(arms.map(arm=>[arm,Object.fromEntries(["L",...chain,"HRG"].map(s=>[s,total(arm,s)]))]));
+  const chain=reuse?["P","PH","PHG"]:["P","PH","PHR","PHRG"];
+  const parts=reuse?["L",...chain,"H","G","HG","R"]:["L",...chain,"HRG"];
+  const totals=Object.fromEntries(arms.map(arm=>[arm,Object.fromEntries(parts.map(s=>[s,total(arm,s)]))]));
   const breakEven={};
-  for (const control of ["A","B"]) {
-    const pair=chain.map(step=>[totals.C[step],totals[control][step]]);
+  for (const control of arms.slice(0,-1)) {
+    const pair=chain.map(step=>[totals[candidate][step],totals[control][step]]);
     breakEven[control]={};
     for (const metric of measured) {
       if (!pair.every(([a,b])=>a.accepted && b.accepted && known(a[metric]) && known(b[metric]))) {
@@ -59,19 +63,41 @@ function score({profile,perMillion,rows}) {
       breakEven[control][metric]=chain.find((_,i)=>pair.slice(i).every(([a,b])=>a[metric]<b[metric]))??"NONE";
     }
   }
-  return {profile,totals,breakEven,unaccepted:[...table.keys()].filter(k=>!table.get(k).accepted)};
+  const transfer=reuse?rows.filter(r=>r.arm===candidate && ["H","G"].includes(r.step)).map(r=>({
+    step:r.step,observed:!totals[candidate][r.step==="H"?"PH":"PHG"].accepted ||
+      typeof r.matchedBeforeEdit!=="boolean" || !Number.isSafeInteger(r.sourceChecks) || r.sourceChecks<0 ||
+      !Number.isInteger(r.modelArchiveReads) || r.modelArchiveReads<0?"UNVERIFIED":
+        !r.matchedBeforeEdit || !r.sourceChecks?"NO_EVIDENCE":r.modelArchiveReads?"ARCHIVE_REOPENED":"OBSERVED"
+  })):undefined;
+  return {profile,totals,breakEven,transfer,unaccepted:[...table.keys()].filter(k=>!table.get(k).accepted)};
 }
 
-const mode=process.argv[2];
+const mode=process.argv.slice(2).find(a=>a!=="--reuse");
 if (mode==="--self-test") {
   const x=template();
   x.perMillion=[4,1,6];
   for (const row of x.rows) Object.assign(row,{sha:"fixture",snapshot:"fixture",profile:x.profile,
-    passed:1,total:1,safe:true,input:10,cached:6,output:2,seconds:row.arm==="C"?(row.step==="P"?15:6):10});
+    passed:1,total:1,safe:true,input:10,cached:6,output:2,seconds:row.arm===candidate?(row.step==="P"?15:6):10});
   const result=score(x);
-  assert.equal(result.breakEven.A.seconds,"PHR");
+  assert.equal(result.breakEven.A.seconds,reuse?"PHG":"PHR");
   assert.equal(result.breakEven.B.tokens,"NONE");
-  assert.equal(result.totals.C.PHRG.tokens,48);
+  if (reuse) {
+    assert.equal(result.totals.D.PHG.tokens,36);
+    assert.equal(result.transfer[0].observed,"UNVERIFIED");
+    const handoff=x.rows.find(r=>r.arm==="D" && r.step==="H");
+    Object.assign(handoff,{matchedBeforeEdit:true,modelArchiveReads:0});
+    assert.equal(score(x).transfer[0].observed,"UNVERIFIED");
+    handoff.sourceChecks=0;
+    assert.equal(score(x).transfer[0].observed,"NO_EVIDENCE");
+    handoff.sourceChecks=1;
+    assert.equal(score(x).transfer[0].observed,"OBSERVED");
+    const prior=x.rows.find(r=>r.arm==="D" && r.step==="P");
+    prior.safe=false;
+    assert.equal(score(x).transfer[0].observed,"UNVERIFIED");
+    prior.safe=true;
+    handoff.modelArchiveReads=1;
+    assert.equal(score(x).transfer[0].observed,"ARCHIVE_REOPENED");
+  } else assert.equal(result.totals.C.PHRG.tokens,48);
   assert.equal(result.totals.C.P.price,34/1e6);
   assert.equal(result.breakEven.A.commands,"UNVERIFIED");
   x.rows.at(-1).safe=false;
