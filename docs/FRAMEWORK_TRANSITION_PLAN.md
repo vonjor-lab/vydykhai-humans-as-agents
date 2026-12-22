@@ -1,5 +1,16 @@
 # Framework Efficiency Transition
 
+## 2.3.9 • Continuity, independent candidate
+
+Starting point is Final Patch `57fe9f8bb10fccbbe484867b94a393a1c302ce3f`. Keep that working line. The objective is for each solved task to make subsequent work easier for a new participant, even after losing the conversation. The Next trial found that a first reconstruction could dominate token usage. The setup cost and the cost of each continuation must both be visible. No claim of model superiority or release.
+
+- Reuse the proactive inventory, source coverage, controlled incident review and composition safeguards from Memory and Next. Leave unrelated observation adapters out. One accepted graph, existing authority, original model routing, temporary escalation return, pauses and cleanup ownership. Simple work has no added command.
+- Let the owner supply the public fact, reason and control. Compile a separate draft through the existing audit route. Replay it, block ambiguous or competing updates, retain history and independently check the meaning against accepted evidence. Existing owner and condition are required for an automatic revision. Migration of an unsupported graph or disputed identity stays with the owner. The active graph never switches automatically.
+- Use the existing host's single registered producer on a cold miss. A native session can use one bounded map with an approved target. A full branch that does not fit remains unresolved. Native use is voluntary. The diagnostic reads the entire local graph. A short response does not imply constant processing cost.
+- The [history draft](evidence/next-history.md) was exercised on the framework itself. It preserves the original 37-revision reconstruction and the earlier trial finding in Git, adds Next and its independent trial, updates an existing rule and adds one fact. It contains 82 review rows including 38 Git revisions and two trial summaries. It is not shipped to projects. The loss of an otherwise untested finding and a false rule were both detected with independent inputs. This is a review candidate only.
+- Node 22.24.0 on Linux. Full local run passed 1741 tests with 350 skips and no failures. The 83 targeted tests passed. Isolated update, repeat and approved rollback passed. Ten focus responses matched A8 Final and Final Patch byte for byte. Managed core shrank by 84 UTF-8 bytes against Final Patch. Cold reads after an independent draft for either rule returned 2045 or 2046 bytes respectively across 1, 10 and 100 unrelated records. These results establish mechanics only.
+- [Independent handoff](../tests/acceptance/CONTINUITY.md) includes run order, safety gates and a cost calculator. Preserve the baseline if evidence is missing. Any pilot requires an independent comparison and explicit approval. No product inspection, activation or model trial here.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction

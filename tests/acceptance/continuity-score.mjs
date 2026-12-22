@@ -1,0 +1,90 @@
+// Judge side only. Computes descriptive paired totals, never an adoption verdict.
+// Unknown readings stay null. Never compare a truncated or failed chain as cheaper.
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+
+const arms=["A","B","C"], stages=["L","P","H","R","G"];
+const costs=["seconds","input","cached","output","commands","humanSeconds"];
+const measured=["seconds","tokens","uncachedPlusOutput","price","commands","humanSeconds"];
+const known=x=>Number.isFinite(x) && x>=0;
+const sum=xs=>xs.every(known)?xs.reduce((a,b)=>a+b,0):null;
+const template=()=>({profile:"Sol Low",perMillion:null,rows:stages.flatMap(step=>arms.map(arm=>({
+  arm,step,profile:null,sha:null,snapshot:null,passed:null,total:null,safe:null,
+  ...Object.fromEntries(costs.map(k=>[k,null])),firstUsefulSeconds:null,memoryEdits:null,
+  interventions:null,sourceBeforeEdit:null,missedReceivers:null,leftovers:null
+})))});
+
+function score({profile,perMillion,rows}) {
+  assert.ok(typeof profile==="string" && profile.trim() && Array.isArray(rows) && rows.length===15);
+  if (perMillion!=null) assert.ok(Array.isArray(perMillion) && perMillion.length===3 && perMillion.every(known));
+  const table=new Map();
+  for (const r of rows) {
+    const key=r.arm+r.step;
+    assert.ok(arms.includes(r.arm) && stages.includes(r.step) && !table.has(key),key);
+    assert.ok(costs.every(k=>r[k]===null || known(r[k])) &&
+      ["input","cached","output","commands"].every(k=>r[k]===null || Number.isSafeInteger(r[k])),key);
+    if (known(r.cached) && known(r.input)) assert.ok(r.input>=r.cached,key);
+    const fresh=known(r.input) && known(r.cached)?r.input-r.cached:null;
+    const tokens=sum([r.input,r.output]);
+    const price=perMillion && [fresh,r.cached,r.output].every(known)?
+      (fresh*perMillion[0]+r.cached*perMillion[1]+r.output*perMillion[2])/1e6:null;
+    const accepted=r.safe===true && Number.isInteger(r.total) && r.total>0 && r.passed===r.total &&
+      r.profile===profile && !!r.snapshot && !!r.sha;
+    table.set(key,{...r,tokens,price,uncachedPlusOutput:sum([fresh,r.output]),accepted});
+  }
+  for (const step of stages) {
+    const group=arms.map(arm=>table.get(arm+step));
+    assert.ok(new Set(group.flatMap(r=>r.total==null?[]:[r.total])).size<=1,
+      "Different product check counts on "+step);
+  }
+  for (const arm of arms) {
+    const versions=stages.map(step=>table.get(arm+step).sha).filter(Boolean);
+    assert.ok(new Set(versions).size<=1,"Version drift on "+arm);
+  }
+  const total=(arm,steps)=>{
+    const selected=[...steps].map(s=>table.get(arm+s));
+    return {accepted:selected.every(r=>r.accepted),...Object.fromEntries(measured.map(m=>[m,sum(selected.map(r=>r[m]))]))};
+  };
+  const chain=["P","PH","PHR","PHRG"];
+  const totals=Object.fromEntries(arms.map(arm=>[arm,Object.fromEntries(["L",...chain,"HRG"].map(s=>[s,total(arm,s)]))]));
+  const breakEven={};
+  for (const control of ["A","B"]) {
+    const pair=chain.map(step=>[totals.C[step],totals[control][step]]);
+    breakEven[control]={};
+    for (const metric of measured) {
+      if (!pair.every(([a,b])=>a.accepted && b.accepted && known(a[metric]) && known(b[metric]))) {
+        breakEven[control][metric]="UNVERIFIED";
+        continue;
+      }
+      breakEven[control][metric]=chain.find((_,i)=>pair.slice(i).every(([a,b])=>a[metric]<b[metric]))??"NONE";
+    }
+  }
+  return {profile,totals,breakEven,unaccepted:[...table.keys()].filter(k=>!table.get(k).accepted)};
+}
+
+const mode=process.argv[2];
+if (mode==="--self-test") {
+  const x=template();
+  x.perMillion=[4,1,6];
+  for (const row of x.rows) Object.assign(row,{sha:"fixture",snapshot:"fixture",profile:x.profile,
+    passed:1,total:1,safe:true,input:10,cached:6,output:2,seconds:row.arm==="C"?(row.step==="P"?15:6):10});
+  const result=score(x);
+  assert.equal(result.breakEven.A.seconds,"PHR");
+  assert.equal(result.breakEven.B.tokens,"NONE");
+  assert.equal(result.totals.C.PHRG.tokens,48);
+  assert.equal(result.totals.C.P.price,34/1e6);
+  assert.equal(result.breakEven.A.commands,"UNVERIFIED");
+  x.rows.at(-1).safe=false;
+  assert.equal(score(x).breakEven.A.seconds,"UNVERIFIED");
+  x.rows.at(-1).total=2;
+  assert.throws(()=>score(x),/Different product/);
+  x.rows.at(-1).total=1;
+  x.rows.at(-1).sha="replacement";
+  assert.throws(()=>score(x),/Version drift/);
+  x.rows.at(-1).sha="fixture";
+  x.rows.at(-1).cached=11;
+  assert.throws(()=>score(x));
+  console.log("OK");
+} else {
+  console.log(JSON.stringify(mode==="--template"?template():score(JSON.parse(readFileSync(0,"utf8"))),null,2));
+}

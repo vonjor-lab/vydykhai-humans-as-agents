@@ -4,7 +4,7 @@ Operating Brief: docs/CONSTITUTION.md
 Source ledger: this shadow graph, framework experiments only
 Declared anchors: 12
 Declared routes: 12
-Declared nodes: 11
+Declared nodes: 12
 Last compaction: one finding per stable responsibility, history linked by revision
 Last retrieval check: local readback only, no adoption or comparative claim
 
@@ -97,15 +97,15 @@ Last retrieval check: local readback only, no adoption or comparative claim
 - Type / status: REQUIREMENT / ACTIVE
 - About: ENT-AUDIT
 - Recall when: что осталось от отвергнутой версии
-- Because: Отклонение кандидата не опровергает его отдельные наблюдения
-- Apply: Сверить все диапазоны с оригиналами, сохранить находки и источники. Неподтверждённое оставить вне действующих правил.
+- Because: Проверки на известных запросах могут не заметить пропажу отдельного результата. Совпадение структуры не доказывает правильность решения.
+- Apply: Сверить источники с графом в обе стороны. Сохранить подтверждённую находку отдельно от решения о внедрении. Проверить её смысл по первоисточнику. Неподтверждённое оставить вне действующих правил.
 - Avoid: Удалять историю после отказа от внедрения
-- Verify: Исключение одного отчёта о неудаче должно открывать пробел
+- Verify: Исключить одно свидетельство из обеих копий и проверить, что независимая опись выявит пропуск.
 - Applies / exceptions: ревизия памяти
 - Owner gate: none
 - Return / close when: NOT_REQUIRED
 - Relations: about -> ENT-AUDIT
-- Source / checked: Memory 0ed768b / MEM237
+- Source / checked: Next / c067141e5725a2a979c3a680c4fd987dca2aab7e
 ### MEM-HANDOVER - Подтверждение применения
 - Type / status: REQUIREMENT / ACTIVE
 - About: ENT-AUDIT
@@ -184,6 +184,19 @@ Last retrieval check: local readback only, no adoption or comparative claim
 - Return / close when: NOT_REQUIRED
 - Relations: about -> ENT-AUDIT
 - Source / checked: MEM237 S2 / downstream savings unproven
+### MEM-8a53465a492cc3bb - запись нового решения
+- Type / status: DECISION / ACTIVE
+- About: ENT-RECALL
+- Recall when: запись нового решения
+- Apply: Владелец передаёт условие, решение, основание, проверку и источник. Программа оформляет черновик. Проверяющий сверяет его с оригиналом.
+- Because: При восстановлении памяти участник тратил действия на исправление синтаксиса и счётчиков.
+- Verify: Повторить запись без дублирования. Сменить исполнителя и проверить применение на новом входе.
+- Avoid: Редактировать служебные поля графа для передачи обычного решения
+- Applies / exceptions: запись нового решения
+- Source / checked: NEXT238 / S1-S4
+- Owner gate: none
+- Return / close when: NOT_REQUIRED
+- Relations: about -> ENT-RECALL
 
 ## Source Coverage Ledger
 | Source / participant | Range / revision | Anchors | Current nodes | Coverage | Gap / supersession | Checked |
@@ -226,6 +239,8 @@ Last retrieval check: local readback only, no adoption or comparative claim
 | Visible owner | d7bdadefc4a6f3a8d9d4c760b81d06df7c323f2e | ENT-AUDIT | MEM-HANDOVER | COVERED | Подтверждать передачу независимым чтением | git / d7bdade |
 | Standalone pilot | ace30a28d93c7b841e74bf332326467dc6fab8ad | ENT-AUDIT | MEM-HANDOVER | COVERED | Согласование владельца и сохранение незавершённых назначений | git / ace30a2 |
 | MEM237 | S1-S4 | ENT-GOAL, ENT-MAINTAIN, ENT-EXECUTE, ENT-HANDOFF, ENT-RECALL, ENT-AUDIT, ENT-PROOF | MEM-LOOKUP, MEM-COST, MEM-HISTORY, MEM-CHECK | COVERED | Keep Final Patch. No rollout. | independent report / 33 sessions incl. one incomplete |
+| Next | c067141e5725a2a979c3a680c4fd987dca2aab7e | ENT-AUDIT | MEM-HISTORY | COVERED | Review decision and behaviour | Next / c067141e5725a2a979c3a680c4fd987dca2aab7e |
+| NEXT238 | S1-S4 | ENT-RECALL | MEM-8a53465a492cc3bb | COVERED | Review decision and behaviour | NEXT238 / S1-S4 |
 
 ## Pending Memory Events
 | Event | Trigger | Before / Now / Why | Anchors | Miss | Action | Source | State |

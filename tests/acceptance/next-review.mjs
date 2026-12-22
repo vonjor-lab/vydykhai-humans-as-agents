@@ -45,7 +45,9 @@ const ranges= [
   ["Reproducible delivery", "cb56dc155b3d050264547a195411e85f597ae8ea"],
   ["Visible owner", "d7bdadefc4a6f3a8d9d4c760b81d06df7c323f2e"],
   ["Standalone pilot", "ace30a28d93c7b841e74bf332326467dc6fab8ad"],
-  ["MEM237","S1-S4"]
+  ["MEM237","S1-S4"],
+  ["Next","c067141e5725a2a979c3a680c4fd987dca2aab7e"],
+  ["NEXT238","S1-S4"]
 ];
 const validate=g=>validateMemoryGraph(g,manifest,{inspectionOnly:true});
 assert.deepEqual(validate(graph),[]);
@@ -59,7 +61,13 @@ do {
   cursor=page.next;
   if (!cursor) assert.equal(entries.length,page.total);
 } while(cursor);
-const summary=compareInventory(graph,graph,{ranges});
+const expectations=[["запись нового решения","ENT-RECALL",
+  "Владелец передаёт условие, решение, основание, проверку и источник. Программа оформляет черновик. Проверяющий сверяет его с оригиналом.",
+  "Повторить запись без дублирования. Сменить исполнителя и проверить применение на новом входе."]];
+const summary=compareInventory(graph,graph,{ranges,expectations});
+const misleading=graph.replace("Программа оформляет черновик.","Программа сразу публикует решение.");
+assert.equal(memoryHealth(misleading).status,"PROBES_MATCH");
+assert.equal(compareInventory(graph,misleading,{ranges,expectations}).issues[0].reason,"CHECK_MEANING");
 assert.equal(summary.status,"READY_FOR_REVIEW");
 assert.equal(summary.sourceCount,ranges.length);
 const snapshot=parseSnapshot(graph);
@@ -81,6 +89,6 @@ assert.equal(report.status,"NEEDS_DISCOVERY");
 assert.deepEqual(report.issues.map(i=>i.reason),["MISSING_SOURCE","LOST_HISTORY"]);
 const omitted=compareInventory(loss,loss,{ranges});
 assert.deepEqual(omitted.issues.map(i=>i.reason),["MISSING_SOURCE"]);
-console.log({revisionSources:ranges.length-1,rows:entries.length,nodes:snapshot.nodes.length,
+console.log({revisionSources:ranges.length-2,trialSummaries:2,rows:entries.length,nodes:snapshot.nodes.length,
   probes:memoryHealth(graph).checked,removedHistory:report.issues.map(i=>i.reason),
   initiallyMissing:omitted.issues[0].reason,original:summary.status,semanticTruth:summary.semanticTruth});
