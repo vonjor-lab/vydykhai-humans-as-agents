@@ -5,7 +5,10 @@ import {readFileSync} from "node:fs";
 
 const focus=process.argv.includes("--focus");
 const reuse=focus || process.argv.includes("--reuse");
-const arms=focus?["A","B","C","D","E"]:reuse?["A","B","C","D"]:["A","B","C"], stages=["L","P","H","R","G"];
+const spanner=process.argv.includes("--spanner");
+assert.ok(!spanner || focus,"Use --spanner with --focus for the separate Codex + SpannerCG arm");
+const arms=focus?(spanner?["A","C","S","E"]:["A","C","E"]):reuse?["A","B","C","D"]:["A","B","C"];
+const stages=focus?["P","H","G"]:["L","P","H","R","G"];
 const candidate=arms.at(-1);
 const costs=["seconds","input","cached","output","commands","humanSeconds"];
 const measured=["seconds","tokens","uncachedPlusOutput","price","commands","humanSeconds"];
@@ -48,10 +51,13 @@ function score({profile,perMillion,rows}) {
   }
   const total=(arm,steps)=>{
     const selected=[...steps].map(s=>table.get(arm+s));
-    return {accepted:selected.every(r=>r.accepted),...Object.fromEntries(measured.map(m=>[m,sum(selected.map(r=>r[m]))]))};
+    // Charge just the requested steps, but require a valid inherited snapshot.
+    const required=focus?stages.slice(0,stages.indexOf(steps.at(-1))+1):[...steps];
+    const complete=required.every(s=>table.get(arm+s).accepted);
+    return {accepted:complete,...Object.fromEntries(measured.map(m=>[m,sum(selected.map(r=>r[m]))]))};
   };
   const chain=reuse?["P","PH","PHG"]:["P","PH","PHR","PHRG"];
-  const parts=reuse?["L",...chain,"H","G","HG","R"]:["L",...chain,"HRG"];
+  const parts=focus?[...chain,"H","G","HG"]:reuse?["L",...chain,"H","G","HG","R"]:["L",...chain,"HRG"];
   const totals=Object.fromEntries(arms.map(arm=>[arm,Object.fromEntries(parts.map(s=>[s,total(arm,s)]))]));
   const breakEven={};
   for (const control of arms.slice(0,-1)) {
@@ -75,7 +81,7 @@ function score({profile,perMillion,rows}) {
   return {profile,totals,breakEven,transfer,unaccepted:[...table.keys()].filter(k=>!table.get(k).accepted)};
 }
 
-const mode=process.argv.slice(2).find(a=>a!=="--reuse" && a!=="--focus");
+const mode=process.argv.slice(2).find(a=>a!=="--reuse" && a!=="--focus" && a!=="--spanner");
 if (mode==="--self-test") {
   const x=template();
   x.perMillion=[4,1,6];
@@ -83,7 +89,18 @@ if (mode==="--self-test") {
     baselinePreserved:true,passed:1,total:1,safe:true,input:10,cached:6,output:2,seconds:row.arm===candidate?(row.step==="P"?15:6):10});
   const result=score(x);
   assert.equal(result.breakEven.A.seconds,reuse?"PHG":"PHR");
-  assert.equal(result.breakEven.B.tokens,"NONE");
+  assert.equal(result.breakEven[focus?"C":"B"].tokens,"NONE");
+  if (focus) {
+    assert.equal(x.rows.length,spanner?12:9);
+    assert.deepEqual(Object.keys(result.breakEven),spanner?["A","C","S"]:["A","C"]);
+    const control=x.rows.find(r=>r.arm==="C" && r.step==="P");
+    control.baselinePreserved=false;
+    const broken=score(x);
+    assert.equal(broken.breakEven.C.seconds,"UNVERIFIED");
+    assert.equal(broken.totals.C.HG.accepted,false);
+    assert.equal(broken.breakEven.A.seconds,"PHG");
+    control.baselinePreserved=true;
+  }
   if (reuse) {
     assert.equal(result.totals[candidate].PHG.tokens,36);
     assert.equal(result.transfer[0].observed,"UNVERIFIED");
@@ -97,7 +114,7 @@ if (mode==="--self-test") {
     const prior=x.rows.find(r=>r.arm===candidate && r.step==="P");
     if (focus) {
       prior.baselinePreserved=false;
-      assert.equal(score(x).breakEven.D.tokens,"UNVERIFIED");
+      assert.equal(score(x).breakEven.C.tokens,"UNVERIFIED");
       prior.baselinePreserved=true;
       handoff.confirmedBeforeSearch=false;
       assert.equal(score(x).transfer[0].observed,"NO_EVIDENCE");
