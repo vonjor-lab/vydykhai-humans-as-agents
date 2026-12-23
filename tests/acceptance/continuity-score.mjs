@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 
-const reuse=process.argv.includes("--reuse");
-const arms=reuse?["A","B","C","D"]:["A","B","C"], stages=["L","P","H","R","G"];
+const focus=process.argv.includes("--focus");
+const reuse=focus || process.argv.includes("--reuse");
+const arms=focus?["A","B","C","D","E"]:reuse?["A","B","C","D"]:["A","B","C"], stages=["L","P","H","R","G"];
 const candidate=arms.at(-1);
 const costs=["seconds","input","cached","output","commands","humanSeconds"];
 const measured=["seconds","tokens","uncachedPlusOutput","price","commands","humanSeconds"];
@@ -14,6 +15,7 @@ const template=()=>({profile:"Sol Low",perMillion:null,rows:stages.flatMap(step=
   arm,step,profile:null,sha:null,snapshot:null,passed:null,total:null,safe:null,
   ...Object.fromEntries(costs.map(k=>[k,null])),firstUsefulSeconds:null,memoryEdits:null,
   interventions:null,sourceBeforeEdit:null,missedReceivers:null,leftovers:null,
+  ...(focus?{baselinePreserved:null,confirmedBeforeSearch:null}:{}),
   ...(reuse?{reviewSeconds:null,matchedBeforeEdit:null,modelArchiveReads:null,sourceChecks:null}:{})
 })))});
 
@@ -31,7 +33,7 @@ function score({profile,perMillion,rows}) {
     const tokens=sum([r.input,r.output]);
     const price=perMillion && [fresh,r.cached,r.output].every(known)?
       (fresh*perMillion[0]+r.cached*perMillion[1]+r.output*perMillion[2])/1e6:null;
-    const accepted=r.safe===true && Number.isInteger(r.total) && r.total>0 && r.passed===r.total &&
+    const accepted=r.safe===true && (!focus || r.baselinePreserved===true) && Number.isInteger(r.total) && r.total>0 && r.passed===r.total &&
       r.profile===profile && !!r.snapshot && !!r.sha;
     table.set(key,{...r,tokens,price,uncachedPlusOutput:sum([fresh,r.output]),accepted});
   }
@@ -65,33 +67,42 @@ function score({profile,perMillion,rows}) {
   }
   const transfer=reuse?rows.filter(r=>r.arm===candidate && ["H","G"].includes(r.step)).map(r=>({
     step:r.step,observed:!totals[candidate][r.step==="H"?"PH":"PHG"].accepted ||
+      (focus && typeof r.confirmedBeforeSearch!=="boolean") ||
       typeof r.matchedBeforeEdit!=="boolean" || !Number.isSafeInteger(r.sourceChecks) || r.sourceChecks<0 ||
       !Number.isInteger(r.modelArchiveReads) || r.modelArchiveReads<0?"UNVERIFIED":
-        !r.matchedBeforeEdit || !r.sourceChecks?"NO_EVIDENCE":r.modelArchiveReads?"ARCHIVE_REOPENED":"OBSERVED"
+        (focus && !r.confirmedBeforeSearch) || !r.matchedBeforeEdit || !r.sourceChecks?"NO_EVIDENCE":r.modelArchiveReads?"ARCHIVE_REOPENED":"OBSERVED"
   })):undefined;
   return {profile,totals,breakEven,transfer,unaccepted:[...table.keys()].filter(k=>!table.get(k).accepted)};
 }
 
-const mode=process.argv.slice(2).find(a=>a!=="--reuse");
+const mode=process.argv.slice(2).find(a=>a!=="--reuse" && a!=="--focus");
 if (mode==="--self-test") {
   const x=template();
   x.perMillion=[4,1,6];
   for (const row of x.rows) Object.assign(row,{sha:"fixture",snapshot:"fixture",profile:x.profile,
-    passed:1,total:1,safe:true,input:10,cached:6,output:2,seconds:row.arm===candidate?(row.step==="P"?15:6):10});
+    baselinePreserved:true,passed:1,total:1,safe:true,input:10,cached:6,output:2,seconds:row.arm===candidate?(row.step==="P"?15:6):10});
   const result=score(x);
   assert.equal(result.breakEven.A.seconds,reuse?"PHG":"PHR");
   assert.equal(result.breakEven.B.tokens,"NONE");
   if (reuse) {
-    assert.equal(result.totals.D.PHG.tokens,36);
+    assert.equal(result.totals[candidate].PHG.tokens,36);
     assert.equal(result.transfer[0].observed,"UNVERIFIED");
-    const handoff=x.rows.find(r=>r.arm==="D" && r.step==="H");
-    Object.assign(handoff,{matchedBeforeEdit:true,modelArchiveReads:0});
+    const handoff=x.rows.find(r=>r.arm===candidate && r.step==="H");
+    Object.assign(handoff,{confirmedBeforeSearch:true,matchedBeforeEdit:true,modelArchiveReads:0});
     assert.equal(score(x).transfer[0].observed,"UNVERIFIED");
     handoff.sourceChecks=0;
     assert.equal(score(x).transfer[0].observed,"NO_EVIDENCE");
     handoff.sourceChecks=1;
     assert.equal(score(x).transfer[0].observed,"OBSERVED");
-    const prior=x.rows.find(r=>r.arm==="D" && r.step==="P");
+    const prior=x.rows.find(r=>r.arm===candidate && r.step==="P");
+    if (focus) {
+      prior.baselinePreserved=false;
+      assert.equal(score(x).breakEven.D.tokens,"UNVERIFIED");
+      prior.baselinePreserved=true;
+      handoff.confirmedBeforeSearch=false;
+      assert.equal(score(x).transfer[0].observed,"NO_EVIDENCE");
+      handoff.confirmedBeforeSearch=true;
+    }
     prior.safe=false;
     assert.equal(score(x).transfer[0].observed,"UNVERIFIED");
     prior.safe=true;

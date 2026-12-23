@@ -84,15 +84,15 @@ Last retrieval check: local readback only, no adoption or comparative claim
 - Type / status: REQUIREMENT / ACTIVE
 - About: ENT-RECALL
 - Recall when: почему забыли договорённость
-- Because: Правильная запись в графе не гарантирует применения. В двух попытках исполнитель подменил отсутствие данных расчётным значением.
-- Apply: При промахе проверить публичный вход по карте. Использовать принятое правило в проверенных границах. Исследовать изменившееся основание и проверять каждого текущего получателя.
+- Because: Во всех восьми продолжениях исполнитель снова открыл архив. Передача проверенного решения не доказана.
+- Apply: Показать применимые правила до чтения архива. Проверить изменившееся основание и всех получателей. При нехватке места сохранить условия и запреты либо явно остановить передачу.
 - Avoid: Принимать пустой результат за отсутствие связей
 - Verify: Сопоставить чтение до первой правки, поведение при неизменных данных и реакцию на замену источника.
 - Applies / exceptions: поиск в памяти
 - Owner gate: none
 - Return / close when: NOT_REQUIRED
 - Relations: about -> ENT-RECALL
-- Source / checked: CONT239 / 27-sessions
+- Source / checked: REUSE2310 / 12-sessions
 ### MEM-HISTORY - Разделить итог сборки и её находки
 - Type / status: REQUIREMENT / ACTIVE
 - About: ENT-AUDIT
@@ -188,12 +188,12 @@ Last retrieval check: local readback only, no adoption or comparative claim
 - Type / status: DECISION / ACTIVE
 - About: ENT-RECALL
 - Recall when: запись нового решения
-- Apply: Владелец передаёт условие, решение, основание, проверку и источник. Программа оформляет черновик. Независимый проверяющий сверяет его с оригиналом и указывает, от каких источников зависит решение.
-- Because: В испытаниях исполнитель вручную поддерживал граф даже при доступной автоматической записи.
+- Apply: Владелец передаёт условие, основание и источник. Программа оформляет черновик. Независимый проверяющий задаёт решение и проверку один раз, сверяет с оригиналом и указывает основания. Разрешение на действие проверяется отдельно.
+- Because: Пропуск в старом реестре помешал проверить исправление в новой копии.
 - Verify: Повторить запись без дублирования. Сменить исполнителя и проверить применение на новом входе.
 - Avoid: Редактировать служебные поля графа для передачи обычного решения
 - Applies / exceptions: запись нового решения
-- Source / checked: Continuity / 5773195eca3b73a0b5fbbf0e92c9275bc5741c1b
+- Source / checked: Reuse / f6fe5a5a892533b9c3298e4ed34b7237c7b8fd64
 - Owner gate: none
 - Return / close when: NOT_REQUIRED
 - Relations: about -> ENT-RECALL
@@ -243,6 +243,8 @@ Last retrieval check: local readback only, no adoption or comparative claim
 | NEXT238 | S1-S4 | ENT-RECALL | MEM-8a53465a492cc3bb | COVERED | Review decision and behaviour | NEXT238 / S1-S4 |
 | Continuity | 5773195eca3b73a0b5fbbf0e92c9275bc5741c1b | ENT-RECALL | MEM-8a53465a492cc3bb | COVERED | Review decision and behaviour | Continuity / 5773195eca3b73a0b5fbbf0e92c9275bc5741c1b |
 | CONT239 | 27-sessions | ENT-RECALL | MEM-LOOKUP | COVERED | Review decision and behaviour | CONT239 / 27-sessions |
+| Reuse | f6fe5a5a892533b9c3298e4ed34b7237c7b8fd64 | ENT-RECALL | MEM-8a53465a492cc3bb | COVERED | Review decision and behaviour | Reuse / f6fe5a5a892533b9c3298e4ed34b7237c7b8fd64 |
+| REUSE2310 | 12-sessions | ENT-RECALL | MEM-LOOKUP | COVERED | Review decision and behaviour | REUSE2310 / 12-sessions |
 
 ## Pending Memory Events
 | Event | Trigger | Before / Now / Why | Anchors | Miss | Action | Source | State |

@@ -1,5 +1,13 @@
 # Framework Efficiency Transition
 
+## 2.3.11 • Focus, isolated experiment
+
+Based on Reuse `f6fe5a5a892533b9c3298e4ed34b7237c7b8fd64`. Keep Final Patch in place. In the 12-session comparison all eight continuations reopened the archive. A ledger gap in the original blocked comparison before approval in Reuse. Two other lines passed the visible checks while changing a previously untested input.
+
+- Return all operative terms together when the detailed map overflows. Keep authorization live and separate. Compile the independent review into the existing draft and compare repaired coverage against the unchanged original. Order known consumers by distance without changing the verification set. No extra service, dependency, required command or model policy. The installed core grew by 34 bytes.
+- The [review draft](evidence/next-history.md) retains 40 revisions and four trial summaries. Two replayed queries returned all five rules in 3817 and 4029 bytes. A separate controlled rehearsal lost confirmation on source drift. Original Reuse recovery still needs independent replay. On eight framework files and eight small TypeScript cases the dependency sets and hashes matched Reuse. Static analysis still misses dynamic links.
+- Node 22.24.0 on Linux. 1748 passed, 350 skipped, zero failures or cancellations. Isolated update, repeat and approved rollback passed from Final Patch, Continuity and Reuse. Ten baseline focus responses were unchanged. The [independent comparison](../tests/acceptance/FOCUS.md) charges for delivery and measures inherited behavior before cost. No paid trial, release or adoption.
+
 ## 2.3.10 • Reuse, isolated experiment
 
 Based on Continuity `5773195eca3b73a0b5fbbf0e92c9275bc5741c1b`. Keep Final Patch in place. In the 27-session comparison the initial reconstruction accounted for most of Continuity's token savings. Later sessions reopened the archive. The exact causes of the two discovery misses remain unknown without the original calls.

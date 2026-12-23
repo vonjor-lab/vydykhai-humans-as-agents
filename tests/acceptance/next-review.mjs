@@ -49,7 +49,9 @@ const ranges= [
   ["Next","c067141e5725a2a979c3a680c4fd987dca2aab7e"],
   ["NEXT238","S1-S4"],
   ["Continuity","5773195eca3b73a0b5fbbf0e92c9275bc5741c1b"],
-  ["CONT239","27-sessions"]
+  ["CONT239","27-sessions"],
+  ["Reuse","f6fe5a5a892533b9c3298e4ed34b7237c7b8fd64"],
+  ["REUSE2310","12-sessions"]
 ];
 const validate=g=>validateMemoryGraph(g,manifest,{inspectionOnly:true});
 assert.deepEqual(validate(graph),[]);
@@ -64,10 +66,10 @@ do {
   if (!cursor) assert.equal(entries.length,page.total);
 } while(cursor);
 const expectations=[["запись нового решения","ENT-RECALL",
-  "Владелец передаёт условие, решение, основание, проверку и источник. Программа оформляет черновик. Независимый проверяющий сверяет его с оригиналом и указывает, от каких источников зависит решение.",
+  "Владелец передаёт условие, основание и источник. Программа оформляет черновик. Независимый проверяющий задаёт решение и проверку один раз, сверяет с оригиналом и указывает основания. Разрешение на действие проверяется отдельно.",
   "Повторить запись без дублирования. Сменить исполнителя и проверить применение на новом входе."],
   ["почему забыли договорённость","ENT-RECALL",
-  "При промахе проверить публичный вход по карте. Использовать принятое правило в проверенных границах. Исследовать изменившееся основание и проверять каждого текущего получателя.",
+  "Показать применимые правила до чтения архива. Проверить изменившееся основание и всех получателей. При нехватке места сохранить условия и запреты либо явно остановить передачу.",
   "Сопоставить чтение до первой правки, поведение при неизменных данных и реакцию на замену источника."]];
 const summary=compareInventory(graph,graph,{ranges,expectations});
 const misleading=graph.replace("Программа оформляет черновик.","Программа сразу публикует решение.");
@@ -94,7 +96,7 @@ assert.equal(report.status,"NEEDS_DISCOVERY");
 assert.deepEqual(report.issues.map(i=>i.reason),["MISSING_SOURCE","LOST_HISTORY"]);
 const omitted=compareInventory(loss,loss,{ranges});
 assert.deepEqual(omitted.issues.map(i=>i.reason),["MISSING_SOURCE"]);
-console.log({revisionSources:ranges.length-3,trialSummaries:3,rows:entries.length,nodes:snapshot.nodes.length,
+console.log({revisionSources:ranges.length-4,trialSummaries:4,rows:entries.length,nodes:snapshot.nodes.length,
   probes:memoryHealth(graph).checked,removedHistory:report.issues.map(i=>i.reason),
   initiallyMissing:omitted.issues[0].reason,original:summary.status,semanticTruth:summary.semanticTruth});
 
