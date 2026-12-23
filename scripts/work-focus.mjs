@@ -60,13 +60,13 @@ export function mapOwner(graph,targets) {
 
 export function focusWork({request,targets,entry,outcomes,contract}, files, graph, before=files, onRoute) {
   need(named(request) && unique(targets) && targets.every(f=>Object.hasOwn(files,f) || Object.hasOwn(before,f)),"RESTORE_REQUEST_AND_TARGETS");
-  const impact = inspectChange(before,files,targets);
+  const impact = inspectChange(before,files,targets,true);
   const result = {executionAuthorized:false,productAccepted:false,impact};
   const hold = reason=>({...result,status:"HELD",reason});
   if (impact.outside.length) return hold("CHECK_OUTSIDE_CHANGES");
   const focus = {request,targets};
   const consumers = impact.affected.filter(f=>!targets.includes(f));
-  if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,see:"owner"} : consumers;
+  if (consumers.length) focus.verify = consumers.length>8 ? {count:consumers.length,first:consumers.slice(0,3),see:"owner"} : consumers;
   if (outcomes!==undefined && (!Array.isArray(outcomes) || outcomes.some(o=>o?.edges!==undefined)))
     return hold("CHECK_RECEIVERS");
   if (contract!==undefined) {
@@ -148,7 +148,7 @@ export async function observeFocus(input,base,readCurrent,measure) {
 
 // A lower bound on impact, independent of the graph and registry. Include
 // removed edges as well as added ones. Never execute project code here.
-export function inspectChange(before,after,targets) {
+export function inspectChange(before,after,targets,nearestFirst=false) {
   need(unique(targets) && targets.every(safe),"RESTORE_TARGETS");
   const names = new Set([...Object.keys(before),...Object.keys(after)]);
   const changed = [...names].filter(f=>before[f]!==after[f]).sort();
@@ -207,13 +207,14 @@ export function inspectChange(before,after,targets) {
       if (found?.size===1 && !found.has(file)) link(hints,found.values().next().value,file);
     }
   }
-  const touched = new Set(changed.length ? changed : targets);
-  for (const name of touched) for (const user of uses.get(name) ?? []) touched.add(user);
+  // Set traversal is breadth first. Rank reading only, never cut the verification set.
+  const touched = new Set(changed.length ? changed : [...targets].sort());
+  for (const name of touched) for (const user of [...(uses.get(name) ?? [])].sort()) touched.add(user);
   const affected = [...touched].sort();
   const possible = new Set(touched);
   for (const file of possible) for (const index of [uses,hints])
     for (const user of index.get(file) ?? []) possible.add(user);
   const review = [...possible].filter(f=>!touched.has(f)).sort();
   const candidate = hash([...affected,...review].map(f=>[f,before[f]??null,after[f]??null]));
-  return {changed,outside,affected,unresolved:[...unresolved].sort(),candidate,...(review.length?{review}:{})};
+  return {changed,outside,affected:nearestFirst?[...touched]:affected,unresolved:[...unresolved].sort(),candidate,...(review.length?{review}:{})};
 }

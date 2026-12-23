@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.11 - Focus · unreleased
+
+Experiment on Reuse f6fe5a5. Recover history from an incomplete old ledger against a fully validated copy. Bind replayable checks from public cases. Show all operative fields before archive search. Retain owner gates independently of fact reuse. Rank nearby dependencies without reducing verification. No new service, storage format or permission.
+
 ## 2.3.10 - Reuse · unreleased
 
 Experiment on Continuity 5773195. Reuse an independently accepted rule while its meaning, owner and public evidence still match. Inspect changed evidence only. Recheck registrations and behavior on every affected receiver. A private draft can run its comparison in the same call. Keep Final Patch active pending independent trials.

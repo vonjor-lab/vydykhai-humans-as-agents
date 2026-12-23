@@ -85,8 +85,8 @@ function meaning(snapshot,node) {
 const publicFiles=xs=>Array.isArray(xs) && xs.length>0 && xs.length<=32 &&
   new Set(xs).size===xs.length && xs.every(x=>typeof x==="string" && x.length<=512 &&
     x.split("/").every(p=>p && !p.startsWith(".") && !/[\\:\x00-\x1f]/.test(p)));
-export async function reviewInventory(before,after,input,read) {
-  const report=compareInventory(before,after,input);
+export async function reviewInventory(before,after,input,read,uncovered=[]) {
+  const report=compareInventory(before,after,input,uncovered);
   if (report.status!=="READY_FOR_REVIEW" || input.basis===undefined) return report;
   const snapshot=parseSnapshot(after), pins=[];
   const fail=()=>({...limits,status:"BLOCKED",code:"CHECK_PUBLIC_BASIS"});
@@ -98,7 +98,11 @@ export async function reviewInventory(before,after,input,read) {
       const hit=snapshot.impact(request).items.find(n=>n.about.includes(owner) && n.apply===apply && n.verify===verify);
       const n=snapshot.nodes.find(n=>n.id===hit.id);
       if (!["REQUIREMENT","DECISION","INVARIANT"].includes(n.type) || n.status!=="ACTIVE" ||
-          n.fields.get("Owner gate")!=="none" || n.relations.some(r=>r.kind!=="about") ||
+          n.relations.some(r=>r.kind!=="about") ||
+          // A reviewed requirement can describe a gated action. Its gate stays in
+          // the digest and the live packet. A commitment itself is never pinned.
+          (n.fields.get("Owner gate")!=="none" && (n.type!=="REQUIREMENT" ||
+            n.fields.get("Return / close when")==="NOT_REQUIRED")) ||
           pins.some(p=>p.id===n.id)) return fail();
       const files=await read(paths);
       pins.push({id:n.id,about:n.about,meaning:meaning(snapshot,n),sources:paths.map(p=>[p,sha256(files[p])])});
@@ -159,7 +163,7 @@ export function knowledge(route,checked={}) {
     if (route.navigationCandidates?.length) hold.resolve=route.navigationCandidates.map(n=>n.id);
     if (checked.reuseFacts?.length && (route.status==="RECALL_CANDIDATE" ||
         (route.navigationCandidates?.length && route.gaps?.length===1))) {
-      const retained=route.items.filter(n=>checked.reuseFacts.includes(n.id)).map(({id,scope,apply,verify,source})=>
+      const retained=route.items.filter(n=>n.ownerGate==="none" && checked.reuseFacts.includes(n.id)).map(({id,scope,apply,verify,source})=>
         ({id,scope,apply,verify,source}));
       if (Buffer.byteLength(JSON.stringify({...hold,retained}))<=4096) hold.retained=retained;
     }
@@ -171,10 +175,18 @@ export function knowledge(route,checked={}) {
   }));
   const packet={...view,...checked,decisions,...(route.impact?.preserve?{preserve:route.impact.preserve}:{}),
     ...(route.impact?.reuse?{reuse:route.impact.reuse}:{})};
-  if (route.navigationCandidates?.length || route.items.some(n=>n.protectedPointer) ||
-      Buffer.byteLength(JSON.stringify(packet))>4096)
-    return {...view,status:"NEEDS_DISCOVERY",next:"REVIEW_FULL_ROUTE"};
-  return packet;
+  const hold={...view,status:"NEEDS_DISCOVERY",next:"REVIEW_FULL_ROUTE"};
+  if (route.navigationCandidates?.length || route.items.some(n=>n.type==="POINTER" || n.protectedPointer)) return hold;
+  const fits=x=>Buffer.byteLength(JSON.stringify(x))<=4096;
+  if (fits(packet)) return packet;
+  // Only provenance, motive and search terms stay behind at graph#id.
+  // Keep the complete route, every operative field, all gates and receiver obligations.
+  const fields=["about","scope","apply","avoid","verify","ownerGate","returnWhen"];
+  const {decisions:full,...header}=packet;
+  const compact={...header,fields,rows:Object.fromEntries(route.items.map(n=>[n.id,fields.map(k=>n[k])])),details:"graph#id"};
+  if (fits(compact)) return compact;
+  const overflow={...hold,reason:"PACKET_BYTES",bytes:Buffer.byteLength(JSON.stringify(compact))};
+  return fits(overflow)?overflow:hold;
 }
 
 // Walk every declared record, including records outside the four live probes.
@@ -228,7 +240,7 @@ export function reviewPage(graph,cursor) {
 
 // Compare both snapshots to an inventory captured independently of the graph.
 // Keep evidence from rejected experiments. Only return locations, never source text.
-export function compareInventory(before,after,input) {
+export function compareInventory(before,after,input,uncovered=[]) {
   const ranges=input?.ranges;
   const pair=r=>Array.isArray(r) && r.length===2 && r.every(x=>typeof x==="string" && x.trim()===x && x.length);
   const key=r=>JSON.stringify(r.slice(0,2));
@@ -256,6 +268,9 @@ export function compareInventory(before,after,input) {
   old.nodes.forEach((n,i)=>{
     const revised=ids.get(n.id);
     if (!revised) miss("LOST_NODE",i);
+    else if (uncovered.includes(n.id) && (!rows.some(r=>r[4]==="COVERED" && refs(r[3]).includes(n.id) &&
+      n.about.every(id=>r[2].split(/\s*[,;]\s*/).includes(id))) ||
+      n.about.some(id=>!revised.about.includes(id)))) miss("UNCOVERED_HISTORY",i);
     else if (n.type==="COMMITMENT" && n.status==="ACTIVE" &&
         (revised.type!=="COMMITMENT" || revised.status!=="ACTIVE")) miss("REVIEW_COMMITMENT_CLOSURE",i);
   });

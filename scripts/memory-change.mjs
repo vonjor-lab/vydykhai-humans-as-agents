@@ -15,8 +15,24 @@ const phrases=n=>n.fields.get("Recall when").split(";").map(norm);
 const evidenceConflict=(n,pair)=>norm(n.fields.get("Source / checked"))===norm(pair.join(" / "));
 const row=values=>"| "+values.join(" | ")+" |";
 
-export function draftChanges(graph,input,validate) {
+export function draftChanges(graph,input,validate,review) {
   if (input?.graphSha256!==sha256(graph)) return stop("STALE_GRAPH");
+  // A replay of existing audit cases can also bind their original probe slots.
+  // Never infer expected IDs from what the lookup happened to find.
+  if (Object.hasOwn(input,"checks")) {
+    const {checks,...rest}=input;
+    if ("probes" in rest || !Array.isArray(checks) || !checks.length || checks.length>4)
+      return stop("CHECK_PROBE");
+    const rows=tableRows(section(graph,"## Live Retrieval Probes",["## Legacy Source Map"]),/^Slot$/i);
+    const probes=[];
+    for (const check of checks) {
+      const match=rows.filter(r=>r[1]===check?.request);
+      if (match.length!==1 || !exact(check,["request","required","transfers","exclude"]))
+        return stop("CONFIRM_PROBE");
+      probes.push({...check,slot:match[0][0],source:match[0][5]});
+    }
+    input={...rest,probes};
+  }
   const {changes=[],probes=[]}=input;
   if (!exact(input,["graphSha256","changes","probes"]) || !Array.isArray(changes) || changes.length>32 ||
       !Array.isArray(probes) || probes.length>4 || !(changes.length+probes.length) ||
@@ -34,7 +50,16 @@ export function draftChanges(graph,input,validate) {
     lines.splice(at,0,...content);
   };
   const ids=new Set(), added=[], links=[], sources=[], replay=[], pending=[];
-  for (const change of changes) {
+  for (let change of changes) {
+    // Use the reader's original words once. Repeating them in a draft proves nothing.
+    if (change?.expectation!==undefined) {
+      const {expectation,...fields}=change;
+      const rule=review?.expectations?.[expectation];
+      if (!Number.isInteger(expectation) || !Array.isArray(rule) || rule.length!==4 ||
+          ["about","when","apply","verify"].some(k=>k in fields)) return stop("CHECK_EXPECTATION");
+      const [when,about,apply,verify]=rule;
+      change={...fields,when,about,apply,verify};
+    }
     if (!exact(change,["about","when","apply","because","verify","source","previous","links","avoid","scope"]))
       return stop("CHECK_FIELDS");
     const {about,when,apply,because,verify,source,previous,links:edges=[]}=change;

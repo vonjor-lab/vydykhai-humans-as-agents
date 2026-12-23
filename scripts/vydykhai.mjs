@@ -2994,7 +2994,7 @@ export function proposeAlias(task, graph, proof) {
   return {status:"PROPOSED",graphSha256:pin.graphSha256,before,after};
 }
 
-export function validateMemoryGraph(content, manifest, {inspectionOnly = false} = {}) {
+export function validateMemoryGraph(content, manifest, {inspectionOnly = false, missingCoverage} = {}) {
   const label = "Project Memory Graph";
   const graphVersion = memoryGraphVersion(content);
   const compatibleVersions = manifest.memoryPolicy.compatibleGraphVersions || [manifest.memoryPolicy.graphVersion];
@@ -3232,7 +3232,10 @@ export function validateMemoryGraph(content, manifest, {inspectionOnly = false} 
       if (!coveredAnchors.has(id)) issues.push(`${label}: anchor ${id} is absent from Source Coverage Ledger`);
     }
     for (const id of nodeIds) {
-      if (!coveredNodes.has(id)) issues.push(`${label}: node ${id} is absent from Source Coverage Ledger`);
+      if (!coveredNodes.has(id)) {
+        missingCoverage?.push(id);
+        issues.push(`${label}: node ${id} is absent from Source Coverage Ledger`);
+      }
     }
   }
 
@@ -3783,18 +3786,25 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
         if ((rest.length===3 || draft || against) && rest[1]==="--graph") {
           const content=(await readMemoryGraph(rest[2])).text;
           const manifest=await loadManifest(SCRIPT_ROOT);
-          const validate=text=>validateMemoryGraph(text,manifest,{inspectionOnly:true});
-          if (validate(content).length) result.code="MEMORY_GRAPH_INVALID";
+          const validate=(text,missingCoverage)=>validateMemoryGraph(text,manifest,{inspectionOnly:true,missingCoverage});
+          // An old ledger omission is evidence of damage, never a valid active graph.
+          // Only --against can inspect it, and only the fully valid copy can be reviewed.
+          const uncovered=[], issues=validate(content,uncovered);
+          if (issues.length && (!against || issues.length!==uncovered.length)) result.code="MEMORY_GRAPH_INVALID";
           else if (against) {
             const {reviewInventory}=await import("./memory-review.mjs");
             const copy=(await readMemoryGraph(against)).text;
             if (validate(copy).length) result.code="MEMORY_GRAPH_INVALID";
-            else result=await reviewInventory(content,copy,await dispatchInput(),readPublic);
+            else {
+              result=await reviewInventory(content,copy,await dispatchInput(),readPublic,uncovered);
+              if (uncovered.length) result.previousUncovered=uncovered;
+            }
           } else if (draft) {
             const {refineMemory}=await import("./memory-review.mjs");
             const {review,...input}=await dispatchInput();
-            const compile=(Object.hasOwn(input,"changes") || Object.hasOwn(input,"probes"))?(await import("./memory-change.mjs")).draftChanges:refineMemory;
-            const {candidate,...report}=compile(content,input,validate);
+            const compile=(Object.hasOwn(input,"changes") || Object.hasOwn(input,"probes") ||
+              (Object.hasOwn(input,"checks") && !input.refine))?(await import("./memory-change.mjs")).draftChanges:refineMemory;
+            const {candidate,...report}=compile(content,input,validate,review);
             if (review!==undefined && (candidate || report.status==="NO_CHANGE")) {
               const {reviewInventory}=await import("./memory-review.mjs");
               report.review=await reviewInventory(content,candidate??content,review,readPublic);
