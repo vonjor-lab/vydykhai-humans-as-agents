@@ -3701,9 +3701,27 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
     const input = await dispatchInput();
     const files = await readScope(input.scope ?? input.targets);
     const graph = input.graph ? (await readMemoryGraph(input.graph)).text : undefined;
-    if (graph && validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true}).length)
-      throw Error("MEMORY_GRAPH_INVALID");
+    if (graph!==undefined) {
+      const missingCoverage=[];
+      const issues=validateMemoryGraph(graph,await loadManifest(SCRIPT_ROOT),{inspectionOnly:true,missingCoverage});
+      if (issues.length) {
+        if (input.compose!==true) throw Error("MEMORY_GRAPH_INVALID");
+        const recover=issues.length===missingCoverage.length && missingCoverage.length<=32;
+        console.log(JSON.stringify({status:"HELD",executionAuthorized:false,productAccepted:false,
+          reason:recover?"CONFIRM_HISTORICAL_IDS":"MEMORY_GRAPH_INVALID",
+          ...(recover?{missingCoverage}:{})}));
+        process.exitCode=2;
+        return;
+      }
+    }
     const before = input.base ? await readScope(input.scope ?? input.targets,input.base) : files;
+    if (input.compose===true) {
+      const {prepareCompose}=await import("./compose.mjs");
+      const result=await prepareCompose(input,files,graph,before,paths=>readScope(paths,process.cwd(),true));
+      console.log(JSON.stringify(result));
+      if (result.status==="HELD") process.exitCode=2;
+      return;
+    }
     let route;
     const result = focusWork(input,files,graph,before,r=>{route=r;});
     if (graph && result.focus && process.env.VYDYKHAI_ACCEPTED_REVIEW) {
@@ -3788,9 +3806,10 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
           const manifest=await loadManifest(SCRIPT_ROOT);
           const validate=(text,missingCoverage)=>validateMemoryGraph(text,manifest,{inspectionOnly:true,missingCoverage});
           // An old ledger omission is evidence of damage, never a valid active graph.
-          // Only --against can inspect it, and only the fully valid copy can be reviewed.
+          // Only independent comparison or an explicit private reconstruction may read it.
           const uncovered=[], issues=validate(content,uncovered);
-          if (issues.length && (!against || issues.length!==uncovered.length)) result.code="MEMORY_GRAPH_INVALID";
+          const submission=draft ? await dispatchInput() : undefined;
+          if (issues.length && (!(against || submission?.compose) || issues.length!==uncovered.length)) result.code="MEMORY_GRAPH_INVALID";
           else if (against) {
             const {reviewInventory}=await import("./memory-review.mjs");
             const copy=(await readMemoryGraph(against)).text;
@@ -3800,15 +3819,22 @@ For separate sources use --input ROUTE --receipt ASSIGNMENT. Do not send another
               if (uncovered.length) result.previousUncovered=uncovered;
             }
           } else if (draft) {
-            const {refineMemory}=await import("./memory-review.mjs");
-            const {review,...input}=await dispatchInput();
-            const compile=(Object.hasOwn(input,"changes") || Object.hasOwn(input,"probes") ||
-              (Object.hasOwn(input,"checks") && !input.refine))?(await import("./memory-change.mjs")).draftChanges:refineMemory;
-            const {candidate,...report}=compile(content,input,validate,review);
-            if (review!==undefined && (candidate || report.status==="NO_CHANGE")) {
-              const {reviewInventory}=await import("./memory-review.mjs");
-              report.review=await reviewInventory(content,candidate??content,review,readPublic);
+            const {review,...input}=submission;
+            let compiled;
+            if (input.compose) {
+              const {composeDraft}=await import("./memory-change.mjs");
+              compiled=await composeDraft(content,submission,validate,readPublic,uncovered);
+            } else {
+              const {refineMemory}=await import("./memory-review.mjs");
+              const compile=(Object.hasOwn(input,"changes") || Object.hasOwn(input,"probes") ||
+                (Object.hasOwn(input,"checks") && !input.refine))?(await import("./memory-change.mjs")).draftChanges:refineMemory;
+              compiled=compile(content,input,validate,review);
+              if (review!==undefined && (compiled.candidate || compiled.status==="NO_CHANGE")) {
+                const {reviewInventory}=await import("./memory-review.mjs");
+                compiled.review=await reviewInventory(content,compiled.candidate??content,review,readPublic);
+              }
             }
+            const {candidate,...report}=compiled;
             if (candidate) {
               if (content!==(await readMemoryGraph(rest[2])).text) throw Error("STALE_GRAPH");
               await writeFile(path.resolve(draft),candidate,{flag:"wx",mode:0o600});

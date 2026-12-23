@@ -2,7 +2,7 @@
 // Stable identity is the owner and condition, never a guess from similar text.
 import {sha256} from "./memory-brief.mjs";
 import {parseSnapshot} from "./memory-route.mjs";
-import {memoryHealth} from "./memory-review.mjs";
+import {memoryHealth,reviewInventory} from "./memory-review.mjs";
 import {section,tableRows} from "./artifact-markdown.mjs";
 
 const limits={admission:"NOT_GRANTED",semanticTruth:"NOT_VERIFIED",executionAuthorized:false};
@@ -187,4 +187,51 @@ export function draftChanges(graph,input,validate,review) {
   return {...limits,status:"DRAFT_ONLY",ids:[...ids],bound,added:added.length,links:links.length,
     graphSha256:input.graphSha256,candidateSha256:sha256(candidate),health:health.status,
     next:"INDEPENDENT_REVIEW",candidate};
+}
+
+// Host freezes a list of public paths before the worker sees the task. Use
+// this same byte identity for the writer and the independent review. Historical
+// rows describe the prior graph only, never proof that a decision is correct.
+export function sourceRanges(sources,files,recover,graphSha256) {
+  return [...sources.map(path=>[path,sha256(files[path])]),
+    ...recover.map(id=>["graph#"+id,graphSha256])];
+}
+
+export async function composeDraft(graph,input,validate,read,uncovered) {
+  const {compose,graphSha256,review,changes=[],...rest}=input;
+  const {sources=[],recover=[]}=compose;
+  const list=a=>Array.isArray(a) && new Set(a).size===a.length && a.every(safe);
+  if (!exact(compose,["sources","recover"]) || !list(sources) || !list(recover) ||
+      sources.some(f=>f.split("/").some(part=>!part || part.startsWith("."))) ||
+      !Array.isArray(changes) || !exact(rest,["checks","probes"])) return stop("CHECK_PUBLIC_INPUT");
+  if (sha256(graph)!==graphSha256) return stop("STALE_GRAPH");
+  if (recover.length!==uncovered.length || uncovered.some(id=>!recover.includes(id)))
+    return stop("CONFIRM_HISTORICAL_IDS",uncovered);
+  const files=sources.length?await read(sources):{};
+  const ranges=sourceRanges(sources,files,recover,graphSha256);
+  if (changes.some(c=>!Number.isInteger(c?.source) || !sources[c.source]) ||
+      sources.some((_,i)=>!changes.some(c=>c.source===i))) return stop("CHECK_PUBLIC_SOURCE");
+  let seed=graph;
+  if (recover.length) {
+    const {nodes}=parseSnapshot(graph);
+    const rows=recover.map((id,i)=>row([...ranges[sources.length+i],
+      nodes.find(n=>n.id===id).about.join(", "),id,"COVERED","Prior record only","Pending independent review"]));
+    const eol=graph.includes("\r\n")?"\r\n":"\n";
+    seed=graph.replace(/^## Pending Memory Events/m,()=>rows.join(eol)+eol+"## Pending Memory Events");
+    if (validate(seed).length) return stop("CHECK_GRAPH_AND_CHANGES");
+  }
+  const result=changes.length || rest.checks || rest.probes ? draftChanges(seed,{
+    ...rest,graphSha256:sha256(seed),changes:changes.map(c=>({...c,source:ranges[c.source]}))
+  },validate,review) : {status:"NO_CHANGE",...limits};
+  if (result.status==="BLOCKED") return result;
+  const candidate=result.candidate??seed;
+  if (candidate!==graph) Object.assign(result,{status:"DRAFT_ONLY",candidate,graphSha256,
+    candidateSha256:sha256(candidate),previousUncovered:uncovered,next:"INDEPENDENT_REVIEW"});
+  if (review!==undefined)
+    result.review=await reviewInventory(graph,candidate,review,read,uncovered);
+  if (sources.length) {
+    const live=await read(sources);
+    if (sources.some((p,i)=>sha256(live[p])!==ranges[i][1])) return stop("STALE_SOURCE");
+  }
+  return result;
 }

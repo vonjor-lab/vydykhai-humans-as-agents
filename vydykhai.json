@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "vydykhai",
-  "version": "2.3.11",
+  "version": "2.3.12",
   "distributionStatus": "LOCAL_RELEASE_CANDIDATE",
   "creator": {
     "name": "Alexander Rozhnov",
@@ -561,6 +561,7 @@
     "scripts/checkpoint-review.mjs",
     "scripts/task-continuity.mjs",
     "scripts/work-focus.mjs",
+    "scripts/compose.mjs",
     "scripts/resource-capacity.mjs",
     "scripts/memory-brief.mjs",
     "scripts/memory-storage.mjs",

@@ -1,5 +1,9 @@
 # Collaboration Framework Changelog
 
+## 2.3.12 - Compose · unreleased
+
+Combine code consumers and relevant v4 decisions once in the host. An optional isolated SpannerCG index may add leads. Keep local work direct. Recover missing historical coverage only in a private draft, using byte identities and explicit owner confirmation. No switch of active memory or installation.
+
 ## 2.3.11 - Focus · unreleased
 
 Experiment on Reuse f6fe5a5. Recover history from an incomplete old ledger against a fully validated copy. Bind replayable checks from public cases. Show all operative fields before archive search. Retain owner gates independently of fact reuse. Rank nearby dependencies without reducing verification. No new service, storage format or permission.

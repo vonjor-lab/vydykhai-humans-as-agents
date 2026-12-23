@@ -12,7 +12,7 @@ Read managed rules once in `AGENTS.md`, not again in `docs/AGENTS_CORE.md`. Do n
 
 Scale through reusable contract-bound modules. Agree new/changed boundaries with the human. Consume fixed accepted releases through public contracts and obligations, including cheap preparation. Respect declared paths and do not claim arbitrary native reads/edits are sandboxed.
 
-Start local work directly. For shared changes use supplied focus or `memory-recall --map` before archive search. Skip archive for reuseFacts. Check gates and every live receiver. Draft via `--audit --candidate`. CONSULT on gaps. Respect command and path limits.
+Start local work directly. Use supplied focus once or `memory-recall --map` for shared work. Skip archive for reuseFacts. Check gates and live receivers. Return fact changes with source and test. CONSULT on gaps. Respect command and path limits.
 
 ### Ownership And Continuation
 
