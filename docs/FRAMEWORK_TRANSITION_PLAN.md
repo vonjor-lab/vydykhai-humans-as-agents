@@ -1,5 +1,13 @@
 # Framework Efficiency Transition
 
+## 2.3.12 • Compose, isolated experiment
+
+Based on Focus `7d4e5a0`. Keep the working version in place. The earlier Codex control had access to the v4 structure. The [comparison](../tests/acceptance/COMPOSE.md) separates source documents, graph access, code indexing and host preparation. Each fresh participant inherits only accepted work from its own line.
+
+- Opt in on the existing host. A confirmed local edit needs no extra packet. For related work, combine current consumers with applicable decisions. The optional SpannerCG index provides leads and locations. Keep independent review and the old verification set. A confirmed missing historical id can be restored in a separate draft. No new required command or service.
+- Replay matched 12/12 and 39/39 reference pairs with 4 and 49 additional leads. On a synthetic handoff with 0 to 1,000 unrelated records, the packet measured 583 estimated tokens versus 755–759 for the Continuity map. With 1,000 records the unloaded warm median was 44.0 ms including code impact versus 34.5 ms for the map alone (40 observations each). Cold index setup plus first lookup took 1.70 s. Full task cost and improvement remain unproven.
+- Node 22.24.0 on Linux. The full run in a temporary snapshot passed 1,747, failed two and skipped 354. Rechecking five suites with Git history and the regular filesystem passed all 40 including both failures and four skips. The other 350 were not exercised. No paid trial, release or adoption.
+
 ## 2.3.11 • Focus, isolated experiment
 
 Based on Reuse `f6fe5a5a892533b9c3298e4ed34b7237c7b8fd64`. Keep Final Patch in place. In the 12-session comparison all eight continuations reopened the archive. A ledger gap in the original blocked comparison before approval in Reuse. Two other lines passed the visible checks while changing a previously untested input.
