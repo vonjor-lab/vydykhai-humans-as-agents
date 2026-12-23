@@ -1,5 +1,25 @@
 # Collaboration Framework Changelog
 
+## 2.3.13 - Clarity · unreleased
+
+Separate rehearsal from Final Patch with the tested graph and scope readers. The owner sends one assignment, keeps source and coordination records and checks the same base on return. Replay an unresolved legacy probe in a private draft only against a matching independent expectation. No automatic adoption or release.
+
+## 2.3.12 - Compose · unreleased
+
+Combine code consumers and relevant v4 decisions once in the host. An optional isolated SpannerCG index may add leads. Keep local work direct. Recover missing historical coverage only in a private draft, using byte identities and explicit owner confirmation. No switch of active memory or installation.
+
+## 2.3.11 - Focus · unreleased
+
+Experiment on Reuse f6fe5a5. Recover history from an incomplete old ledger against a fully validated copy. Bind replayable checks from public cases. Show all operative fields before archive search. Retain owner gates independently of fact reuse. Rank nearby dependencies without reducing verification. No new service, storage format or permission.
+
+## 2.3.10 - Reuse · unreleased
+
+Experiment on Continuity 5773195. Reuse an independently accepted rule while its meaning, owner and public evidence still match. Inspect changed evidence only. Recheck registrations and behavior on every affected receiver. A private draft can run its comparison in the same call. Keep Final Patch active pending independent trials.
+
+## 2.3.9 - Continuity · unreleased
+
+Isolated candidate from Final Patch 57fe9f8b. Start local work directly. A composite owns reproducible delivery through its declared public dependencies. Retain prior examples at each receiver. Review all graph rows before first adoption. Compare independent sources including declined experiments and the original graph against a private revision. Reuse an unambiguous mapped target or single registered producer on a name miss. Project the applicable facts and checks together. Compile reviewed public changes and missing probes into a separate draft, preserving prior source ranges. Compare independent expectations before adoption. No activation or release.
+
 ## 2.3.0 - 2026-12-15
 
 Direct Codex pilot fix. Bind both selectors and one prompt to a recipient turn in the installed owner CLI. Check direct sends on hosts exposing PreToolUse. Keep actual native readback separate.

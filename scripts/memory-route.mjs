@@ -108,13 +108,15 @@ function obligationPage(packet, request, scope, cursor, limit) {
   }
 }
 
-// One parse per audit. The snapshot never leaves this call or survives a write.
-function parseSnapshot(content) {
+// One parse per review. Keep this local to a single immutable revision.
+export function parseSnapshot(content) {
   const anchors = rows(content, headings[0], /^ID$/i);
   const routes = rows(content, headings[1], /^From$/i);
   const nodes = parseNodes(content);
   const pending = rows(content, headings[4], /^Event$/i);
-  return {anchors,routes,nodes,pending};
+  const snapshot={anchors,routes,nodes,pending};
+  snapshot.impact=request=>recall(content,request,{impact:true},snapshot);
+  return snapshot;
 }
 
 export function deriveMemoryRoute(content, request, options = {}) {
@@ -222,6 +224,19 @@ function recall(content, request, {maxBytes = 65536, scope: explicitScope, curso
     [...termsOf(inferred[0][2])].filter(w => terms.has(w)).length) ? candidate.anchor : null;
   if (described && isolated) matched.length = 0;
   if (described && !matched.includes(described)) matched.push(described);
+  // An author's explicit symptom can locate a rule when entity search fails.
+  // Demand a whole phrase. A shared phrase is a question, never a union of tasks.
+  if (!explicitRoots && !matched.length) {
+    const rules=active.filter(n=>n.status==="ACTIVE" && ["DECISION","INVARIANT","REQUIREMENT"].includes(n.type) &&
+      (n.fields.get("Recall when")??"").split(";").some(raw=>{
+        const phrase=normalize(raw);
+        return termsOf(phrase).size>=2 && matches(query,phrase);
+      }));
+    const ids=[...new Set(rules.flatMap(n=>n.about))];
+    if (ids.length>1) return {...base,...identity,status:"NEEDS_DISCOVERY",reason:"AMBIGUOUS_RULE_TRIGGER",
+      roots:[],gaps:["Confirm the affected public boundary."]};
+    if (ids.length===1 && anchorById.has(ids[0])) matched.push(anchorById.get(ids[0]));
+  }
   const roots = matched.map(a => a[0]);
   if (!roots.length) {
     // Rank navigation only. Shared words never authorize a guessed boundary.
@@ -618,7 +633,7 @@ export function auditMemory(content, input) {
     ...(pointerOnly.length ? {pointerOnly} : {})};
 }
 
-export async function memoryRecallCommand(args, {validateGraph, manifest}) {
+export async function memoryRecallCommand(args, {validateGraph, manifest, mapOwner, onSnapshot}) {
   const mode = args.findIndex((value,i) => i % 2 === 0 && value === "--impact");
   const impact = mode >= 0;
   if (impact) args = args.toSpliced(mode,1);
@@ -626,7 +641,7 @@ export async function memoryRecallCommand(args, {validateGraph, manifest}) {
   if (![4, 6, 8].includes(args.length)) return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i], value = args[i + 1];
-    if (!["--graph", "--request", "--scope", "--cursor"].includes(flag) || opts.has(flag) ||
+    if ((!(mapOwner && flag==="--target") && !["--graph", "--request", "--scope", "--cursor"].includes(flag)) || opts.has(flag) ||
         typeof value !== "string" || !value.trim()) {
       return {...base, status: "BLOCKED", code: "MEMORY_RECALL_ARGUMENTS_INVALID"};
     }
@@ -640,8 +655,17 @@ export async function memoryRecallCommand(args, {validateGraph, manifest}) {
     const graph = await readMemoryGraph(opts.get("--graph"));
     const issues = validateGraph(graph.text, manifest, {inspectionOnly:true});
     if (issues.length) return {...base, status: "BLOCKED", code: "MEMORY_GRAPH_INVALID", issues};
+    onSnapshot?.(graph.text);
     const cursor = opts.get("--cursor") ?? "";
     const result = deriveMemoryRoute(graph.text, opts.get("--request"), {scope,cursor,impact});
+    if (opts.has("--target")) {
+      if (scope || cursor) return {...base,status:"BLOCKED",code:"MEMORY_RECALL_ARGUMENTS_INVALID"};
+      const owner=mapOwner(graph.text,[opts.get("--target")]);
+      if (!owner || result.status==="RECALL_CANDIDATE" && !result.roots.includes(owner))
+        return {...base,graphSha256:result.graphSha256,status:"NEEDS_DISCOVERY",reason:"CONFIRM_ENTRY"};
+      if (result.reason==="NO_ANCHOR_MATCH")
+        return deriveMemoryRoute(graph.text,opts.get("--request"),{scope:[owner],impact});
+    }
     if (cursor && !result.page) return {...base, status:"BLOCKED", code:"MEMORY_RECALL_CURSOR_INVALID"};
     return result;
   } catch {
