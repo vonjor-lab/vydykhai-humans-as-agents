@@ -1,5 +1,13 @@
 # Framework Efficiency Transition
 
+## 2.3.13 · Clarity rehearsal
+
+Start from Final Patch 57fe9f8. Retain the management core and five role skills unchanged. Bring forward the reviewed memory and code-scope tools from the Continuity through Compose experiments. Compose de3a852 preserved both handoffs on one small chain but cost more than the plain control. No speed conclusion transfers to another project.
+
+Clarity sends the original isolated request or one grouped assignment. The owner keeps the sources, approval boundary, current graph, return comparison and project health. The graph remains a single v4 inventory. A failed retrieval claim needs independently expected results and actual replay in a separate draft. Independent review, exact-version verification, participant adoption and human decisions remain due.
+
+Local replay retained all four selected rules at 5,000 unrelated records. A synthetic dense case retained 22 rules with one owner gate. Changed public evidence held both recorded handoffs. The 120 targeted checks passed including real optional index coverage. Project outcomes and model cost remain unverified. Run the [independent historical block](../tests/acceptance/CLARITY.md) on isolated copies, including full human and host cost. Keep the current installation if reliability or savings are unclear. No promotion or automatic release.
+
 ## 2.3.0: local A8 Integration candidate
 
 ### Final pilot profile correction
